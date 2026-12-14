@@ -1,0 +1,127 @@
+package dev.voidfemme.hand
+
+import java.util.Locale
+
+/**
+ * A whole word as you wrote it, normalized like letters (x-heights, baseline at
+ * y = 0, upright, x from 0), one path per pen-down. Whole words keep things
+ * letters can't: your joins, ligatures and shortcuts in words you write often.
+ */
+data class WordSample(val text: String, val strokes: List<List<Vec>>, val source: String = "", val synthetic: Boolean = false)
+
+/** Your average of a word, from samples written with the same number of pen lifts. */
+data class WordTemplate(val text: String, val strokes: List<List<Vec>>, val count: Int)
+
+class WordLibrary {
+    private val samples = ArrayList<WordSample>()
+    private val cache = HashMap<String, WordTemplate?>()
+
+    var maxPerWord = 30
+    /** Spacing of stored points along each stroke, in x-heights. */
+    val spacing = 0.06
+
+    val size get() = samples.size
+    val words: Set<String> get() = samples.mapTo(sortedSetOf()) { it.text }
+    fun samples(text: String) = samples.filter { it.text == text }
+
+    fun add(s: WordSample): Boolean = store(s, resampled = false)
+
+    /** [resampled]: points are already at [spacing] (loading from disk), so don't resample again. */
+    private fun store(s: WordSample, resampled: Boolean): Boolean {
+        if (s.synthetic || s.text.isBlank() || s.strokes.isEmpty() || s.strokes.any { it.size < 2 }) return false
+        samples.add(if (resampled) s else s.copy(strokes = s.strokes.map { resampleSpacing(it, spacing) }))
+        val mine = samples.filter { it.text == s.text }
+        if (mine.size > maxPerWord) samples.remove(mine.first())
+        cache.remove(s.text)
+        return true
+    }
+
+    fun remove(predicate: (WordSample) -> Boolean) {
+        val gone = samples.filter(predicate)
+        samples.removeAll(gone.toSet())
+        gone.forEach { cache.remove(it.text) }
+    }
+
+    /**
+     * Your average of [text], or null with fewer than [minSamples] samples.
+     * Only samples with the most common stroke count are averaged, so a version
+     * with an extra pen lift doesn't get blended into the others.
+     */
+    fun template(text: String, minSamples: Int = 2): WordTemplate? {
+        val t = cache.getOrPut(text) {
+            val group = samples(text).groupBy { it.strokes.size }.maxByOrNull { it.value.size }?.value ?: return@getOrPut null
+            val leader = group.minBy { a -> group.sumOf { b -> distance(a, b) } }
+            val strokes = leader.strokes.indices.map { k -> averageStroke(leader.strokes[k], group.map { it.strokes[k] }) }
+            WordTemplate(text, strokes, group.size)
+        }
+        return t?.takeIf { it.count >= minSamples }
+    }
+
+    /** Mean DTW distance stroke by stroke; infinite when stroke counts differ. */
+    fun distance(a: WordSample, b: WordSample): Double {
+        if (a.strokes.size != b.strokes.size) return Double.POSITIVE_INFINITY
+        return a.strokes.indices.map { Dtw.distance(a.strokes[it], b.strokes[it]) }.average()
+    }
+
+    private fun averageStroke(leader: List<Vec>, members: List<List<Vec>>): List<Vec> {
+        val sx = DoubleArray(leader.size)
+        val sy = DoubleArray(leader.size)
+        val n = IntArray(leader.size)
+        for (m in members) for ((i, j) in Dtw.path(leader, m)) { sx[i] += m[j].x; sy[i] += m[j].y; n[i]++ }
+        return leader.indices.map { Vec(sx[it] / n[it], sy[it] / n[it]) }
+    }
+
+    // storage: text \t source \t stroke | stroke, each stroke "x,y;x,y;..."
+    fun toTsv(): String = buildString {
+        appendLine("# text\tsource\tx,y;x,y|x,y;... (| between pen lifts)")
+        for (s in samples) {
+            append(s.text.replace("\t", " ")).append('\t').append(s.source.replace("\t", " ")).append('\t')
+            s.strokes.forEachIndexed { k, st -> if (k > 0) append('|'); LetterLibrary.appendPath(this, st) }
+            append('\n')
+        }
+    }
+
+    companion object {
+        fun fromTsv(text: String): WordLibrary {
+            val lib = WordLibrary()
+            for (line in text.lineSequence()) {
+                if (line.isBlank() || line.startsWith("#")) continue
+                val f = line.split('\t')
+                if (f.size < 3) continue
+                val strokes = f[2].split('|').map { st ->
+                    st.split(';').mapNotNull { pair ->
+                        val xy = pair.split(',')
+                        val x = xy.getOrNull(0)?.toDoubleOrNull()
+                        val y = xy.getOrNull(1)?.toDoubleOrNull()
+                        if (x == null || y == null) null else Vec(x, y)
+                    }
+                }
+                lib.store(WordSample(f[0], strokes, f[1]), resampled = true)
+            }
+            return lib
+        }
+
+        /**
+         * A word as a sample: its main ink, then its dots and crosses ([minor], page
+         * coordinates) in the same normalized space, so a rebuilt word keeps them.
+         * Single-point dots are doubled so they survive as tiny strokes.
+         */
+        fun sample(ink: WordInk, text: String, source: String, minor: List<dev.voidfemme.ink.InkStroke> = emptyList()): WordSample {
+            val strokes = ArrayList<MutableList<Vec>>()
+            ink.norm.forEachIndexed { i, v ->
+                if (ink.strokeStart[i] || strokes.isEmpty()) strokes.add(ArrayList())
+                strokes.last().add(v)
+            }
+            val main = strokes.filter { it.size >= 2 }
+            val marks = minor.sortedBy { it.points.firstOrNull()?.timeMs ?: 0 }.mapNotNull { s ->
+                val pts = s.points.map { ink.normalize(it.vec()) }
+                when {
+                    pts.isEmpty() -> null
+                    pts.size == 1 -> listOf(pts[0], pts[0] + Vec(0.01, 0.0))
+                    else -> pts
+                }
+            }
+            return WordSample(text, main + marks, source)
+        }
+    }
+}

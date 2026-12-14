@@ -1,0 +1,140 @@
+package dev.voidfemme.notebook
+
+import android.content.Context
+import dev.voidfemme.hand.CleanupSettings
+import dev.voidfemme.hand.TargetChoice
+import dev.voidfemme.hand.TargetSource
+import org.json.JSONObject
+
+/** Everything adjustable, kept together so it can be saved to a slot (A/B) and compared. */
+data class Tuning(
+    val cleanup: CleanupSettings = CleanupSettings(),
+    val target: TargetChoice = TargetChoice(),
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("baseline", cleanup.baseline); put("slant", cleanup.slant); put("size", cleanup.size)
+        put("smoothing", cleanup.smoothing); put("spacing", cleanup.spacing); put("pressure", cleanup.pressure)
+        put("slantOffsetDeg", cleanup.slantOffsetDeg); put("monospace", cleanup.monospace); put("cellWidth", cleanup.cellWidth)
+        put("source", target.source.name); put("historyWeight", target.historyWeight); put("halfLifeDays", target.halfLifeDays)
+        target.manualSlantDeg?.let { put("manualSlantDeg", it) }
+        target.manualWordGap?.let { put("manualWordGap", it) }
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): Tuning {
+            val d = CleanupSettings()
+            val t = TargetChoice()
+            return Tuning(
+                CleanupSettings(
+                    baseline = o.optDouble("baseline", d.baseline), slant = o.optDouble("slant", d.slant),
+                    size = o.optDouble("size", d.size), smoothing = o.optDouble("smoothing", d.smoothing),
+                    spacing = o.optDouble("spacing", d.spacing), pressure = o.optDouble("pressure", d.pressure),
+                    slantOffsetDeg = o.optDouble("slantOffsetDeg", d.slantOffsetDeg),
+                    monospace = o.optDouble("monospace", d.monospace), cellWidth = o.optDouble("cellWidth", d.cellWidth),
+                ),
+                TargetChoice(
+                    source = runCatching { TargetSource.valueOf(o.optString("source")) }.getOrDefault(t.source),
+                    historyWeight = o.optDouble("historyWeight", t.historyWeight),
+                    halfLifeDays = o.optDouble("halfLifeDays", t.halfLifeDays),
+                    manualSlantDeg = if (o.has("manualSlantDeg")) o.getDouble("manualSlantDeg") else null,
+                    manualWordGap = if (o.has("manualWordGap")) o.getDouble("manualWordGap") else null,
+                ),
+            )
+        }
+    }
+}
+
+class Prefs(context: Context) {
+    /** The settings file itself, for screens with settings of their own (export choices). */
+    val sp = context.getSharedPreferences("notebook", Context.MODE_PRIVATE)
+    private val filesDir = context.filesDir
+
+    /** Lives in theme.conf in the app's files folder, as plain text you can edit or share. */
+    var theme: Theme
+        get() = Theme.load(filesDir)
+        set(v) = Theme.save(filesDir, v)
+
+    val themeFile get() = Theme.file(filesDir)
+
+    // ---- the flowing document view
+
+
+    /** Letter size (x-height) in the document, dp. */
+    var docXhDp: Float
+        get() = sp.getFloat("docXhDp", 14f)
+        set(v) = sp.edit().putFloat("docXhDp", v).apply()
+
+    /** Baseline to baseline, in x-heights. */
+    var docLineSpacing: Float
+        get() = sp.getFloat("docLineSpacing", 3.4f)
+        set(v) = sp.edit().putFloat("docLineSpacing", v).apply()
+
+    /** Side and top margins, in x-heights. */
+    var docMargin: Float
+        get() = sp.getFloat("docMargin", 2.5f)
+        set(v) = sp.edit().putFloat("docMargin", v).apply()
+
+    /** Extra space between paragraphs, in x-heights. */
+    var docParagraphGap: Float
+        get() = sp.getFloat("docParagraphGap", 1.2f)
+        set(v) = sp.edit().putFloat("docParagraphGap", v).apply()
+
+    /** First-line indent, in x-heights. */
+    var docIndent: Float
+        get() = sp.getFloat("docIndent", 0f)
+        set(v) = sp.edit().putFloat("docIndent", v).apply()
+
+    /** The gesture tester's last model tag. */
+    var gestureTag: String?
+        get() = sp.getString("gestureTag", null)
+        set(v) = sp.edit().putString("gestureTag", v).apply()
+
+    var tuning: Tuning
+        get() = sp.getString("tuning", null)?.let { runCatching { Tuning.fromJson(JSONObject(it)) }.getOrNull() } ?: Tuning()
+        set(v) = sp.edit().putString("tuning", v.toJson().toString()).apply()
+
+    fun slot(name: String): Tuning? = sp.getString("slot-$name", null)?.let { runCatching { Tuning.fromJson(JSONObject(it)) }.getOrNull() }
+    fun saveSlot(name: String, t: Tuning) = sp.edit().putString("slot-$name", t.toJson().toString()).apply()
+
+    var backend: Int
+        get() = sp.getInt("backend", 0)
+        set(v) = sp.edit().putInt("backend", v).apply()
+
+    /** Keep a timing log in files/perf/ (see Perf). */
+    var perfLog: Boolean
+        get() = sp.getBoolean("perfLog", true)
+        set(v) = sp.edit().putBoolean("perfLog", v).apply()
+
+    var lastPage: String?
+        get() = sp.getString("lastPage", null)
+        set(v) = sp.edit().putString("lastPage", v).apply()
+
+    /** Learn letters as you write (only from words that read cleanly). */
+    var learn: Boolean
+        get() = sp.getBoolean("learn", true)
+        set(v) = sp.edit().putBoolean("learn", v).apply()
+
+    /** Read words with ML Kit automatically after a pause in writing. */
+    var autoRead: Boolean
+        get() = sp.getBoolean("autoRead", true)
+        set(v) = sp.edit().putBoolean("autoRead", v).apply()
+
+    /** Re-clean the document after a pause in writing (otherwise only when you tap Clean). */
+    var autoClean: Boolean
+        get() = sp.getBoolean("autoClean", true)
+        set(v) = sp.edit().putBoolean("autoClean", v).apply()
+
+    var strokeWidthDp: Float
+        get() = sp.getFloat("width", 3f)
+        set(v) = sp.edit().putFloat("width", v).apply()
+
+    /** The document's scrollbar: "right", "left" or "off". */
+    var scrollbar: String
+        get() = sp.getString("scrollbar", "right") ?: "right"
+        set(v) = sp.edit().putString("scrollbar", v).apply()
+
+    /** Where the S Pen's side button sends a stroke: true = doodle. */
+    var buttonDoodles: Boolean
+        get() = sp.getBoolean("buttonDoodles", true)
+        set(v) = sp.edit().putBoolean("buttonDoodles", v).apply()
+}
