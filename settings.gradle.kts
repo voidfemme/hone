@@ -14,8 +14,8 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "inklab"
+rootProject.name = "hone"
 include(":inkcore")   // the reusable library
 include(":lab")       // test app that switches between renderers
-include(":handwriting") // handwriting logic, tested on the desktop
-include(":notebook")    // the handwriting notebook app
+include(":hone-core") // handwriting logic, tested on the desktop
+include(":hone")    // the handwriting notebook app

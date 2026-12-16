@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Bauhaus H: two bars, the eye (circle) over the nib (triangle). 108 grid, art inside the 66 safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1B1A17" android:pathData="M33,31h7.5v46h-7.5z M67.5,31h7.5v46h-7.5z"/>
+    <path android:fillColor="#B8382A" android:pathData="M54,45.5m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0"/>
+    <path android:fillColor="#1B1A17" android:pathData="M46,57.5h16l-8,19z"/>
+</vector>
