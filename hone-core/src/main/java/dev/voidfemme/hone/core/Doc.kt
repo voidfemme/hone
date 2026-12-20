@@ -333,10 +333,37 @@ data class Doc(
     /** Every word and drawing: the flow in reading order, then free blocks' contents. */
     // A document never changes (edits make a new one), so what's worked out from it is kept.
     val items: List<DocItem> by lazy {
-        paragraphs.flatMap { p -> p.items.flatMap { if (it is DocTable) listOf(it) + it.contents else listOf(it) } } + boxes.flatMap { it.items }
+        paragraphs.flatMap { p -> p.items.flatMap { if (it is DocTable) listOf(it) + it.contents else listOf(it) } } +
+            boxes.flatMap { b -> b.items.flatMap { if (it is DocTable) listOf(it) + it.contents else listOf(it) } }
     }
-    /** The tables, in reading order. */
-    val tables: List<DocTable> by lazy { paragraphs.flatMap { p -> p.items.filterIsInstance<DocTable>() } }
+    /** The tables, in reading order, then the ones floating in free blocks. */
+    val tables: List<DocTable> by lazy {
+        paragraphs.flatMap { p -> p.items.filterIsInstance<DocTable>() } + boxes.flatMap { b -> b.items.filterIsInstance<DocTable>() }
+    }
+
+    /** The free block that is just table [id] (a table floating beside the text), if it is one. */
+    fun floatOf(id: Long): DocBox? = boxes.firstOrNull { b -> b.items.size == 1 && (b.items[0] as? DocTable)?.id == id }
+
+    /**
+     * Table [id], out of the flow, floating at ([x], [y]) x-heights (see [DocBox]) at most [width]
+     * wide, in [layer] (null: where new drawings go). The text wraps round it. A table already
+     * floating is just moved.
+     */
+    fun floatTable(id: Long, x: Double, y: Double, width: Double, wrapText: Boolean = true, layer: Int? = null): Doc {
+        floatOf(id)?.let { return moveBox(it.id, x, y) }
+        if (paragraphs.none { p -> p.items.any { it.id == id && it is DocTable } }) return this
+        return place(setOf(id), x, y, width, wrapText, layer)
+    }
+
+    /** Floating table [id] back in the flow, in a paragraph of its own before the paragraph holding [before] (the end when null). */
+    fun sinkTable(id: Long, before: Long? = null): Doc {
+        val box = floatOf(id) ?: return this
+        val d = copy(boxes = boxes.filter { it.id != box.id })
+        val ps = d.paragraphs.toMutableList()
+        val at = before?.let { b -> ps.indexOfFirst { p -> p.items.any { it.id == b || (it is DocTable && it.cellOf(b) >= 0) } } } ?: -1
+        if (at < 0) ps.add(Paragraph(box.items)) else ps.add(at, Paragraph(box.items, frame = ps[at].frame))
+        return d.copy(paragraphs = ps)
+    }
 
     /** The table [id] is written in (or is), if any. */
     fun tableOf(id: Long): DocTable? = tables.firstOrNull { t -> t.id == id || t.cellOf(id) >= 0 }
@@ -378,7 +405,7 @@ data class Doc(
     fun wordByKey(key: String): DocWord? = byKey[key]
 
     /** The free block holding [id], if it's in one. */
-    fun boxOf(id: Long): DocBox? = boxes.firstOrNull { b -> b.id == id || b.items.any { it.id == id } }
+    fun boxOf(id: Long): DocBox? = boxes.firstOrNull { b -> b.id == id || b.items.any { it.id == id || (it is DocTable && it.cellOf(id) >= 0) } }
 
     fun find(id: Long): DocItem? = items.firstOrNull { it.id == id }
 
@@ -462,7 +489,7 @@ data class Doc(
     /** Without these items. Paragraphs left empty go too. */
     fun remove(ids: Set<Long>): Doc = copy(
         paragraphs = paragraphs.map { p -> p.copy(items = cellsMapped(p.items.filter { it.id !in ids }) { c -> c.filter { it.id !in ids } }) }.filter { it.items.isNotEmpty() },
-        boxes = boxes.filter { it.id !in ids }.map { b -> b.copy(items = b.items.filter { it.id !in ids }) }.filter { it.items.isNotEmpty() },
+        boxes = boxes.filter { it.id !in ids }.map { b -> b.copy(items = cellsMapped(b.items.filter { it.id !in ids }) { c -> c.filter { it.id !in ids } }) }.filter { it.items.isNotEmpty() },
     )
 
     /** Puts [new] where the first of [ids] was and removes all of [ids] (rewriting a selection). */
@@ -481,7 +508,7 @@ data class Doc(
 
     fun update(id: Long, change: (DocItem) -> DocItem): Doc = copy(
         paragraphs = paragraphs.map { p -> p.copy(items = cellsMapped(p.items.map { if (it.id == id) change(it) else it }) { c -> c.map { if (it.id == id) change(it) else it } }) },
-        boxes = boxes.map { b -> if (b.id == id) change(b) as DocBox else b.copy(items = b.items.map { if (it.id == id) change(it) else it }) },
+        boxes = boxes.map { b -> if (b.id == id) change(b) as DocBox else b.copy(items = cellsMapped(b.items.map { if (it.id == id) change(it) else it }) { c -> c.map { if (it.id == id) change(it) else it } }) },
     )
 
     /**
@@ -572,7 +599,8 @@ data class Doc(
     fun styled(ids: Set<Long>, change: (WordStyle) -> WordStyle): Doc = copy(
         paragraphs = paragraphs.map { p -> p.copy(items = cellsMapped(p.items) { c -> c.map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it } }
             .map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it }) },
-        boxes = boxes.map { b -> b.copy(items = b.items.map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it }) },
+        boxes = boxes.map { b -> b.copy(items = cellsMapped(b.items) { c -> c.map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it } }
+            .map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it }) },
     )
 
     /**
@@ -753,8 +781,7 @@ data class Doc(
                 is DocTable -> {
                     // a table: its own block, between the parts of the paragraph around it
                     close()
-                    out.add(FlowBlock.Table(item.id, item.lines, item.grid, item.cells.map { c -> c.mapNotNull { flowItemOf(it) } }, blankLines = blank,
-                        align = List(item.grid.columns) { item.alignOf(it) }))
+                    out.add(tableBlock(item, blank))
                     blank = 0
                 }
                 is DocWord -> if (heading == null || heading.markers.none { it === item }) run.add(FlowItem.Word(item.group, item.size,
@@ -783,6 +810,7 @@ data class Doc(
     /** Free blocks, for the flow to place and wrap text around. */
     fun toBoxes(): List<FlowBox> = flowBoxes
     private val flowBoxes: List<FlowBox> by lazy { boxes.map { b ->
+        val table = b.items.singleOrNull() as? DocTable
         FlowBox(b.items.map { item ->
             when (item) {
                 is DocWord -> FlowItem.Word(item.group, item.size, Look.of(item.style))
@@ -790,8 +818,12 @@ data class Doc(
                 is DocBox -> FlowItem.Figure(emptyList(), Wrap.INLINE, 1.0)
                 is DocTable -> FlowItem.Figure(emptyList(), Wrap.INLINE, 1.0)
             }
-        }, b.x, b.y, b.width, wrapsText(b), b.id)
+        }, b.x, b.y, b.width, wrapsText(b), b.id, table?.let { tableBlock(it, 0) })
     } }
+
+    /** Table [t] as the flow lays it out, [blank] empty lines above it. */
+    private fun tableBlock(t: DocTable, blank: Int) = FlowBlock.Table(t.id, t.lines, t.grid, t.cells.map { c -> c.mapNotNull { flowItemOf(it) } }, blankLines = blank,
+        align = List(t.grid.columns) { t.alignOf(it) })
 
     /** A word or drawing in a table's cell, as the flow lays it out. */
     private fun flowItemOf(item: DocItem): FlowItem? = when (item) {
@@ -1149,8 +1181,15 @@ fun Doc.title(): String = meta.title?.takeIf { it.isNotBlank() }
     ?: words.take(6).mapNotNull { it.text?.text }.joinToString(" ").takeIf { it.isNotBlank() }
     ?: "Untitled"
 
+/** Tables floating beside the text, as paragraphs of their own after it: how exports (which only read the flow) see them. */
+fun Doc.withFloatingTablesAtTheEnd(): Doc {
+    val floating = boxes.filter { b -> b.items.size == 1 && b.items[0] is DocTable }
+    if (floating.isEmpty()) return this
+    return copy(paragraphs = paragraphs + floating.map { Paragraph(it.items, blank = 1) }, boxes = boxes - floating.toSet())
+}
+
 /** Everything the document says, as plain text: a paragraph per line, "…" for words not read. */
-fun Doc.toPlainText(): String = paragraphs.withIndex().joinToString("") { (i, p) ->
+fun Doc.toPlainText(): String = withFloatingTablesAtTheEnd().paragraphs.withIndex().joinToString("") { (i, p) ->
     // a blank line between paragraphs, and one more for each empty line you left
     (if (i > 0) "\n\n" + "\n".repeat(p.blank) else "") +
         p.items.joinToString(" ") { item ->
@@ -1187,7 +1226,10 @@ fun DocTable.rows(): List<List<List<DocWord>>> =
  * to the web stay links; a link to another document goes to the file [linkTo] names for
  * it (null: just the words). Block quotes start with "> ".
  */
-fun Doc.toMarkdown(html: Boolean = true, linkTo: (String) -> String? = { null }, imageTo: (String) -> String? = { it }, frontMatter: Boolean = false): String {
+fun Doc.toMarkdown(html: Boolean = true, linkTo: (String) -> String? = { null }, imageTo: (String) -> String? = { it }, frontMatter: Boolean = false): String =
+    withFloatingTablesAtTheEnd().markdownOf(html, linkTo, imageTo, frontMatter)
+
+private fun Doc.markdownOf(html: Boolean, linkTo: (String) -> String?, imageTo: (String) -> String?, frontMatter: Boolean): String {
     val heads = headings().associateBy { it.paragraph }
     val out = ArrayList<String>()
     // the tags section leads the file as front matter (title, tags, notes), the way static sites and notes apps read it

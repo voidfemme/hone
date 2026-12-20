@@ -452,7 +452,7 @@ class Engine private constructor(context: Context) {
                 val near = Perf.part("wordmatch") { words.nearest(ink) }.map { (t, _) -> Reading(t, languageOf(t) ?: "en-US", 1) }
                 val short = (short0 + misreads().readings(short0) + near).distinctBy { it.text }
                 // words of yours it may have meant, when it read none it knows ("ammon" for "common")
-                val guesses = Perf.part("spelling") { Spelling.guesses(short, vocab) }
+                val guesses = Perf.part("spelling") { Spelling.guesses(short, vocab, dictionary = if (spellGuess) dictionary() else null) }
                 val guessed = guesses.mapTo(HashSet()) { it.text }
                 Perf.current()?.let { it.put("guesses", ((it.fields["guesses"] as? Int) ?: 0) + guesses.size) }
                 val scored = Perf.part("choose") {
@@ -893,6 +893,11 @@ class Engine private constructor(context: Context) {
     private fun saveDictionary() {
         java.io.File(appContext.filesDir, "custom-words.txt").writeText(dictionary().customTsv())
     }
+
+    /** Spell check: misread words are guessed from the word list and your added words too (on unless you turn it off). */
+    var spellGuess: Boolean
+        get() = settings.getBoolean("spellGuess", true)
+        set(v) = settings.edit().putBoolean("spellGuess", v).apply()
 
     /** Whole-word forms are only kept for words in the dictionary (or ones you added), unless you turn that off. */
     var dictionaryOnly: Boolean

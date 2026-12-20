@@ -157,6 +157,9 @@ class SamplesActivity : ComponentActivity() {
     /** Live analysis of what you're writing (f(t), Fourier, rhythm); shown with the Analysis button. */
     private val live = LiveInk()
     private lateinit var analysis: View
+    private var analysisView: AnalysisView? = null
+    /** The apparatus, here a ruler: size guides on its bars, calipers over the analysis graphs. */
+    private lateinit var apparatus: ApparatusLayer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -183,7 +186,7 @@ class SamplesActivity : ComponentActivity() {
         val cover = BusyOverlay(this)
         analysis = Ui.panel(android.widget.ScrollView(this).apply {
             val p = Ui.dpi(context, 10f)
-            addView(AnalysisView(context).also { it.attach(live); it.setPadding(p, p, p, p) })
+            addView(AnalysisView(context).also { it.attach(live); it.setPadding(p, p, p, p); analysisView = it })
         }).apply { visibility = if (getSharedPreferences("hone", MODE_PRIVATE).getBoolean("samplesAnalysis", false)) View.VISIBLE else View.GONE }
         // a resting palm doesn't zoom the check view or move boundaries while the pen is near
         host = PalmGuard(this).apply {
@@ -262,6 +265,14 @@ class SamplesActivity : ComponentActivity() {
         c.listener = InkListener { s -> strokes.add(s); cuts.clear() }
         host.addView(c.view, 2, FrameLayout.LayoutParams(-1, -1))   // above the paper and guides, under the check view
         canvas = c
+        // the apparatus over all of it: its bars carry the guides at your letter size, and read
+        // the analysis graphs (or, elsewhere, a gap in x-heights) as calipers
+        val xhPx = Ui.dp(this, prefs.docXhDp).toFloat()
+        apparatus = ApparatusDock.attach(host).apply {
+            sizeGuide = { xhPx }
+            ApparatusDock.measureAnalysis(this, { analysisView }) { gap -> ApparatusDock.inLetters(gap, xhPx) }
+        }
+        analysisView?.onRedrawn = { apparatus.invalidate() }
         showPrompt()
     }
 

@@ -2757,6 +2757,16 @@ class DocActivity : ComponentActivity() {
             row2.addView(Ui.button(this, "− Line below") { removeEmptyLineAt(shown.maxOf { it.box.centerY() }, below = true) })
             row2.addView(Ui.dot(this))
         }
+        // typed words are a typeface's; turn them into your handwriting (or back) when you want that
+        val typedSel = doc.words.filter { w -> w.id in words.map { it.id } }
+        if (typedSel.isNotEmpty() && typedSel.all { w -> w.main.any { it.tags[Tags.TYPED] == "1" } && w.text?.text != null }) {
+            val ids = typedSel.map { it.id }.toSet()
+            val text = typedSel.joinToString(" ") { it.text!!.text!! }
+            val inFont = typedSel.all { w -> w.main.firstOrNull()?.tags?.containsKey(Tags.FONT) == true }
+            if (inFont) row2.addView(Ui.button(this, "In my hand") { typeIn(text, ids, how = "hand") })
+            else row2.addView(Ui.button(this, "As ${fontNames.first { it.first == prefs.typeFont.takeIf { f -> f != "hand" } ?: "sans" }.second.lowercase()}") { typeIn(text, ids, how = prefs.typeFont.takeIf { it != "hand" } ?: "sans") })
+            row2.addView(Ui.dot(this))
+        }
         // a shortcut to the word's form in the Words page: its samples, to check or fix
         words.singleOrNull()?.text?.text?.takeIf { it.isNotBlank() }?.let { t ->
             row2.addView(Ui.button(this, "Word form") { startActivity(Intent(this, LibraryActivity::class.java).putExtra(LibraryActivity.EXTRA_WORD, t)) })
@@ -3524,12 +3534,16 @@ class DocActivity : ComponentActivity() {
      * replaced were): in place of [replace], or at the caret, or at the end. [quiet]: without
      * the busy cover (typing straight onto the page). [done] runs once the words are in.
      */
-    private fun typeIn(text: String, replace: Set<Long>?, quiet: Boolean = false, done: () -> Unit = {}) {
+    private fun typeIn(text: String, replace: Set<Long>?, quiet: Boolean = false, how: String? = null, done: () -> Unit = {}) {
         val (xh, slant, color, width0) = typeStyle()
-        // retyping words set in a typeface keeps it
-        val font = replace?.let { ids -> doc.words.filter { it.id in ids }.firstNotNullOfOrNull { it.main.firstOrNull()?.tags?.get(Tags.FONT) } }
-            ?: prefs.typeFont.takeIf { it != "hand" }
-        val width = if (font != null) width0 * 0.7f else width0
+        // typed words are a typeface's, plain, unless you choose your hand; retyping keeps how they were set
+        val font = when {
+            how != null -> how.takeIf { it != "hand" }
+            replace != null -> doc.words.filter { it.id in replace }.firstNotNullOfOrNull { it.main.firstOrNull()?.tags?.get(Tags.FONT) }
+            else -> prefs.typeFont.takeIf { it != "hand" }
+        }
+        // a typeface's outlines are drawn fine, so the page isn't heavy with them
+        val width = if (font != null) maxOf(1f, width0 * 0.4f) else width0
         Perf.input("type", "chars" to text.length)
         fun finish(r: Result<dev.voidfemme.hone.core.Typing.Result>) {
             val res = r.getOrNull()
@@ -3713,7 +3727,19 @@ class DocActivity : ComponentActivity() {
         }
         val al = t.alignOf(col)
         fun align(a: Int) = { edit { doc = doc.update(id) { (it as DocTable).withAlign(col, if (al == a) CellAlign.AUTO else a) } }; showTableMenu(id, cell) }
-        showBar("Row ${row + 1}, column ${col + 1}. Drag the handle to move the table.",
+        val float = doc.floatOf(id)
+        fun floatEdit(f: (DocBox) -> DocBox) { float?.let { b -> edit { doc = doc.update(b.id) { f(it as DocBox) } }; showTableMenu(id, cell) } }
+        showBar("Row ${row + 1}, column ${col + 1}. Drag the handle to move the table" + (if (float != null) " anywhere." else ", sideways to float it beside the text."),
+            (if (float == null) "Float beside text" else "In the text") to {
+                if (float == null) { val g = lastFlow?.tables?.get(id); if (g != null) floatTableAt(id, g.box.minX, g.box.minY + scroll) }
+                else { val at = paragraphBelow(lastFlow?.tables?.get(id)?.box?.minY?.plus(scroll), id); edit { doc = doc.sinkTable(id, at) } }
+                showTableMenu(id, cell)
+            },
+            *(if (float == null) emptyArray() else arrayOf(
+                (if (float.wrapText) "■ Text wraps" else "Text wraps") to { floatEdit { it.copy(wrapText = !it.wrapText) } },
+                "Narrower" to { floatEdit { it.copy(width = maxOf(4.0, it.width * 0.85)) } },
+                "Wider" to { floatEdit { it.copy(width = it.width * 1.18) } },
+            )),
             (if (al == CellAlign.LEFT) "■ Left" else "Left") to align(CellAlign.LEFT),
             (if (al == CellAlign.CENTER) "■ Center" else "Center") to align(CellAlign.CENTER),
             (if (al == CellAlign.RIGHT) "■ Right" else "Right") to align(CellAlign.RIGHT),
@@ -3722,7 +3748,7 @@ class DocActivity : ComponentActivity() {
             "− Row" to { if (t.grid.rowCount > 1) change({ it.without(row) }) { nt -> minOf(row, nt.grid.rowCount - 1) * nt.grid.columns + col } },
             "− Column" to { if (t.grid.columns > 1) change({ it.without(col, column = true) }) { nt -> row * nt.grid.columns + minOf(col, nt.grid.columns - 1) } },
             "Add lines" to { startAddingLines(id) },
-            "Back to a drawing" to { endTableEdit(); caret = null; edit { doc = doc.unmakeTable(id) } },
+            "Back to a drawing" to { endTableEdit(); caret = null; edit { doc = doc.sinkTable(id).unmakeTable(id) } },
             "Done" to { endTableEdit() },
         )
     }
@@ -3832,25 +3858,60 @@ class DocActivity : ComponentActivity() {
     private fun dragTable(id: Long, dx: Float, dy: Float, done: Boolean) {
         if (!done) {
             if (movingTable == null) Perf.input("table_drag")
-            movingTable = id; dragOffset = 0f to dy; display(); return
+            movingTable = id; dragOffset = dx to dy; display(); return
         }
         dragOffset = null
         movingTable = null
         val f = lastFlow ?: return display()
         val own = f.placed.firstOrNull { it.key == FlowResult.tableKey(id) }?.box ?: return display()
+        // a table beside the text goes where it's let go; one in the text, pulled sideways, floats there
+        val sideways = kotlin.math.abs(dx) > 1.5f * docXf()
+        if (doc.floatOf(id) != null || sideways) {
+            if (kotlin.math.abs(dx) < Ui.dp(this, 4f) && kotlin.math.abs(dy) < Ui.dp(this, 4f)) return display()
+            floatTableAt(id, own.minX + dx, own.minY + dy + scroll)
+            tableOpen?.let { (tid, c) -> showTableMenu(tid, c) }
+            return
+        }
         if (kotlin.math.abs(dy) < Ui.dp(this, 8f)) return display()
-        val newTop = own.minY + dy
+        val at = paragraphBelow(own.minY + dy, id)
+        edit { doc = doc.moveBlock(id, at) }
+        tableOpen?.let { (tid, c) -> showTableMenu(tid, c) }
+    }
+
+    /** The first item of the first paragraph (not table [except]'s own) that starts below [top] (document px), or null for the end. */
+    private fun paragraphBelow(top: Double?, except: Long): Long? {
+        val f = lastFlow ?: return null
+        if (top == null) return null
         val at = f.placed.associateBy { it.key }
         fun keyOf(item: DocItem) = when (item) {
             is DocWord -> item.group.key; is DocFigure -> Flow.figureKey(item.strokes); is DocTable -> FlowResult.tableKey(item.id); else -> null
         }
-        // the first paragraph (not the table's own) that starts below where it was dropped
-        val before = doc.paragraphs.filter { p -> p.items.none { it.id == id } }.firstOrNull { p ->
-            val top = p.items.mapNotNull { keyOf(it)?.let { k -> at[k]?.box?.minY } }.minOrNull() ?: return@firstOrNull false
-            top > newTop
+        return doc.paragraphs.filter { p -> p.items.none { it.id == except } }.firstOrNull { p ->
+            val t = p.items.mapNotNull { keyOf(it)?.let { k -> at[k]?.box?.minY } }.minOrNull() ?: return@firstOrNull false
+            t > top
         }?.items?.firstOrNull()?.id
-        edit { doc = doc.moveBlock(id, before) }
-        tableOpen?.let { (tid, c) -> showTableMenu(tid, c) }
+    }
+
+    /**
+     * Table [id] floating with its top-left corner at ([x], [y]) px (unscrolled), like a box of
+     * text: the lines beside it make room. On paper it sits on the page under that spot.
+     */
+    private fun floatTableAt(id: Long, x: Double, y: Double) {
+        val f = lastFlow ?: return
+        val g = f.tables[id] ?: return
+        val X = docXf().toDouble()
+        val width = doc.floatOf(id)?.width ?: (g.box.width / X)
+        val pg = laid?.pages
+        edit {
+            if (pg != null && doc.meta.page != null) {
+                val (p, px, py) = pg.onPage(x, y)
+                doc = doc.floatTable(id, maxOf(0.0, px), maxOf(0.0, py), width, layer = newBlockLayer())
+                doc.floatOf(id)?.let { doc = doc.moveBoxTo(it.id, p, maxOf(0.0, px), maxOf(0.0, py)) }
+            } else {
+                val s = flowSettings(0.0)
+                doc = doc.floatTable(id, maxOf(0.0, (x - (s.originX + s.margin * X)) / X), maxOf(0.0, (y - (s.originY + s.top)) / X), width, layer = newBlockLayer())
+            }
+        }
     }
 
     /** A table's lines (in the coordinates of the page as written) as a drawing where you drew it; it glows. */
@@ -3909,7 +3970,7 @@ class DocActivity : ComponentActivity() {
     private var typeBusy = false
     private var typeSplitting = false
 
-    private val fontNames = listOf("hand" to "My hand", "serif" to "Serif", "sans" to "Sans", "mono" to "Mono", "cursive" to "Cursive")
+    private val fontNames = listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono", "cursive" to "Cursive", "hand" to "In my hand")
     private fun fontName() = fontNames.firstOrNull { it.first == prefs.typeFont }?.second ?: "My hand"
 
     /** A button that steps through ways of setting typed words: your hand, then typefaces. */

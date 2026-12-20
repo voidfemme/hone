@@ -49,6 +49,7 @@ class GestureActivity : ComponentActivity() {
     private var canvas: InkCanvas? = null
     private val strokes = ArrayList<InkStroke>()
     private var recognizedLast = false
+    private var analysisView: AnalysisView? = null
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -98,7 +99,7 @@ class GestureActivity : ComponentActivity() {
             val p = Ui.dpi(context, 16f)
             setPadding(p, p, p, p)
             addView(Ui.header(context, "Analysis"))
-            addView(AnalysisView(context).also { it.attach(live) })
+            addView(AnalysisView(context).also { it.attach(live); analysisView = it })
             addView(Ui.header(context, "Model"))
             addView(status)
             addView(Ui.header(context, "Latest"))
@@ -128,6 +129,11 @@ class GestureActivity : ComponentActivity() {
             val m = Ui.dpi(context, 12f)
             addView(sidePanel, FrameLayout.LayoutParams(Ui.dpi(context, 360f), -1, Gravity.END).apply { setMargins(m, m, m, m) })
         }
+        // the apparatus as calipers: pull its bars apart over a graph to read time, rate or harmonics
+        val apparatus = ApparatusDock.attach(content).apply {
+            ApparatusDock.measureAnalysis(this, { analysisView })
+        }
+        analysisView?.onRedrawn = { apparatus.invalidate() }
         val root = Ui.bar(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, 0)

@@ -188,7 +188,9 @@ sealed class FlowBlock {
  * Words or drawings placed freely at ([x], [y]) x-heights from the top-left margin,
  * laid out within [width] x-heights. With [wrapText], lines beside it make room.
  */
-class FlowBox(val items: List<FlowItem>, val x: Double, val y: Double, val width: Double, val wrapText: Boolean, val id: Long = 0)
+class FlowBox(val items: List<FlowItem>, val x: Double, val y: Double, val width: Double, val wrapText: Boolean, val id: Long = 0,
+              /** A table floating here (the block is only this table): its top-left corner is at ([x], [y]), at most [width] wide. */
+              val table: FlowBlock.Table? = null)
 
 /** Where something landed in the document. Words keep their key; a drawing is "f:<id>,<id>,...". */
 /** [anchorY]: where its own baseline went, on screen (a drawing's top). */
@@ -462,20 +464,25 @@ object Flow {
          * for whatever is written in it. Your lines stretch with the cells.
          */
         val tableGrids = HashMap<Long, TableGrid>()
-        fun placeTable(t: FlowBlock.Table) {
+        fun placeTable(t: FlowBlock.Table, float: Box? = null): Box? {
             val g = t.grid
-            if (g.columns < 1 || g.rowCount < 1) return
+            if (g.columns < 1 || g.rowCount < 1) return null
+            // floating: ([float].minX, minY) is its corner and its width the most it may take; it leaves the flow alone
+            val lft = float?.minX ?: left
+            val rgt = float?.maxX ?: right
             val srcW = maxOf(g.cols.last() - g.cols.first(), 1e-6)
-            val k = minOf(s, (right - left) / srcW)
+            val k = minOf(s, (rgt - lft) / srcW)
             val shrink = k / s
             val pad = 0.4 * X * shrink
             val wordGap = gap * shrink
-            var top = cursor + (if (first) 0.0 else settings.paragraphGap * X) + t.blankLines * settings.lineSpacing * X
-            top = maxOf(top, floats.maxOfOrNull { it.maxY + 0.4 * X } ?: top)
-            val colX = g.cols.map { left + (it - g.cols.first()) * k }
+            var top = float?.minY ?: (cursor + (if (first) 0.0 else settings.paragraphGap * X) + t.blankLines * settings.lineSpacing * X)
+            val colX = g.cols.map { lft + (it - g.cols.first()) * k }
             val w = colX.last() - colX.first()
-            for (b in above) if (b.maxX > left && b.minX < left + w) top = maxOf(top, b.maxY + clearance)
-            repeat(fixed.size) { for (f in fixed) if (f.maxX > left && f.minX < left + w && f.maxY > top && f.minY < top + (g.rows.last() - g.rows.first()) * k) top = f.maxY + 0.4 * X }
+            if (float == null) {
+                top = maxOf(top, floats.maxOfOrNull { it.maxY + 0.4 * X } ?: top)
+                for (b in above) if (b.maxX > lft && b.minX < lft + w) top = maxOf(top, b.maxY + clearance)
+                repeat(fixed.size) { for (f in fixed) if (f.maxX > lft && f.minX < lft + w && f.maxY > top && f.minY < top + (g.rows.last() - g.rows.first()) * k) top = f.maxY + 0.4 * X }
+            }
 
             // each cell's words in lines
             class CellItem(val key: String, val strokes: List<InkStroke>, val box: Box, val baseY: Double, val k: Double, val look: Look, val number: Boolean) {
@@ -535,17 +542,17 @@ object Flow {
                 val need = (0 until g.columns).maxOf { c -> cellHeight.getOrElse(r * g.columns + c) { 0.0 } } + 2 * pad
                 rowY.add(rowY.last() + maxOf(drawn, need))
             }
-            if (pages != null) {
+            if (pages != null && float == null) {
                 val d = pages.shift(rowY.first(), rowY.last())
                 if (d > 0) for (i in rowY.indices) rowY[i] += d
             }
             val ty = rowY.map { it - scroll }
-            // your lines, stretched to the cells (left edge and first row edge at their new place)
+            // your lines, stretched to the cells (lft edge and first row edge at their new place)
             val to = TableGrid(colX, ty)
             val lines = t.lines.map { shown[it.id] ?: it }
             val warped = Tables.warp(lines, g, to, k, band = 0.6 * sourceXHeight)
             out.addAll(warped)
-            // what's written in each cell: in the middle of its row, numbers on the right
+            // what's written in each cell: in the middle of its row, numbers on the rgt
             for ((i, ls) in cellLines.withIndex()) {
                 if (ls.isEmpty()) continue
                 val r = i / g.columns; val c = i % g.columns
@@ -562,7 +569,7 @@ object Flow {
                         else -> colX[c] + pad
                     }
                     for (it in l.items) {
-                        placeStrokes(it.strokes, it.k, it.box.minX, it.baseY, x, bl, it.key, line, it.box, it.look)
+                        placeStrokes(it.strokes, it.k, it.box.minX, it.baseY, x, bl, it.key, if (float != null) -100 else line, it.box, it.look)
                         x += it.width + wordGap
                     }
                     line++
@@ -572,15 +579,24 @@ object Flow {
             val shownBox = inkBox(warped)?.union(box.copy(minY = box.minY - scroll, maxY = box.maxY - scroll)) ?: box.copy(minY = box.minY - scroll, maxY = box.maxY - scroll)
             placed.add(Placed(FlowResult.tableKey(t.id), -1, shownBox, shownBox.minY))
             tableGrids[t.id] = to
+            if (float != null) return Box(colX.first(), rowY.first(), colX.last(), rowY.last())
             above = listOf(shownBox.copy(minY = shownBox.minY + scroll, maxY = shownBox.maxY + scroll))
             floats.clear()
             cursor = maxOf(rowY.last(), shownBox.maxY + scroll) + 0.6 * X
             first = false
+            return null
         }
 
         // free blocks first: they stay where you put them, and the flow goes around them
         val boxRects = HashMap<Long, Box>()
         for ((bi, fb) in boxes.withIndex()) {
+            if (fb.table != null) {
+                // a table floating like a text box: it keeps its corner, and the lines beside it make room
+                val r = placeTable(fb.table, Box(left + fb.x * X, top + fb.y * X, left + fb.x * X + maxOf(fb.width * X, 3 * X), 0.0)) ?: continue
+                boxRects[fb.id] = r.copy(minY = r.minY - scroll, maxY = r.maxY - scroll)
+                if (fb.wrapText) fixed.add(Floater(r.minX - 0.3 * X, r.maxX + 0.3 * X, r.minY - 0.3 * X, r.maxY + 0.3 * X, r.centerX < (left + right) / 2))
+                continue
+            }
             val bx = left + fb.x * X
             val bw = maxOf(fb.width * X, 2 * X)
             var bl = top + fb.y * X + 2.0 * X

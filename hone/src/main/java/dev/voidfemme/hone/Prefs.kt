@@ -60,15 +60,20 @@ class Prefs(context: Context) {
 
 
     /** Letter size (x-height) in the document, dp. */
-    /** How typed words are set: "hand" (your letters), or a typeface: "serif", "sans", "mono", "cursive". */
+    /** How typed words are set: a typeface ("serif", "sans", "mono", "cursive"; plain sans unless you choose), or "hand" to write them in your letters. */
     var typeFont: String
-        get() = sp.getString("typeFont", "hand") ?: "hand"
+        get() = sp.getString("typeFont", "sans") ?: "sans"
         set(v) = sp.edit().putString("typeFont", v).apply()
 
     /** Whole-word forms are only kept for words in the word list (on unless you turn it off). */
     var dictionaryOnly: Boolean
         get() = sp.getBoolean("dictionaryOnly", true)
         set(v) = sp.edit().putBoolean("dictionaryOnly", v).apply()
+
+    /** Guess misread words from a spelling list (the bundled word list and your own words), not only from words you've used. */
+    var spellGuess: Boolean
+        get() = sp.getBoolean("spellGuess", true)
+        set(v) = sp.edit().putBoolean("spellGuess", v).apply()
 
     var docXhDp: Float
         get() = sp.getFloat("docXhDp", 14f)

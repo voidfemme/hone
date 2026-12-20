@@ -318,7 +318,7 @@ object PageFlow {
 
         // placed drawings and words, each on its page
         val flowBoxes = doc.toBoxes().zip(doc.boxes).map { (fb, b) ->
-            FlowBox(fb.items, b.x, (breaks.pageTop(b.page) - first) / X + b.y, b.width, doc.wrapsText(b), fb.id)
+            FlowBox(fb.items, b.x, (breaks.pageTop(b.page) - first) / X + b.y, b.width, doc.wrapsText(b), fb.id, fb.table)
         }
         val boxed = if (flowBoxes.isEmpty()) null else
             Flow.place(emptyList(), shown, frames, plain, sourceXHeight, wordGapXh, 0.0, flowBoxes, cache, continueCache = true)
@@ -326,7 +326,7 @@ object PageFlow {
         val placed = ArrayList<Placed>()
         val baselines = ArrayList<Double>()
         val tables = HashMap<Long, TableGrid>()
-        boxed?.let { strokes.addAll(it.strokes); placed.addAll(it.placed) }
+        boxed?.let { strokes.addAll(it.strokes); placed.addAll(it.placed); tables.putAll(it.tables) }
         val boxRects = boxed?.boxes.orEmpty()
         val obstacles = doc.boxes.filter { doc.wrapsText(it) }.mapNotNull { boxRects[it.id] }
 

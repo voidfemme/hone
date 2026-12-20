@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import dev.voidfemme.hone.core.HexColor
@@ -105,6 +107,44 @@ class AnalysisView(context: Context) : View(context) {
     /** Seconds of the most recent writing to show in the time graphs. */
     var windowS = 4.0
 
+    /**
+     * What each graph shows, where, as last drawn (this view's px), so the apparatus can be laid
+     * over them as calipers: [seconds] maps an x to a time, [harmonic] to a harmonic number.
+     */
+    private class Area(val rect: RectF, val seconds: ((Float) -> Double)? = null, val harmonic: ((Float) -> Int)? = null)
+    private val areas = ArrayList<Area>()
+
+    /** The graph under [p] (this view's px), a little taller than drawn so the jaws' middles still count. */
+    private fun areaFor(p: PointF): Area? = areas.firstOrNull { a ->
+        p.x >= a.rect.left && p.x <= a.rect.right && p.y >= a.rect.top - 24 * d && p.y <= a.rect.bottom + 24 * d
+    }
+
+    /** The graph under [p], this view's px (where the apparatus's hairlines reach). */
+    fun areaAt(p: PointF): RectF? = areaFor(p)?.rect
+
+    /** After each redraw (the graphs changed under anything laid over them). */
+    var onRedrawn: (() -> Unit)? = null
+
+    /**
+     * The apparatus's jaws [a] and [b] (this view's px) read on the graph they're both over: a
+     * stretch of time (and the rate it would repeat at) or a run of harmonics. Null when they're not
+     * on the same graph.
+     */
+    fun reading(a: PointF, b: PointF): String? {
+        val ga = areaFor(a) ?: return null
+        if (areaFor(b) !== ga) return null
+        ga.seconds?.let { f ->
+            val dt = abs(f(b.x) - f(a.x))
+            if (dt < 1e-4) return "0 s"
+            return String.format(Locale.ROOT, "%.2f s  ·  %.1f Hz", dt, 1.0 / dt)
+        }
+        ga.harmonic?.let { f ->
+            val lo = minOf(f(a.x), f(b.x)); val hi = maxOf(f(a.x), f(b.x))
+            return if (lo == hi) "harmonic $lo" else "harmonics $lo to $hi  (${hi - lo + 1})"
+        }
+        return null
+    }
+
     fun attach(ink: LiveInk) {
         live = ink
         ink.onChange = { ended ->
@@ -149,6 +189,7 @@ class AnalysisView(context: Context) : View(context) {
 
     override fun onDraw(c: Canvas) {
         recompute()
+        areas.clear()
         val pad = 8 * d
         val w = width - 2 * pad
         label.color = Ui.theme.text
@@ -171,6 +212,12 @@ class AnalysisView(context: Context) : View(context) {
             val gt = top + 15 * d
             c.drawLine(pad, gt + gh / 2, pad + w, gt + gh / 2, axis)
             if (m != null && m.size > 1) {
+                val times = m.t
+                areas += Area(RectF(pad, gt, pad + w, gt + gh), seconds = { x ->
+                    val i = ((x - pad) / w * (times.size - 1)).coerceIn(0f, (times.size - 1).toFloat())
+                    val k = i.toInt().coerceAtMost(times.size - 2).coerceAtLeast(0)
+                    if (times.size < 2) 0.0 else times[k] + (times[k + 1] - times[k]) * (i - k)
+                })
                 // pen-up stretches shaded
                 var k = 0
                 while (k < m.size) {
@@ -220,6 +267,7 @@ class AnalysisView(context: Context) : View(context) {
         if (s != null) {
             val prof = s.profile()
             val bw = half / prof.size
+            areas += Area(RectF(pad, bt, pad + half, bt + bh), harmonic = { x -> (((x - pad) / bw).toInt() + 1).coerceIn(1, prof.size) })
             for (i in prof.indices) {
                 bar.color = if (i < k) Ui.theme.strong else HexColor.withAlpha(Ui.theme.text, 0x50)
                 val h = (prof[i] * bh).toFloat()
@@ -244,6 +292,7 @@ class AnalysisView(context: Context) : View(context) {
             // relative phase over time, -180°..180°
             line.color = Ui.theme.strong
             val t0 = rhythm.first().time; val t1 = max(rhythm.last().time, t0 + 1e-6)
+            areas += Area(RectF(pad, tt, pad + w, tt + th), seconds = { x -> t0 + (t1 - t0) * ((x - pad) / w).coerceIn(0f, 1f) })
             val p = Path()
             rhythm.forEachIndexed { i, q ->
                 val px = pad + (w * (q.time - t0) / (t1 - t0)).toFloat()
@@ -253,6 +302,7 @@ class AnalysisView(context: Context) : View(context) {
             c.drawPath(p, line)
             c.drawText("phase over the take", pad, tt + th + 11 * d, label)
         }
+        onRedrawn?.invoke()
     }
 
     private fun centered(v: DoubleArray): DoubleArray { val mean = v.average(); return DoubleArray(v.size) { v[it] - mean } }

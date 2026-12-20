@@ -11,6 +11,8 @@ class WordDictionary(base: Collection<String> = emptyList(), custom: Collection<
 
     val customEntries: List<String> get() = custom.sorted()
     val baseSize: Int get() = base.size
+    /** The plain word list's words, for spell-check guesses. */
+    fun baseWords(): Collection<String> = base
 
     /** True when [text] (punctuation around it ignored, capitals ignored) is a known or custom word. */
     fun accepts(text: String): Boolean {

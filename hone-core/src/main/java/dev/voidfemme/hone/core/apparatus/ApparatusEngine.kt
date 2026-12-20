@@ -84,6 +84,15 @@ class ApparatusEngine {
 
     val ink = InkModel()
 
+    /**
+     * Pages with no text to put a caret in (Samples, Ink analysis) turn this off: a tap on the red
+     * dot then does nothing there. The red dot is never given another job.
+     */
+    var cursorEnabled = true
+
+    /** Pages that have nowhere to keep the apparatus's lines turn this off: the pen on it then draws nothing. */
+    var drawsInk = true
+
     private var drag: DragSession? = null
     private var inkSource: InkSource? = null
 
@@ -443,7 +452,7 @@ class ApparatusEngine {
         val d = drag
         drag = null
         if (d != null && d.target == DragTarget.PIVOT && d.travel < Cfg.tapSlop(d.device) && pivotPressCanTap(d)) {
-            toggleCursorMode()
+            if (cursorEnabled || mode == Mode.CURSOR) toggleCursorMode()
             return
         }
         evaluateState()
@@ -889,6 +898,7 @@ class ApparatusEngine {
     }
 
     private fun currentInkSource(): InkSource? {
+        if (!drawsInk) return null
         val d = drag ?: return null
         if (d.device != InputDevice.STYLUS) return null
         return when {
@@ -926,6 +936,32 @@ class ApparatusEngine {
         return if (bar.anchored && side != null) kin.anchoredBarCorners(bar.hinge, side, bar.tangentOffset)
         else kin.freeBarCorners(pose, i)
     }
+
+    // ------------------------------------------------------------------
+    // Measuring: the bars as calipers
+    // ------------------------------------------------------------------
+
+    /**
+     * The bars as calipers: each bar's inner face (the side toward the pivot), as a line from the
+     * bar's top to its bottom, in workspace units. Null unless the apparatus is out on the page,
+     * free (B or B.1, no bar on a wall) and fully open.
+     */
+    fun jaws(pose: Pose = currentPose()): Pair<Pair<Vec2, Vec2>, Pair<Vec2, Vec2>>? {
+        if (!measuring) return null
+        fun face(i: Int): Pair<Vec2, Vec2> {
+            val near = barDir(i) * (kin.halfSep(pose) + pose.ext(i) - dims.barHalfWidth)
+            return kin.localToWorkspace(pose, Vec2(near, dims.barTop)) to kin.localToWorkspace(pose, Vec2(near, dims.barBottom))
+        }
+        return face(0) to face(1)
+    }
+
+    /** True while the bars can be read as calipers (see [jaws]). */
+    val measuring: Boolean
+        get() = (mode == Mode.B || mode == Mode.B1) && bars.none { it.anchored } && unfold.value > 0.98f
+
+    /** The gap between the jaws' inner faces, measured along the bars' axis (workspace units). */
+    fun jawGap(pose: Pose = currentPose()): Float =
+        (kin.halfSep(pose) * 2f + pose.ext0 + pose.ext1 - dims.barHalfWidth * 2f) * pose.size
 
     /** Where a bar meets the world: the hinge when anchored, otherwise its outer face on the axis. */
     fun contactPoint(i: Int, pose: Pose = currentPose()): Vec2 =

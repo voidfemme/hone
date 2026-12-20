@@ -73,6 +73,39 @@ class ApparatusLayer(context: Context) : View(context) {
     /** A line the apparatus drew (pen on the triangle or the carriage), in this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
 
+    // ---------- off the writing page: a ruler (see ApparatusDock) ----------
+
+    /** The storage square sits on the page itself (Samples, Ink analysis): draw its outline as the apparatus's slot. */
+    var drawSlot = false
+    /**
+     * Size guides: the letter x-height in px, or null for none. While the apparatus is out and free,
+     * the bars carry notches and the space between them faint lines at descender, baseline, x-height
+     * and ascender, the same lines the Samples guides draw, at the same size.
+     */
+    var sizeGuide: () -> Float? = { null }
+    /**
+     * Calipers: the host reads the jaws (the bars' inner faces; [a] and [b] are their middles, this
+     * view's px) as a measure in its own units, or null when they aren't over anything it measures.
+     */
+    var measure: ((a: PointF, b: PointF) -> String?)? = null
+    /** Where the jaws' hairlines reach (a graph under [at], this view's px), or null for no hairlines. */
+    var measureArea: (at: PointF) -> RectF? = { null }
+
+    /** Where [p] (this view's px) falls inside [v], in [v]'s own px. */
+    fun pointIn(v: View, p: PointF): PointF {
+        val a = IntArray(2); getLocationInWindow(a)
+        val b = IntArray(2); v.getLocationInWindow(b)
+        return PointF(p.x + a[0] - b[0], p.y + a[1] - b[1])
+    }
+
+    /** [v]'s bounds in this view's px. */
+    fun rectOf(v: View): RectF {
+        val a = IntArray(2); v.getLocationInWindow(a)
+        val b = IntArray(2); getLocationInWindow(b)
+        val l = (a[0] - b[0]).toFloat(); val t = (a[1] - b[1]).toFloat()
+        return RectF(l, t, l + v.width, t + v.height)
+    }
+
     // ---------- paints ----------
 
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -82,6 +115,10 @@ class ApparatusLayer(context: Context) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9 * resources.displayMetrics.scaledDensity; typeface = android.graphics.Typeface.MONOSPACE; textAlign = Paint.Align.CENTER }
     private val landing = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val notch = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val hair = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val reading = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
     private val path = Path()
 
     /** Width of the apparatus's own ink, px. */
@@ -379,12 +416,106 @@ class ApparatusLayer(context: Context) : View(context) {
 
         val save = canvas.save()
         canvas.scale(density, density)
+        if (drawSlot) drawSlot(canvas)
         drawInk(canvas)
         val labels = ArrayList<Pair<Vec2, String>>()
         drawTechnicalLines(canvas, labels)
+        val guideXh = if (engine.measuring) sizeGuide()?.takeIf { it > 0f }?.let { it / density } else null
+        if (guideXh != null) drawGuides(canvas, guideXh, under = true)
+        val readout = drawJaws(canvas)
         drawApparatus(canvas)
+        if (guideXh != null) drawGuides(canvas, guideXh, under = false)
         canvas.restoreToCount(save)
         for ((p, s) in labels) canvas.drawText(s, p.x * density, p.y * density, label)
+        readout?.let { (p, s) ->
+            reading.color = HexColor.withAlpha(t.text, 0xff)
+            reading.typeface = Ui.sans
+            canvas.drawText(s, p.x * density, p.y * density, reading)
+        }
+    }
+
+    /** The storage square, when it lies on the page: a hairline square, the apparatus's slot. */
+    private fun drawSlot(canvas: Canvas) {
+        val b = engine.bounds ?: return
+        if (!b.storageInside) return
+        line.strokeWidth = 1f
+        line.alpha = 0x40
+        canvas.drawRect(b.storageLeft, b.storageTop, b.storageRight, b.storageBottom, line)
+        line.alpha = 0xff
+    }
+
+    /**
+     * Size guides, in the apparatus's own frame (so they tilt with it): descender line at the
+     * bars' feet, then baseline, x-height and ascender, [xh] dp apart. [under]: the faint lines
+     * across the gap and out to the bars' outer faces, drawn under the apparatus; otherwise the
+     * notches cut across the bars in the page's colour, drawn over it.
+     */
+    private fun drawGuides(canvas: Canvas, xh: Float, under: Boolean) {
+        val pose = engine.currentPose()
+        val kin = engine.kin
+        val dims = engine.dims
+        val t = Ui.theme
+        val foot = dims.barBottom
+        val levels = listOf(foot, foot - xh, foot - 2 * xh, foot - 3 * xh)   // descender, baseline, x-height, ascender
+        fun outer(i: Int) = dev.voidfemme.hone.core.apparatus.barDir(i) * (kin.halfSep(pose) + pose.ext(i) + dims.barHalfWidth)
+        fun inner(i: Int) = dev.voidfemme.hone.core.apparatus.barDir(i) * (kin.halfSep(pose) + pose.ext(i) - dims.barHalfWidth)
+        if (under) {
+            guide.color = t.labels
+            for ((k, y) in levels.withIndex()) {
+                val baseline = k == 1
+                guide.strokeWidth = if (baseline) 1.2f else 0.8f
+                guide.alpha = if (baseline) 0x90 else 0x50
+                guide.pathEffect = if (baseline) null else DashPathEffect(floatArrayOf(6f, 4f), 0f)
+                val a = kin.localToWorkspace(pose, Vec2(outer(0), y))
+                val b = kin.localToWorkspace(pose, Vec2(outer(1), y))
+                canvas.drawLine(a.x, a.y, b.x, b.y, guide)
+            }
+            guide.pathEffect = null
+        } else {
+            // notches only where they fall on the bars
+            notch.color = t.page
+            notch.strokeWidth = 1f
+            for (y in levels) {
+                if (y < dims.barTop || y > dims.barBottom - 0.5f) continue
+                for (i in 0..1) {
+                    val a = kin.localToWorkspace(pose, Vec2(inner(i), y))
+                    val b = kin.localToWorkspace(pose, Vec2(outer(i), y))
+                    canvas.drawLine(a.x, a.y, b.x, b.y, notch)
+                }
+            }
+        }
+    }
+
+    /**
+     * The bars as calipers: hairlines along both jaws across whatever the host measures (a graph),
+     * and the host's reading of the gap. Returns where to write the reading (dp) and the text.
+     */
+    private fun drawJaws(canvas: Canvas): Pair<Vec2, String>? {
+        val read = measure ?: return null
+        if (engine.techFade < 0.5f) return null
+        val pose = engine.currentPose()
+        val j = engine.jaws(pose) ?: return null
+        val a = (j.first.first + j.first.second) * 0.5f
+        val b = (j.second.first + j.second.second) * 0.5f
+        val pa = PointF(a.x * density, a.y * density)
+        val pb = PointF(b.x * density, b.y * density)
+        val text = read(pa, pb) ?: return null
+        measureArea(PointF((pa.x + pb.x) / 2f, (pa.y + pb.y) / 2f))?.let { area ->
+            hair.color = Ui.theme.signal
+            hair.strokeWidth = 0.75f
+            hair.alpha = 0xb0
+            val save = canvas.save()
+            canvas.clipRect(area.left / density, area.top / density, area.right / density, area.bottom / density)
+            for ((p0, p1) in listOf(j.first, j.second)) {
+                val dir = (p1 - p0).normalized()
+                val s = p0 - dir * 4000f; val e = p0 + dir * 4000f
+                canvas.drawLine(s.x, s.y, e.x, e.y, hair)
+            }
+            canvas.restoreToCount(save)
+        }
+        // the reading sits just above the bars' tops, in the middle
+        val at = engine.kin.localToWorkspace(pose, Vec2(0f, engine.dims.barTop - 6f))
+        return at to text
     }
 
     private fun polygon(canvas: Canvas, pts: List<Vec2>, paint: Paint) {

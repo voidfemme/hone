@@ -287,4 +287,110 @@ class TablesTest {
         assertEquals(CellAlign.AUTO, t1.withAlign(1, CellAlign.AUTO).alignOf(1))
         assertTrue(t1.withAlign(1, CellAlign.AUTO).align.isEmpty())
     }
+
+    // ---- tables floating beside the text ----
+
+    private fun shownOf(d: Doc): HashMap<Long, InkStroke> {
+        val shown = HashMap<Long, InkStroke>()
+        for (item in d.items) when (item) {
+            is DocWord -> item.group.strokes.forEach { shown[it.id] = it }
+            is DocFigure -> item.strokes.forEach { shown[it.id] = it }
+            is DocTable -> item.lines.forEach { shown[it.id] = it }
+            else -> Unit
+        }
+        return shown
+    }
+
+    /** A paragraph of [n] words after a table, to see what the lines do beside it. */
+    private fun floatingDoc(n: Int = 40, wrap: Boolean = true): Pair<Doc, DocTable> {
+        var (d, t) = tableDoc()
+        val words = (0 until n).flatMap { i -> Doc.capture(Fake.word("hue", Fake.Style(originX = 100.0 + i * 130.0, baseY = 700.0, xh = xh, seed = i)).strokes) }
+        d = d.insert(Where.End, words)
+        return d.floatTable(t.id, 10.0, 0.5, 10.0, wrap) to t
+    }
+
+    @Test fun aTableCanFloatAndStayATable() {
+        val (d, t) = floatingDoc()
+        val box = d.floatOf(t.id)!!
+        assertTrue(d.paragraphs.none { p -> p.items.any { it is DocTable } })
+        assertEquals(1, d.tables.size)
+        assertEquals(t.id, d.tableOf(t.cells[0][1].id)?.id)
+        assertEquals(t.id, d.find(t.id)?.id)
+        assertEquals(box.id, d.boxOf(t.cells[0][1].id)?.id)
+        // the same table: its cells, and the words in them, are still in the document
+        assertEquals(1 + 5 + 1 + 40, d.words.size)
+        // writing into a cell of a floating table goes to that cell
+        val more = Doc.capture(Fake.word("inn", Fake.Style(originX = 100.0, baseY = 600.0, xh = xh)).strokes)
+        val d2 = d.insert(Where.InCell(t.id, 2), more)
+        assertEquals(1, d2.tables.single().cells[2].size)
+        assertEquals(d.words.size + 1, d2.words.size)
+        // removing a word from a cell
+        assertEquals(d.words.size - 1, d.remove(setOf(t.cells[0][0].id)).words.size)
+        // it joins a layer like any free block, and its cell words are in that layer
+        assertEquals(d.layerOf(box.id), d.layerOf(t.cells[0][1].id))
+        assertTrue(d.layerOf(box.id) != Layers.TEXT)
+    }
+
+    @Test fun floatingTablesGoBackIntoTheFlow() {
+        val (d, t) = floatingDoc()
+        val back = d.sinkTable(t.id, d.words.first().id)
+        assertTrue(back.boxes.isEmpty())
+        assertEquals(t.id, back.paragraphs.first().items.single().id)
+        assertEquals(d.words.size, back.words.size)
+        assertEquals(t, back.tables.single())
+    }
+
+    @Test fun textWrapsBesideAFloatingTableAndTheTableStaysPut() {
+        val (d, t) = floatingDoc()
+        val (flow, ft) = floatingDoc(wrap = false)
+        val set = FlowSettings(width = 1200.0, xHeight = xh)
+        fun lay(doc: Doc) = Flow.place(doc.toFlow(), shownOf(doc), doc.rawFrames(), set, xh, 1.2, 0.0, doc.toBoxes())
+        val r = lay(d)
+        val g = r.tables[t.id]!!
+        val rect = r.boxes[d.floatOf(t.id)!!.id]!!
+        // the corner is where it was put (from the left margin and the top)
+        val left = set.originX + set.margin * xh
+        assertEquals(left + 10.0 * xh, g.cols.first(), 1.0)
+        assertEquals(set.originY + set.top + 0.5 * xh, g.rows.first(), 1.0)
+        assertEquals(g.cols.last(), rect.maxX, 1.0)
+        // the table's words are in its cells
+        val keys = t.cells[0].map { (it as DocWord).group.key }.toSet()
+        for (p in r.placed.filter { it.key in keys }) assertTrue(p.box.minX >= g.cols[0] - 1 && p.box.maxX <= g.cols[1] + 1)
+        // no word of the text touches the table, and some sit on its left (beside it) or below it
+        val text = d.words.filter { w -> t.contents.none { it.id == w.id } }.map { it.group.key }.toSet()
+        val tx = r.placed.filter { it.key in text }
+        assertEquals(41, tx.size)
+        for (p in tx) assertTrue("a word overlaps the table: ${p.box}", p.box.maxX < rect.minX || p.box.minX > rect.maxX || p.box.maxY < rect.minY || p.box.minY > rect.maxY)
+        assertTrue("some text sits beside the table", tx.any { (it.box.maxX < rect.minX || it.box.minX > rect.maxX) && it.box.minY < rect.maxY })
+        // in the flow the same table pushes the text below it: the page is taller than with it floating
+        val inFlow = lay(d.sinkTable(t.id, null).let { it })
+        assertTrue(r.height < inFlow.height + 1)
+        // not wrapping: the text goes straight through, as if it weren't there
+        val r2 = lay(flow)
+        val rect2 = r2.boxes[flow.floatOf(ft.id)!!.id]!!
+        val text2 = flow.words.filter { w -> ft.contents.none { it.id == w.id } }.map { it.group.key }.toSet()
+        assertTrue(r2.placed.filter { it.key in text2 }.any { p -> p.box.maxX > rect2.minX && p.box.minX < rect2.maxX && p.box.maxY > rect2.minY && p.box.minY < rect2.maxY })
+    }
+
+    @Test fun rowsOfAFloatingTableGrowAndTextMakesRoom() {
+        val (d, t) = floatingDoc(n = 10)
+        val set = FlowSettings(width = 1200.0, xHeight = xh)
+        val r = Flow.place(d.toFlow(), shownOf(d), d.rawFrames(), set, xh, 1.2, 0.0, d.toBoxes())
+        val g = r.tables[t.id]!!
+        assertTrue("the first row grew for five words in a narrow cell", g.rows[1] - g.rows[0] > (t.grid.rows[1] - t.grid.rows[0]) * 1.5)
+    }
+
+    @Test fun hiddenLayerHidesAFloatingTable() {
+        val (d, t) = floatingDoc()
+        val layer = d.layerOf(d.floatOf(t.id)!!.id)
+        val hidden = d.setLayerVisible(layer, false)
+        assertTrue(layoutKeys(d.tables.single()).all { it in hidden.untouchableKeys() })
+        assertTrue(hidden.withoutHidden().tables.isEmpty())
+    }
+
+    @Test fun floatingTablesStillExport() {
+        val (d, _) = floatingDoc(n = 3)
+        assertTrue(d.toPlainText().contains("\t"))
+        assertTrue(d.toMarkdown(html = false).contains("|---|---|"))
+    }
 }

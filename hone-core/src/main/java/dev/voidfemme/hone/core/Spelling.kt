@@ -30,6 +30,9 @@ object Spelling {
         Triple("t", "j", 0.5), Triple("t", "h", 0.6), Triple("p", "r", 0.5), Triple("s", "h", 0.6),
     )
 
+    /** How much a word you added to the dictionary counts, when ties between guesses go to the likelier word. */
+    const val CUSTOM_COUNT = 5.0
+
     /** A cut-off, in edits per letter of the guessed word: past it, a guess is too far-fetched. */
     const val MAX_PER_LETTER = 0.36
 
@@ -63,18 +66,22 @@ object Spelling {
      * punctuation around it, and come in at [rank] so the recognizer's own reading
      * wins a close call.
      */
-    fun guesses(readings: List<Reading>, vocabulary: Vocabulary?, max: Int = 3, rank: Int = 2): List<Reading> {
+    fun guesses(readings: List<Reading>, vocabulary: Vocabulary?, max: Int = 3, rank: Int = 2, dictionary: WordDictionary? = null): List<Reading> {
         val v = vocabulary ?: return emptyList()
         val sources = readings.filter { it.rank <= 1 && Script.of(it.text) == Script.LATIN && !it.text.trim().contains(' ') }
         if (sources.isEmpty()) return emptyList()
         // the recognizer already has a word you use among its first guesses: nothing to fix
-        if (sources.any { core(it.text).length >= 2 && v.count(it.text) >= 1.0 }) return emptyList()
+        if (sources.any { core(it.text).length >= 2 && (v.count(it.text) >= 1.0 || dictionary?.accepts(it.text) == true) }) return emptyList()
         val have = readings.mapTo(HashSet()) { core(it.text) }
         val best = HashMap<String, Pair<Double, Reading>>()
         for (src in sources) {
             val read = core(src.text)
             if (read.length < 3 || read.any { !it.isLetter() && it != '\'' && it != '-' }) continue
-            for ((word, count) in v.entries()) {
+            // words you use, then (spell check) your own added words, then the bundled word list
+            val pool = if (dictionary == null) v.entries().asSequence().map { it.key to it.value }
+                else v.entries().asSequence().map { it.key to it.value } +
+                    dictionary.customEntries.asSequence().map { it to CUSTOM_COUNT } + dictionary.baseWords().asSequence().map { it to 0.0 }
+            for ((word, count) in pool) {
                 if (word in have || word.length < 3 || word.any { it.isDigit() } || kotlin.math.abs(word.length - read.length) > 4) continue
                 val dist = distance(word, read)
                 if (dist > MAX_PER_LETTER * word.length) continue
