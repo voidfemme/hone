@@ -36,4 +36,56 @@ object Conf {
         return (header.map { "# $it" } + (if (header.isEmpty()) emptyList() else listOf("")) +
             entries.map { (k, v) -> k.padEnd(w) + " = " + v }).joinToString("\n") + "\n"
     }
+
+    /** One `key = value` line: its 1-based line number, so a reader can say where a mistake is. */
+    data class Entry(val line: Int, val key: String, val value: String)
+
+    /** Like [parse], but every entry in order with its line number (a key given twice appears twice). */
+    fun entries(text: String): List<Entry> {
+        val out = ArrayList<Entry>()
+        text.lines().forEachIndexed { i, raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) return@forEachIndexed
+            val eq = line.indexOf('=')
+            if (eq <= 0) { out += Entry(i + 1, "", line); return@forEachIndexed }   // not a setting: the reader reports it
+            val key = line.substring(0, eq).trim().lowercase()
+            var value = line.substring(eq + 1).trim()
+            Regex("""\s+[#;].*$""").find(value)?.let { value = value.substring(0, it.range.first).trim() }
+            out += Entry(i + 1, key, value)
+        }
+        return out
+    }
+
+    /**
+     * [text] with the values of [values] written in, keeping everything else as it is: your
+     * comments, order, spacing and any trailing comment on the line. Keys [values] has that
+     * the text doesn't are added at the end, under [newHeader] (each with its comment from
+     * [comments], if any).
+     */
+    fun update(text: String, values: List<Pair<String, String>>, comments: Map<String, String> = emptyMap(), newHeader: String? = null): String {
+        val want = LinkedHashMap<String, String>().apply { values.forEach { (k, v) -> put(k.lowercase(), v) } }
+        val seen = HashSet<String>()
+        val lines = text.lines().map { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) return@map raw
+            val eq = raw.indexOf('=')
+            if (eq <= 0) return@map raw
+            val key = raw.substring(0, eq).trim().lowercase()
+            val v = want[key] ?: return@map raw
+            seen += key
+            val rest = raw.substring(eq + 1)
+            val lead = rest.takeWhile { it == ' ' || it == '\t' }
+            val comment = Regex("""\s+[#;].*$""").find(rest.trimStart())?.value ?: ""
+            raw.substring(0, eq + 1) + lead.ifEmpty { " " } + v + comment
+        }.toMutableList()
+        while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.lastIndex)
+        val missing = want.keys.filter { it !in seen }
+        if (missing.isNotEmpty()) {
+            lines += ""
+            newHeader?.let { lines += "# $it" }
+            val w = missing.maxOf { it.length }
+            for (k in missing) lines += k.padEnd(w) + " = " + want.getValue(k) + (comments[k]?.let { "   # $it" } ?: "")
+        }
+        return lines.joinToString("\n") + "\n"
+    }
 }

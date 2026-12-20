@@ -2,6 +2,8 @@ title: All the questions
 # All the questions
 This is the short list. The full questions, with the answer built in for each, are on the page for each piece of work.
 ## Decide when you have time
+- Which three tray keys do you press most? [[tray|Page]]
+- Is the cursor's foot the right handle for letter size? [[tray|Page]]
 1. Should the cursor stay a cursor when tapped, with another gesture for the full apparatus? [[apparatus-port|Page]]
 2. Should a table be made the moment you draw it? [[tables|Page]]
 3. Should font words be filled letters instead of outlines? [[typed|Page]]

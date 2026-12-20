@@ -8,6 +8,7 @@ import dev.voidfemme.hone.core.Doc
 import dev.voidfemme.hone.core.allTags
 import dev.voidfemme.hone.core.title
 import dev.voidfemme.hone.core.toPlainText
+import dev.voidfemme.hone.core.withoutHidden
 import java.text.DateFormat
 import java.util.Date
 
@@ -154,7 +155,7 @@ class DocSearch(
         }
     }
 
-    private fun index(d: Doc, stamp: Long) = Entry(d.id, stamp, d.title(), d.allTags().joinToString(" ").lowercase(), d.title() + "\n" + d.meta.notes + "\n" + d.toPlainText())
+    private fun index(d: Doc, stamp: Long) = Entry(d.id, stamp, d.title(), d.allTags().joinToString(" ").lowercase(), d.title() + "\n" + d.meta.notes + "\n" + d.withoutHidden().toPlainText())   // hidden layers aren't searched
 
     private fun day(ms: Long): String {
         val f = DateFormat.getDateInstance(DateFormat.MEDIUM)

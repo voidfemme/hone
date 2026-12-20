@@ -161,6 +161,10 @@ data class DocBox(
     val wrapText: Boolean = true,
     /** In page layout: the page it's on (from 0), and [x], [y] are from that page's top-left corner. */
     val page: Int = 0,
+    /** The layer it's in ([DocLayer.id]); free blocks start in Drawings. See Layers.kt. */
+    val layer: Int = Layers.DRAWINGS,
+    /** Its place in its layer's stack: higher is nearer the front. Ties: earlier in [Doc.boxes] is further back. */
+    val z: Int = 0,
 ) : DocItem()
 
 /**
@@ -287,6 +291,12 @@ data class DocMeta(
     val head: List<DocWord> = emptyList(),
     /** Page layout: the paper it's laid out on. Null: it flows, wrapping at the screen's width. */
     val page: PageSetup? = null,
+    /**
+     * The layers, bottom to top. Empty means the usual two ([Layers.defaults]: Text, then
+     * Drawings), which is what every document made before layers has. Read it through
+     * [Doc.layers], never directly.
+     */
+    val layers: List<DocLayer> = emptyList(),
 )
 
 /** What a tag looks like: no leading "#", no stray commas, no spaces round it. */
@@ -632,11 +642,19 @@ data class Doc(
         return if (changed) copy(paragraphs = out) else this
     }
 
-    /** Takes [ids] out of wherever they are and puts them in a new free block. */
-    fun place(ids: Set<Long>, x: Double, y: Double, width: Double, wrapText: Boolean = true): Doc {
+    /**
+     * Takes [ids] out of wherever they are and puts them in a new free block, on top of
+     * [layer]'s stack. [layer] null: the layer of the free block the first of them was in,
+     * or else where new drawings go ([newItemLayer], adding a
+     * Drawings layer if there's none to put it in).
+     */
+    fun place(ids: Set<Long>, x: Double, y: Double, width: Double, wrapText: Boolean = true, layer: Int? = null): Doc {
         val moving = items.filter { it.id in ids }
         if (moving.isEmpty()) return this
-        return remove(ids).copy(boxes = remove(ids).boxes + DocBox(newId(), moving, x, y, width, wrapText))
+        val own = layer?.takeIf { l -> layers.any { it.id == l } } ?: boxOf(moving.first().id)?.let { layerOfBox(it) }
+        val (base, into) = if (own != null) this to own else withDrawingLayer()
+        val rest = base.remove(ids)
+        return rest.copy(boxes = rest.boxes + DocBox(newId(), moving, x, y, width, wrapText, layer = into, z = rest.topZ(into) + 1))
     }
 
     /** Drawings still in the flow (not in a free block or a table's cell), by id. */
@@ -765,7 +783,7 @@ data class Doc(
                 is DocBox -> FlowItem.Figure(emptyList(), Wrap.INLINE, 1.0)
                 is DocTable -> FlowItem.Figure(emptyList(), Wrap.INLINE, 1.0)
             }
-        }, b.x, b.y, b.width, b.wrapText, b.id)
+        }, b.x, b.y, b.width, wrapsText(b), b.id)
     } }
 
     /** A word or drawing in a table's cell, as the flow lays it out. */
@@ -1382,7 +1400,12 @@ object Markdown {
  * words in [anchors] get an id ("w" + word id) for links to that spot.
  */
 fun Doc.toSvg(width: Double = 900.0, xHeight: Double = 16.0, color: String = "#1a1a1a",
-              linkTo: ((String) -> String?)? = null, imageTo: ((String) -> String?)? = null, anchors: Set<Long> = emptySet()): String {
+              linkTo: ((String) -> String?)? = null, imageTo: ((String) -> String?)? = null, anchors: Set<Long> = emptySet()): String =
+    // hidden layers aren't exported
+    withoutHidden().svgOfShown(width, xHeight, color, linkTo, imageTo, anchors)
+
+private fun Doc.svgOfShown(width: Double, xHeight: Double, color: String,
+                           linkTo: ((String) -> String?)?, imageTo: ((String) -> String?)?, anchors: Set<Long>): String {
     val shown = HashMap<Long, InkStroke>()
     for (item in items) when (item) {
         is DocWord -> item.group.strokes.forEach { shown[it.id] = it }
@@ -1413,8 +1436,11 @@ fun Doc.toSvg(width: Double = 900.0, xHeight: Double = 16.0, color: String = "#1
 }
 
 /** The ink of layout [r] into [sb] (an open <svg>), and the SVG closed. */
-private fun Doc.svgInk(sb: StringBuilder, r: FlowResult, xHeight: Double, color: String,
+private fun Doc.svgInk(sb: StringBuilder, laid: FlowResult, xHeight: Double, color: String,
                        linkTo: ((String) -> String?)?, imageTo: ((String) -> String?)?, anchors: Set<Long>): String {
+    // back to front, layer by layer
+    val r = inDrawOrder(laid.strokes).let { st -> if (st === laid.strokes) laid else
+        FlowResult(st, laid.placed, laid.height, laid.boxes, laid.nextBaseline, laid.nextLeft, laid.lineHeight, laid.baselines, laid.tables) }
     sb.append("<g fill=\"none\" stroke=\"").append(color).append("\" stroke-width=\"").append("%.2f".format(java.util.Locale.ROOT, xHeight * 0.09))
         .append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n")
     fun f(v: Float) = "%.1f".format(java.util.Locale.ROOT, v)

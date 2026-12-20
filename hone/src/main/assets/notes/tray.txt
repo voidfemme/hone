@@ -1,0 +1,36 @@
+title: The tray
+# The tray
+## Built
+- While you write there is only the page, the apparatus and its tray. No toolbar, no menus, no settings screen.
+- The tray: the apparatus folded tall at the left, a heavy bar, then twelve square keys in four groups. write: ink, type, draw. shape: head, list, table. find: look, link, tags. book: page, undo, more.
+- Tap the red circle for the cursor, as before. Nothing else uses it.
+- Ink and draw are the pen's modes. The first tap switches; tap again for the mode's strip.
+- Every other key opens a flat strip just above the tray. Tap the key again, or Back, to close it. Undo just undoes.
+- The strip also holds what is in hand: the cursor's keys while there is a cursor, the selection's actions, finding, typing, a table, rewriting.
+- Red means active and nothing else: the pen's mode, an open strip, a switch that is on.
+- Letter size is live: draw the cursor's foot (the triangle's tip) up or down, or use minus and plus in the cursor's strip.
+- Settings are a plain file, hone.conf. more, then settings, opens it as a page; save applies it. Your comments stay. A mistake is named by its line and skipped.
+- theme.conf and pages.conf open the same way. night switches the Bauhaus theme to its night.
+- Questions and confirmations now open along the bottom, above the tray, instead of floating over the page.
+## Where things went
+- ink: write, select, a few words at a time, read now, replay; clean, raw, words, letters.
+- draw: colours, picture, tidy stray dots.
+- head: h1, h2, h3, text, quote, outline. list: bullets, numbers, indent. table: grid mode.
+- look: search documents, find in this page, outline. link: the index, back, links here, link the selection.
+- page: previous, next, new, details, history, layout, export, paste, pin, make it the index, delete.
+- more: settings, theme, paper sizes, night, zoom; samples, your letters, ink analysis, Hone notes, models; export letters, forget letters or history, timing log.
+- The cursor's strip: a word back or on, tab out and in, delete behind and ahead, return, letter size, paste, type here, remove the cursor.
+## Left out
+- The A, B and C tuning slots, the Defaults button and the cleanup readout. Copy hone.conf to keep a version.
+- The samples, letters and analysis screens keep their own bars for now.
+- The tray keeps room at the right for placed controls (sliders, switches) later.
+## Questions
+1. The sketch called the third book key notes. It is page, and the Hone notes moved under more. Right? Default: page.
+2. Which three keys do you press most? Default: write and shape on the row nearest the page, ink next to the apparatus.
+3. Should a mode key's strip open on a second tap, or on a hold? Default: second tap.
+4. Is the cursor's foot the right handle for letter size? Default: the foot, plus minus and plus.
+5. Should hone.conf be a page in the Index and search? Default: only from more.
+6. Should the ink key stay red while you write? Default: yes, it is the pen's mode.
+7. Should sheets become strips one by one? Default: docked at the bottom for now.
+8. Any of the dropped settings wanted back on screen? Default: none.
+9. Should the other screens get the tray next? Default: after you try this one.

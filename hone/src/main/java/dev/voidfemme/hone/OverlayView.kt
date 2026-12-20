@@ -60,8 +60,20 @@ class OverlayView(context: Context) : View(context) {
     var showLetters = false
     var penSelects = false
 
+    /**
+     * Keys of words and drawings the pen and fingers pass through (on a locked or hidden
+     * layer): never tapped, selected or dragged; a tap goes to what's nearest among the rest.
+     */
+    var passThrough: Set<String> = emptySet()
+        set(v) {
+            if (v == field) return
+            field = v
+            // locked while selected: it leaves the selection
+            if (selected.any { it in v }) selected = selected.filterTo(HashSet()) { it !in v }
+        }
+
     var selected: Set<String> = emptySet()
-        set(v) { field = v; onSelection?.invoke(v); invalidate() }
+        set(v) { val keep = if (passThrough.isEmpty() || v.none { it in passThrough }) v else v.filterTo(HashSet()) { it !in passThrough }; field = keep; onSelection?.invoke(keep); invalidate() }
 
     var onSelection: ((Set<String>) -> Unit)? = null
     var onLongPress: ((ShownWord) -> Unit)? = null
@@ -395,7 +407,8 @@ class OverlayView(context: Context) : View(context) {
 
     private fun wordAt(x: Float, y: Float): ShownWord? {
         val maxD = 40 * density
-        return words.minByOrNull { dist(it.box, x, y) }?.takeIf { dist(it.box, x, y) <= maxD }
+        val pass = passThrough
+        return (if (pass.isEmpty()) words else words.filter { it.key !in pass }).minByOrNull { dist(it.box, x, y) }?.takeIf { dist(it.box, x, y) <= maxD }
     }
 
     private fun dist(b: RectF, x: Float, y: Float): Float {
@@ -497,7 +510,7 @@ class OverlayView(context: Context) : View(context) {
                     val b = wordAt(e.x, e.y)
                     if (a != null && b != null) {
                         val i = words.indexOf(a); val j = words.indexOf(b)
-                        selected = words.subList(minOf(i, j), maxOf(i, j) + 1).mapTo(HashSet()) { it.key }
+                        selected = words.subList(minOf(i, j), maxOf(i, j) + 1).filter { it.key !in passThrough }.mapTo(HashSet()) { it.key }
                     }
                 }
             }

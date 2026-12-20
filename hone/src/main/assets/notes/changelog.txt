@@ -2,6 +2,7 @@ title: What changed
 # What changed
 The newest work is first. Each item links to the page that has the detail.
 ## Latest
+- The tray: only the page, the apparatus and its tray while you write. Keys open a strip above it; settings are a file. [[tray|More]]
 - Bauhaus look: flat colour, square keys, lowercase labels, Jost type, no shadows. [[bauhaus|More]]
 - Drawings keep the size and place you gave them. [[fixed-drawings|More]]
 - The apparatus is now the tray, the instrument and the text cursor in one. [[apparatus-port|More]]

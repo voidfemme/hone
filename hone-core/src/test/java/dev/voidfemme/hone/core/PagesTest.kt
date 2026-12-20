@@ -237,7 +237,8 @@ class PagesTest {
         assertEquals(listOf(ws[2].id, ws[3].id), moved.frameItems(f.id).map { it.id })
         assertEquals(2, moved.frameItems(d.frames.first().id).size)
         val m2 = moved.moveFrame(f.id, 2, 1.0, 2.0).resizeFrame(f.id, 1.0)
-        assertEquals(DocFrame(f.id, 2, 1.0, 2.0, 3.0), m2.frames.first { it.id == f.id })
+        // z = 1: a new box of text goes on top of the main one (z 0) in Text
+        assertEquals(DocFrame(f.id, 2, 1.0, 2.0, 3.0, z = 1), m2.frames.first { it.id == f.id })
     }
 
     @Test fun exportsPagesAtTheirRealSize() {

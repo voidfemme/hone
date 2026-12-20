@@ -8,6 +8,7 @@ import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.WordStyle
 import dev.voidfemme.hone.core.DocItem
 import dev.voidfemme.hone.core.DocMeta
+import dev.voidfemme.hone.core.withLayersNormalized
 import dev.voidfemme.hone.core.DocWord
 import dev.voidfemme.hone.core.LetterLibrary
 import dev.voidfemme.hone.core.Line
@@ -207,7 +208,8 @@ class PageStore(root: File) {
             (0 until paras.length()).map { i -> paras.getJSONObject(i).let { o -> Paragraph(items(o.getJSONArray("items")), o.optInt("blank", 0), o.optInt("indent", 0), o.optLong("frame", 0L)) } }.filter { it.items.isNotEmpty() },
             (0 until boxes.length()).map { i ->
                 val b = boxes.getJSONObject(i)
-                DocBox(b.getLong("id"), items(b.getJSONArray("items")), b.getDouble("x"), b.getDouble("y"), b.getDouble("width"), b.optBoolean("wrapText", true), b.optInt("page", 0))
+                DocBox(b.getLong("id"), items(b.getJSONArray("items")), b.getDouble("x"), b.getDouble("y"), b.getDouble("width"), b.optBoolean("wrapText", true), b.optInt("page", 0),
+                    b.optInt("layer", dev.voidfemme.hone.core.Layers.DRAWINGS), b.optInt("z", 0))
             },
             root.optJSONObject("meta")?.let { m ->
                 val tags = m.optJSONArray("tags")
@@ -217,15 +219,18 @@ class PageStore(root: File) {
                     m.optString("notes", ""),
                     m.optJSONArray("head")?.let { items(it).filterIsInstance<DocWord>() } ?: emptyList(),
                     if (m.isNull("page")) null else dev.voidfemme.hone.core.PageSetup.decode(m.optString("page", "")),
+                    // layers, bottom first (absent: Text and Drawings)
+                    dev.voidfemme.hone.core.Layers.decode(if (m.isNull("layers")) null else m.optString("layers", "")),
                 )
             } ?: DocMeta(),
             (root.optJSONArray("frames") ?: JSONArray()).let { fs ->
                 (0 until fs.length()).map { i ->
                     val f = fs.getJSONObject(i)
-                    dev.voidfemme.hone.core.DocFrame(f.getLong("id"), f.optInt("page", 0), f.getDouble("x"), f.getDouble("y"), f.getDouble("width"))
+                    dev.voidfemme.hone.core.DocFrame(f.getLong("id"), f.optInt("page", 0), f.getDouble("x"), f.getDouble("y"), f.getDouble("width"),
+                        f.optInt("layer", dev.voidfemme.hone.core.Layers.TEXT), f.optInt("z", 0))
                 }
             },
-        )
+        ).withLayersNormalized()
     }
 
     /** When [id] was last written (ms), or 0. */
@@ -275,6 +280,8 @@ class PageStore(root: File) {
                 sb.append("{\"id\":").append(b.id).append(",\"x\":").append(fin(b.x)).append(",\"y\":").append(fin(b.y))
                     .append(",\"width\":").append(fin(b.width)).append(",\"wrapText\":").append(b.wrapText)
                 if (b.page != 0) sb.append(",\"page\":").append(b.page)
+                if (b.layer != dev.voidfemme.hone.core.Layers.DRAWINGS) sb.append(",\"layer\":").append(b.layer)
+                if (b.z != 0) sb.append(",\"z\":").append(b.z)
                 sb.append(",\"items\":")
                 items(sb, b.items); sb.append('}')
             }
@@ -285,7 +292,10 @@ class PageStore(root: File) {
                 doc.frames.forEachIndexed { i, f ->
                     if (i > 0) sb.append(',')
                     sb.append("{\"id\":").append(f.id).append(",\"page\":").append(f.page).append(",\"x\":").append(fin(f.x))
-                        .append(",\"y\":").append(fin(f.y)).append(",\"width\":").append(fin(f.width)).append('}')
+                        .append(",\"y\":").append(fin(f.y)).append(",\"width\":").append(fin(f.width))
+                    if (f.layer != dev.voidfemme.hone.core.Layers.TEXT) sb.append(",\"layer\":").append(f.layer)
+                    if (f.z != 0) sb.append(",\"z\":").append(f.z)
+                    sb.append('}')
                 }
                 sb.append("]")
             }
@@ -299,6 +309,8 @@ class PageStore(root: File) {
             if (m.head.isNotEmpty()) { sb.append(",\"head\":"); items(sb, m.head) }
             // laid out on pages: the paper (absent: it flows)
             m.page?.let { sb.append(",\"page\":"); str(sb, it.encode()) }
+            // layers, bottom first (absent: the usual Text and Drawings)
+            if (m.layers.isNotEmpty()) { sb.append(",\"layers\":"); str(sb, dev.voidfemme.hone.core.Layers.encode(m.layers)) }
             sb.append("}}")
         }
         Perf.current()?.put("bytes", sb.length)

@@ -215,6 +215,20 @@ class Prefs(context: Context) {
         get() = sp.getInt("markWaitMs", 700)
         set(v) = sp.edit().putInt("markWaitMs", v).apply()
 
+    /**
+     * How many words (pieces of writing, each ended by a short pause) stay on screen where
+     * you wrote them before going into the document, so a dot or cross added a word or two
+     * later still lands on its word (0: each goes in after its pause, as before).
+     */
+    var holdWords: Int
+        get() = sp.getInt("holdWords", 3)
+        set(v) = sp.edit().putInt("holdWords", v.coerceIn(0, 6)).apply()
+
+    /** The pause after which everything held on screen goes in (ms). */
+    var holdPauseMs: Int
+        get() = sp.getInt("holdPauseMs", 5000)
+        set(v) = sp.edit().putInt("holdPauseMs", v.coerceIn(1500, 30000)).apply()
+
     /** The colour new drawings are made in (ARGB); null: the theme's drawing ink. */
     var drawInk: Int?
         get() = if (sp.contains("drawInk")) sp.getInt("drawInk", 0) else null

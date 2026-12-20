@@ -87,6 +87,11 @@ object Icons {
         "delback" to Icon(listOf("M8.5 5 H21 V19 H8.5 L2.5 12 Z", "M11.5 9 L17.5 15", "M17.5 9 L11.5 15")),
         "delfwd" to Icon(listOf("M15.5 5 H3 V19 H15.5 L21.5 12 Z", "M6.5 9 L12.5 15", "M12.5 9 L6.5 15")),
         "return" to Icon(listOf("M19.5 4 V14 H9"), fills = listOf("M10 8.5 L3.5 14 L10 19.5 Z")),
+        // the tray's keys: a heading is the emblem's H; a list, bullets as squares; a table, a ruled grid; a link, two rings joined
+        "head" to Icon(listOf("M6 4 V20", "M18 4 V20", "M6 12 H18")),
+        "list" to Icon(listOf("M10 6 H21", "M10 12 H21", "M10 18 H21"), fills = listOf(sq(3f, 4.5f, 3f), sq(3f, 10.5f, 3f), sq(3f, 16.5f, 3f))),
+        "table" to Icon(listOf("M3 4 H21 V20 H3 Z", "M3 10 H21", "M3 15 H21", "M10 4 V20")),
+        "link" to Icon(listOf("M9.5 12 H14.5"), rings = listOf(Triple(6f, 12f, 3.5f), Triple(18f, 12f, 3.5f))),
     )
 
     /** An icon button: a key like [Ui.button], with the icon instead of text and its name on long-press. */

@@ -130,7 +130,13 @@ data class PageSetup(
  * (x-heights) from the page's top-left corner, [width] letters wide. Its paragraphs are the
  * document's paragraphs that name it ([Paragraph.frame]); it's as tall as they are.
  */
-data class DocFrame(val id: Long, val page: Int, val x: Double, val y: Double, val width: Double)
+data class DocFrame(
+    val id: Long, val page: Int, val x: Double, val y: Double, val width: Double,
+    /** The layer it's in ([DocLayer.id]); boxes of text start in Text. See Layers.kt. */
+    val layer: Int = Layers.TEXT,
+    /** Its place in its layer's stack: higher is nearer the front. Ties: earlier in [Doc.frames] is further back. */
+    val z: Int = 0,
+)
 
 /** Each paragraph's box of text: its own, or the one of the paragraph before it (0: none yet, the main box). */
 fun Doc.frameIds(): List<Long> {
@@ -223,10 +229,12 @@ fun Doc.toFlowing(): Doc {
     return d.copy(boxes = boxes, meta = meta.copy(page = null))
 }
 
-/** A new box of text [frame] holding [items] as its first paragraph. */
+/** A new box of text [frame] holding [items] as its first paragraph, on top of its layer (its z is set). */
 fun Doc.addFrame(frame: DocFrame, items: List<DocItem>): Doc {
     if (items.isEmpty()) return this
-    return copy(frames = frames + frame, paragraphs = paragraphs + Paragraph(items, frame = frame.id))
+    // a new box of text goes on top of its layer (z: see Layers.kt)
+    val f = frame.copy(z = topZ(layerOfFrame(frame)) + 1)
+    return copy(frames = frames + f, paragraphs = paragraphs + Paragraph(items, frame = f.id))
 }
 
 /** Takes [ids] out of wherever they are and starts a new box of text [frame] with them. */
@@ -310,7 +318,7 @@ object PageFlow {
 
         // placed drawings and words, each on its page
         val flowBoxes = doc.toBoxes().zip(doc.boxes).map { (fb, b) ->
-            FlowBox(fb.items, b.x, (breaks.pageTop(b.page) - first) / X + b.y, b.width, b.wrapText, fb.id)
+            FlowBox(fb.items, b.x, (breaks.pageTop(b.page) - first) / X + b.y, b.width, doc.wrapsText(b), fb.id)
         }
         val boxed = if (flowBoxes.isEmpty()) null else
             Flow.place(emptyList(), shown, frames, plain, sourceXHeight, wordGapXh, 0.0, flowBoxes, cache, continueCache = true)
@@ -320,7 +328,7 @@ object PageFlow {
         val tables = HashMap<Long, TableGrid>()
         boxed?.let { strokes.addAll(it.strokes); placed.addAll(it.placed) }
         val boxRects = boxed?.boxes.orEmpty()
-        val obstacles = doc.boxes.filter { it.wrapText }.mapNotNull { boxRects[it.id] }
+        val obstacles = doc.boxes.filter { doc.wrapsText(it) }.mapNotNull { boxRects[it.id] }
 
         // each box of text, its paragraphs together
         val ids = doc.frameIds()
@@ -333,8 +341,9 @@ object PageFlow {
         var lines = 0
         var next = breaks.pageTop(0) + breaks.contentTop + 2.0 * X
         var nextLeft = sheetLeft + setup.marginXh * X
-        // boxes made later sit on top: laid out first, and the boxes under them go round their writing
-        val rank = doc.frames.withIndex().associate { (i, f) -> f.id to i }
+        // boxes nearer the front (higher layer, then higher in its layer: by default the ones
+        // made later) are laid out first, and the boxes under them go round their writing
+        val rank = doc.frameRanks()
         val results = HashMap<Long, FlowResult>()
         val inkOf = ArrayList<Box>()
         for (id in groups.keys.sortedByDescending { rank[it] ?: -1 }) {

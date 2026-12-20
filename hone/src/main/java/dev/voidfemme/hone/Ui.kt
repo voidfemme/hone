@@ -706,39 +706,44 @@ class CardLayer(context: Context) : FrameLayout(context) {
         v.outlineProvider = null
     }
 
+    /**
+     * A sheet, docked: a flat band across the bottom of the work area, just above the tray
+     * (where the strip opens), never a card floating over the page. [title], then [body],
+     * then [actions] at the right. Tapping the page above it, or Back, cancels. Returns a
+     * function that closes it.
+     */
     fun sheet(title: String, body: View?, actions: List<Action>, onCancel: () -> Unit = {}): () -> Unit {
+        // the page above stays visible (no wash over it); a tap there cancels
         val scrim = FrameLayout(context).apply {
-            setBackgroundColor(HexColor.withAlpha(Ui.theme.page, 0xb8))
             isClickable = true
             raise(this)
         }
-        val top = Ui.dpi(context, 32f)
-        // never taller than the space it opens in: the body gives way, so the actions stay on screen
+        // never taller than most of the space it opens in: the body gives way, so the actions stay on screen
         val card = object : LinearLayout(context) {
             override fun onMeasure(w: Int, h: Int) {
-                val room = (if (this@CardLayer.height > 0) this@CardLayer.height else resources.displayMetrics.heightPixels) - top - Ui.dpi(context, 16f)
+                val room = ((if (this@CardLayer.height > 0) this@CardLayer.height else resources.displayMetrics.heightPixels) * 0.72f).toInt()
                 val given = if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) room else minOf(room, MeasureSpec.getSize(h))
                 super.onMeasure(w, MeasureSpec.makeMeasureSpec(given, MeasureSpec.AT_MOST))
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            val p = Ui.dpi(context, 22f)
-            setPadding(p, Ui.dpi(context, 18f), p, Ui.dpi(context, 14f))
+            val p = Ui.dpi(context, 18f)
+            setPadding(p, Ui.dpi(context, 12f), p, Ui.dpi(context, 10f))
         }
         Ui.panel(card)
-        card.addView(Ui.title(context, title).apply { setPadding(0, Ui.dpi(context, 6f), 0, Ui.dpi(context, 12f)) })
+        card.addView(Ui.title(context, title, 20f).apply { setPadding(0, Ui.dpi(context, 6f), 0, Ui.dpi(context, 8f)) })
         body?.let { card.addView(it, LinearLayout.LayoutParams(-1, -2, 1f)) }
         val closeIt = { close(scrim) }
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dpi(context, 12f), 0, 0)
-            for (a in actions) addView(Ui.button(context, a.label) { if (a.action()) closeIt() }.also { Ui.setActive(it, a.primary) })
+            setPadding(0, Ui.dpi(context, 8f), 0, 0)
+            // the main action is last, at the far right; red is kept for what's active, so it isn't red
+            for (a in actions) addView(Ui.button(context, a.label) { if (a.action()) closeIt() }.also { b -> if (a.primary) b.typeface = Ui.display })
         }
         card.addView(row, LinearLayout.LayoutParams(-1, -2))
-        val w = minOf(Ui.dpi(context, 560f), (if (width > 0) width else resources.displayMetrics.widthPixels) - Ui.dpi(context, 32f))
-        scrim.addView(card, LayoutParams(w, -2, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = top })
+        scrim.addView(card, LayoutParams(-1, -2, Gravity.BOTTOM))
         scrim.setOnClickListener { onCancel(); closeIt() }
         show(scrim)
         return closeIt

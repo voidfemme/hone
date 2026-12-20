@@ -64,6 +64,12 @@ class ApparatusLayer(context: Context) : View(context) {
     var onCursorHome: (() -> Unit)? = null
     /** The cursor was held still: the caret's menu (paste, type, nudge…). */
     var onCursorHold: ((at: PointF) -> Unit)? = null
+    /**
+     * The cursor's foot (its triangle's tip) was drawn up or down: the cursor is now [ratio]
+     * times as tall as when the stretch began. The host sets the letter size from it, so the
+     * cursor, which is always as tall as the text, stays under the finger. [done] on release.
+     */
+    var onCursorStretch: ((ratio: Float, done: Boolean) -> Unit)? = null
     /** A line the apparatus drew (pen on the triangle or the carriage), in this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
 
@@ -185,7 +191,8 @@ class ApparatusLayer(context: Context) : View(context) {
     private fun followCaret() {
         if (!engine.cursorEntering || engine.isHeld) return
         val c = caretRect() ?: return
-        engine.setTextHeight(c.height() / density)
+        // while it's being stretched the finger sets its height; the text catches up
+        if (stretching) engine.setTextHeight(stretchHeight / density) else engine.setTextHeight(c.height() / density)
         val at = engine.cursorPivotFor(Vec2(c.left / density, c.top / density))
         engine.moveCursorTo(at, snap = snapToCaret && engine.cursorT >= 1f)
         snapToCaret = false
@@ -216,11 +223,49 @@ class ApparatusLayer(context: Context) : View(context) {
 
     private fun dp(x: Float, y: Float) = Vec2(x / density, y / density)
 
+    // ---------- stretching the cursor: the letter size ----------
+
+    private var stretching = false
+    private var stretchStart = 0f
+    private var stretchHeight = 0f
+    private var stretchDownY = 0f
+    private var stretchMoved = false
+
+    /** The cursor's extent in px: the top of its bars, the tip of its triangle, and its middle x. */
+    private fun cursorSpan(): Triple<Float, Float, Float> {
+        val pose = engine.currentPose()
+        val top = (engine.barPolygon(0, pose) + engine.barPolygon(1, pose)).minOf { it.y }
+        val tip = engine.kin.tip(pose).y
+        return Triple(top * density, tip * density, pose.pivot.x * density)
+    }
+
+    /** A press on the resting cursor's foot (its lower part, or just under the tip) starts a stretch. */
+    private fun onCursorFoot(x: Float, y: Float): Boolean {
+        if (engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f || onCursorStretch == null) return false
+        val (top, tip, mid) = cursorSpan()
+        val h = tip - top
+        if (h <= 0f) return false
+        val reach = maxOf(12f * density, h * 0.25f)
+        return kotlin.math.abs(x - mid) <= reach && y >= top + h * 0.6f && y <= tip + reach
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (engine.bounds == null) refreshBounds()
                 val device = deviceOf(e, 0) ?: return false
+                if (onCursorFoot(e.x, e.y)) {
+                    val (top, tip, _) = cursorSpan()
+                    stretching = true
+                    stretchMoved = false
+                    stretchStart = tip - top
+                    stretchHeight = stretchStart
+                    stretchDownY = e.y
+                    pointerId = e.getPointerId(0)
+                    downAt = PointF(e.x, e.y)
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 // only presses on the apparatus itself; everything else is the page's
                 if (!engine.pointerDown(dp(e.x, e.y), device)) return false
                 pointerId = e.getPointerId(0)
@@ -235,6 +280,15 @@ class ApparatusLayer(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 val i = e.findPointerIndex(pointerId)
                 if (i < 0) return pointerId >= 0
+                if (stretching) {
+                    if (!stretchMoved && kotlin.math.abs(e.getY(i) - stretchDownY) > slop) stretchMoved = true
+                    if (stretchMoved) {
+                        stretchHeight = maxOf(8f * density, stretchStart + (e.getY(i) - stretchDownY))
+                        onCursorStretch?.invoke(stretchHeight / stretchStart, false)
+                        wake()
+                    }
+                    return true
+                }
                 // every sample since the last frame, so a quick pull doesn't skip
                 for (h in 0 until e.historySize) engine.pointerMove(dp(e.getHistoricalX(i, h), e.getHistoricalY(i, h)))
                 engine.pointerMove(dp(e.getX(i), e.getY(i)))
@@ -248,6 +302,21 @@ class ApparatusLayer(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 if (pointerId < 0) return true
+                if (stretching) {
+                    stretching = false
+                    pointerId = -1
+                    if (stretchMoved) onCursorStretch?.invoke(stretchHeight / stretchStart, true)
+                    else {
+                        // not drawn out: a tap on the cursor, as anywhere else on it (back to the apparatus)
+                        val at = dp(downAt.x, downAt.y)
+                        if (engine.pointerDown(at, deviceOf(e, 0) ?: InputDevice.TOUCH)) {
+                            engine.pointerUp()
+                            if (engine.cursorLeaving) onCursorOff?.invoke()
+                        }
+                    }
+                    wake()
+                    return true
+                }
                 removeCallbacks(hold)
                 pointerId = -1
                 val wasCursor = engine.cursorEntering
@@ -270,6 +339,7 @@ class ApparatusLayer(context: Context) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(hold)
+                if (stretching) { stretching = false; if (stretchMoved) onCursorStretch?.invoke(stretchHeight / stretchStart, true) }
                 if (pointerId >= 0) engine.cancelPointer()
                 pointerId = -1
                 wake()

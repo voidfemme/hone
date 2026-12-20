@@ -19,7 +19,7 @@ import dev.voidfemme.hone.core.WordStyle
 object HoneNotes {
     /** The pages, in the order the hub lists them. A new page added here appears on the next start. */
     val slugs = listOf(
-        "hub", "changelog", "questions", "wiki", "tags", "typed", "tables", "text-editing", "fixed-drawings",
+        "hub", "changelog", "questions", "tray", "wiki", "tags", "typed", "tables", "text-editing", "fixed-drawings",
         "samples", "recognition", "analysis", "stylus", "apparatus", "apparatus-port", "bauhaus", "triage",
     )
     const val HUB = "hub"

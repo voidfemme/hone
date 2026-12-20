@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.pdf.PdfDocument
+import dev.voidfemme.hone.core.inDrawOrder
+import dev.voidfemme.hone.core.withoutHidden
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -122,7 +124,10 @@ object PageSheet {
      * [doc] (on paper) as a PDF at the paper's real size, one PDF page per page, to [out].
      * Your ink as written (like the SVG), in its own colours (black where it had the theme's).
      */
-    fun writePdf(doc: Doc, out: OutputStream) {
+    // hidden layers aren't printed
+    fun writePdf(doc: Doc, out: OutputStream) = writeShownPdf(doc.withoutHidden(), out)
+
+    private fun writeShownPdf(doc: Doc, out: OutputStream) {
         val setup = doc.meta.page ?: return
         val shown = HashMap<Long, InkStroke>()
         for (item in doc.items) when (item) {
@@ -142,13 +147,15 @@ object PageSheet {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         // the last page is the empty one kept for writing on: left out
         val pages = (r.sheets.size - 1).coerceAtLeast(1)
+        // back to front, layer by layer
+        val drawn = doc.inDrawOrder(r.flow.strokes)
         for (n in 0 until pages) {
             val top = r.breaks.pageTop(n).toFloat()
             val bottom = top + r.breaks.height.toFloat()
             val page = pdf.startPage(PdfDocument.PageInfo.Builder(w, h, n + 1).create())
             val cv = page.canvas
             cv.translate(0f, -top)
-            for (s in r.flow.strokes) {
+            for (s in drawn) {
                 if (s.points.isEmpty()) continue
                 var a = Float.MAX_VALUE; var b = -Float.MAX_VALUE
                 for (p in s.points) { if (p.y < a) a = p.y; if (p.y > b) b = p.y }
