@@ -204,10 +204,10 @@ class PageStore(root: File) {
         val boxes = root.optJSONArray("boxes") ?: JSONArray()
         return Doc(
             id, root.optLong("created", f.lastModified()),
-            (0 until paras.length()).map { i -> paras.getJSONObject(i).let { o -> Paragraph(items(o.getJSONArray("items")), o.optInt("blank", 0), o.optInt("indent", 0)) } }.filter { it.items.isNotEmpty() },
+            (0 until paras.length()).map { i -> paras.getJSONObject(i).let { o -> Paragraph(items(o.getJSONArray("items")), o.optInt("blank", 0), o.optInt("indent", 0), o.optLong("frame", 0L)) } }.filter { it.items.isNotEmpty() },
             (0 until boxes.length()).map { i ->
                 val b = boxes.getJSONObject(i)
-                DocBox(b.getLong("id"), items(b.getJSONArray("items")), b.getDouble("x"), b.getDouble("y"), b.getDouble("width"), b.optBoolean("wrapText", true))
+                DocBox(b.getLong("id"), items(b.getJSONArray("items")), b.getDouble("x"), b.getDouble("y"), b.getDouble("width"), b.optBoolean("wrapText", true), b.optInt("page", 0))
             },
             root.optJSONObject("meta")?.let { m ->
                 val tags = m.optJSONArray("tags")
@@ -216,8 +216,15 @@ class PageStore(root: File) {
                     if (tags == null) emptyList() else (0 until tags.length()).map { tags.getString(it) },
                     m.optString("notes", ""),
                     m.optJSONArray("head")?.let { items(it).filterIsInstance<DocWord>() } ?: emptyList(),
+                    if (m.isNull("page")) null else dev.voidfemme.hone.core.PageSetup.decode(m.optString("page", "")),
                 )
             } ?: DocMeta(),
+            (root.optJSONArray("frames") ?: JSONArray()).let { fs ->
+                (0 until fs.length()).map { i ->
+                    val f = fs.getJSONObject(i)
+                    dev.voidfemme.hone.core.DocFrame(f.getLong("id"), f.optInt("page", 0), f.getDouble("x"), f.getDouble("y"), f.getDouble("width"))
+                }
+            },
         )
     }
 
@@ -259,16 +266,29 @@ class PageStore(root: File) {
                 sb.append("{\"items\":"); items(sb, p.items)
                 if (p.blank > 0) sb.append(",\"blank\":").append(p.blank)
                 if (p.indent > 0) sb.append(",\"indent\":").append(p.indent)
+                if (p.frame != 0L) sb.append(",\"frame\":").append(p.frame)
                 sb.append('}')
             }
             sb.append("],\"boxes\":[")
             doc.boxes.forEachIndexed { i, b ->
                 if (i > 0) sb.append(',')
                 sb.append("{\"id\":").append(b.id).append(",\"x\":").append(fin(b.x)).append(",\"y\":").append(fin(b.y))
-                    .append(",\"width\":").append(fin(b.width)).append(",\"wrapText\":").append(b.wrapText).append(",\"items\":")
+                    .append(",\"width\":").append(fin(b.width)).append(",\"wrapText\":").append(b.wrapText)
+                if (b.page != 0) sb.append(",\"page\":").append(b.page)
+                sb.append(",\"items\":")
                 items(sb, b.items); sb.append('}')
             }
             sb.append("]")
+            // page layout: its boxes of text, where they sit on the pages
+            if (doc.frames.isNotEmpty()) {
+                sb.append(",\"frames\":[")
+                doc.frames.forEachIndexed { i, f ->
+                    if (i > 0) sb.append(',')
+                    sb.append("{\"id\":").append(f.id).append(",\"page\":").append(f.page).append(",\"x\":").append(fin(f.x))
+                        .append(",\"y\":").append(fin(f.y)).append(",\"width\":").append(fin(f.width)).append('}')
+                }
+                sb.append("]")
+            }
             // what you've said about it: title, tags, notes
             val m = doc.meta
             sb.append(",\"meta\":{\"title\":"); str(sb, m.title)
@@ -277,6 +297,8 @@ class PageStore(root: File) {
             sb.append("],\"notes\":"); str(sb, m.notes)
             // the tags section: what you wrote in the drawer at the top
             if (m.head.isNotEmpty()) { sb.append(",\"head\":"); items(sb, m.head) }
+            // laid out on pages: the paper (absent: it flows)
+            m.page?.let { sb.append(",\"page\":"); str(sb, it.encode()) }
             sb.append("}}")
         }
         Perf.current()?.put("bytes", sb.length)

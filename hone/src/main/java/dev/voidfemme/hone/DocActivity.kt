@@ -58,6 +58,21 @@ import dev.voidfemme.hone.core.tagsToStyles
 import dev.voidfemme.hone.core.title
 import dev.voidfemme.hone.core.WordText
 import dev.voidfemme.hone.core.toSvg
+import dev.voidfemme.hone.core.DocFrame
+import dev.voidfemme.hone.core.PageFlow
+import dev.voidfemme.hone.core.PageSetup
+import dev.voidfemme.hone.core.PagedResult
+import dev.voidfemme.hone.core.addFrame
+import dev.voidfemme.hone.core.fixFrames
+import dev.voidfemme.hone.core.frameItems
+import dev.voidfemme.hone.core.frameOf
+import dev.voidfemme.hone.core.inReadingOrder
+import dev.voidfemme.hone.core.moveBoxTo
+import dev.voidfemme.hone.core.moveFrame
+import dev.voidfemme.hone.core.resizeFrame
+import dev.voidfemme.hone.core.toFlowing
+import dev.voidfemme.hone.core.toNewFrame
+import dev.voidfemme.hone.core.toPageLayout
 import dev.voidfemme.hone.core.toMarkdown
 import dev.voidfemme.hone.core.toPlainTextWithTags
 import dev.voidfemme.hone.core.allTags
@@ -467,7 +482,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             wordLayer.caret?.let { c ->
                 val r = rectIn(wordLayer)
                 // never shorter than a line of the page's writing
-                val min = 2.2f * Ui.dp(this@DocActivity, prefs.docXhDp)
+                val min = 2.2f * docXf()
                 val h = maxOf(c.height(), min)
                 val top = c.centerY() - h / 2f
                 RectF(c.left + r.left, top + r.top, c.left + r.left, top + h + r.top)
@@ -658,6 +673,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         item("Links to this document…") { showBacklinks() }
         item("History: checkpoints…") { showHistory() }
         item("Export this document…") { exportDoc() }
+        item(doc.meta.page?.let { "Page layout: ${it.size}${if (it.landscape) ", landscape" else ""}…" } ?: "Page layout: flowing…") { showPageSetup() }
         item("Pin to the top of search", checked = doc.id in prefs.pinned) { prefs.pinned = if (doc.id in prefs.pinned) prefs.pinned - doc.id else prefs.pinned + doc.id }
         item("Hone notes: what changed, questions") { openNotes() }
         item("Make this the index (the page the app opens on)", checked = prefs.rootDoc == doc.id) { prefs.rootDoc = doc.id; toast("The app now opens on this document") }
@@ -722,10 +738,21 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         return out
     }
 
+    /** One letter (x-height) of the document on screen, px: your letter size, or on paper, the paper's scale. */
+    private fun docXf(): Float = pageScale()?.toFloat() ?: Ui.dp(this, prefs.docXhDp)
+
+    /** Page layout: px a letter, so the paper fits the screen's width with a strip of desk either side; null when it flows. */
+    private fun pageScale(width: Double? = canvas?.view?.width?.toDouble()): Double? {
+        val p = doc.meta.page ?: return null
+        val w = width?.takeIf { it > 0 } ?: return Ui.dp(this, prefs.docXhDp).toDouble()
+        return maxOf(1.0, (w - 2 * deskPx()) / p.widthXh)
+    }
+    private fun deskPx() = Ui.dp(this, 10f).toDouble()
+
     private fun flowSettings(width: Double) = FlowSettings(
         // a fixed text width: lines wrap at it, whatever the screen's width
-        width = prefs.docColumn.takeIf { it > 0f }?.let { minOf(width, (it + 2 * prefs.docMargin) * Ui.dp(this, prefs.docXhDp).toDouble()) } ?: width,
-        xHeight = Ui.dp(this, prefs.docXhDp).toDouble(),
+        width = if (doc.meta.page != null) width else prefs.docColumn.takeIf { it > 0f }?.let { minOf(width, (it + 2 * prefs.docMargin) * docXf().toDouble()) } ?: width,
+        xHeight = (pageScale(width.takeIf { it > 0 } ?: canvas?.view?.width?.toDouble()) ?: Ui.dp(this, prefs.docXhDp).toDouble()),
         lineSpacing = prefs.docLineSpacing.toDouble(),
         margin = prefs.docMargin.toDouble(),
         paragraphGap = prefs.docParagraphGap.toDouble(),
@@ -739,7 +766,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
 
     /** The size your writing is measured at, which maps to the document's letter size. */
     private fun sourceXHeight(): Double = cleaned?.target?.xHeight
-        ?: doc.words.map { it.metrics.xHeight }.sorted().let { if (it.isEmpty()) Ui.dp(this, prefs.docXhDp).toDouble() else it[it.size / 2] }
+        ?: doc.words.map { it.metrics.xHeight }.sorted().let { if (it.isEmpty()) docXf().toDouble() else it[it.size / 2] }
 
     /**
      * The document laid out from its top (no scroll), kept until something it depends on
@@ -773,7 +800,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             if (laid.isEmpty()) continue
             val to = p.box
             if (w.id in typedNow && was[p.key] == null) {
-                val X = Ui.dp(this, prefs.docXhDp).toDouble()
+                val X = docXf().toDouble()
                 val from = Box(to.minX + 0.05 * to.width, to.minY - 0.8 * X, to.maxX - 0.05 * to.width, to.maxY - 0.8 * X - 0.1 * to.height)
                 out.add(DocInkView.Move(laid, from, to, soft = true))
                 strokes += laid.size
@@ -795,8 +822,13 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val words: List<ShownWord>,
         /** Headings, and where each is from the document's top (px). */
         val headings: List<Pair<Float, dev.voidfemme.hone.core.Heading>>,
+        /** Page layout: the pages, and each box of text's room; null when it flows. */
+        val pages: PagedResult? = null,
+        val sheets: List<RectF> = emptyList(),
     )
     private var laid: Laid? = null
+    /** A document waiting for the place to save its PDF. */
+    private var pdfToSave: Doc? = null
     /** The document's ink on the canvas now (without ink still waiting to join). */
     /** The document's ink, painted once and slid on scroll (the canvas only has ink in motion). */
     private lateinit var docInk: DocInkView
@@ -845,7 +877,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             span?.put("relayout", 1)
         }
         // drawings made before they stayed put: pinned once, where they are shown now, so nothing jumps
-        if (pinnedFor != doc.id && loading == null && l.doc === doc) {
+        if (pinnedFor != doc.id && loading == null && l.doc === doc && doc.meta.page == null) {
             pinnedFor = doc.id
             val figs = doc.flowFigures()
             if (figs.isNotEmpty()) {
@@ -884,12 +916,17 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         docInk.setScroll(scroll)
         refreshTableGlow(l)
         // where margin gestures (↑ ↓ for an empty line) go: away from the scrollbar
-        docInk.gestureMargin = if (prefs.showMargin) {
+        docInk.sheets = l.sheets
+        docInk.frameMark = l.pages?.let { pg ->
+            val at = caret?.let { anchorOf(it) } ?: selectedItems().firstOrNull()?.id
+            at?.let { doc.frameOf(it) }?.let { pg.frames[it.id] }?.let { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }
+        }
+        docInk.gestureMargin = if (prefs.showMargin && l.pages == null) {
             val w = docInk.width.toFloat()
             val edge = (l.settings.margin * l.settings.xHeight).toFloat()
             if (prefs.scrollbar == "left") (w - edge) to true else edge to false
         } else null
-        if (prefs.ruled || l.settings.grid != null) {
+        if ((prefs.ruled || l.settings.grid != null) && l.pages == null) {
             if (ruledFor !== l) {
                 ruledFor = l
                 val g = l.settings.grid
@@ -939,7 +976,12 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             for (s in r!!.strokes) if (shown.containsKey(s.id)) shown[s.id] = s
             frames.putAll(r.frames)
         }
-        val flow = Flow.place(doc.toFlow(), shown, frames, settings, sourceXHeight(), r?.target?.wordGap ?: 1.2, 0.0, doc.toBoxes(), flowCache)
+        // on paper: centred on the screen, a strip of desk above the first page
+        val pages = doc.meta.page?.let { p ->
+            PageFlow.place(doc, shown, frames, settings, maxOf(0.0, (settings.width - p.widthXh * settings.xHeight) / 2), deskPx(),
+                sourceXHeight(), r?.target?.wordGap ?: 1.2, flowCache)
+        }
+        val flow = pages?.flow ?: Flow.place(doc.toFlow(), shown, frames, settings, sourceXHeight(), r?.target?.wordGap ?: 1.2, 0.0, doc.toBoxes(), flowCache)
         Perf.current()?.put("moved", flowCache.made)?.put("reused", flowCache.reused)
         // themed strokes and their heights, kept per stroke: a word that didn't move keeps them
         val t = Ui.theme
@@ -974,7 +1016,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         }
         val at = flow.placed.associateBy { it.key }
         val headings = doc.headings().mapNotNull { h -> at[h.first.group.key]?.let { p -> p.box.minY.toFloat() to h } }
-        return Laid(doc, r, useClean, settings, faded, Ui.theme, letters, flow, strokes, tops, bottoms, words, headings)
+        return Laid(doc, r, useClean, settings, faded, Ui.theme, letters, flow, strokes, tops, bottoms, words, headings,
+            pages, pages?.sheets?.map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }.orEmpty())
     }
 
     /** Layout's moved strokes, reused by the next layout where nothing about a word changed. */
@@ -996,7 +1039,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     /** Two fingers: pinch resizes the writing, dragging scrolls. */
     private fun twoFinger(scale: Float, dy: Float) {
         Perf.input(if (scale != 1f) "pinch" else "scroll", mergeMs = 500)
-        if (scale != 1f) prefs.docXhDp = (prefs.docXhDp * scale).coerceIn(4f, 48f)
+        // on paper the paper sets the letter size (Page layout… changes it)
+        if (scale != 1f && doc.meta.page == null) prefs.docXhDp = (prefs.docXhDp * scale).coerceIn(4f, 48f)
         scroll -= dy
         display()
     }
@@ -1049,7 +1093,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
      */
     private fun lateCross(s: InkStroke): Boolean {
         val b = boxOf(s) ?: return false
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         if (b.height > 0.35 * X || b.width < 0.3 * X || b.width > 3.2 * X) return false
         // across the waiting ink: that word's own cross
         val w = Box.of(pending.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } })
@@ -1078,7 +1122,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     /** A line drawn under words already in the document: they're underlined (true), and the line isn't kept. */
     private fun lateUnderline(s: InkStroke): Boolean {
         val b = boxOf(s) ?: return false
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         if (!Underlines.looksLike(s, b, X)) return false
         val placed = lastFlow?.placed ?: return false
         val under = placed.filter { p ->
@@ -1410,7 +1454,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun farFromPending(s: InkStroke): Boolean {
         val b = Box.of(pending.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return false
         val n = Box.of(s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) }) ?: return false
-        val X = Ui.dp(this, prefs.docXhDp) * 1.0
+        val X = docXf() * 1.0
         val apart = maxOf(n.minX - b.maxX, b.minX - n.maxX)
         val below = n.centerY - b.centerY
         return apart > 4 * X || kotlin.math.abs(below) > 2.2 * X || (s.tags[Tags.KIND] == Tags.DOODLE) != (pending.last().tags[Tags.KIND] == Tags.DOODLE)
@@ -1448,7 +1492,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         }
         // ↑ or ↓ in the margin away from the scrollbar (the left, unless the scrollbar's
         // there): an empty line above or below the line beside it
-        if (ink.size <= 3 && ink.none { it.tags[Tags.KIND] == Tags.DOODLE }) {
+        if (ink.size <= 3 && ink.none { it.tags[Tags.KIND] == Tags.DOODLE } && doc.meta.page == null) {
             val width = canvas?.view?.width?.toDouble() ?: 1000.0
             val edge = flowSettings(width).let { it.margin * it.xHeight }
             val right = prefs.scrollbar == "left"
@@ -1485,7 +1529,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun placeInk(ink: List<InkStroke>, underline: InkStroke? = null) {
         val box = Box.of(ink.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return display()
         val placed = lastFlow?.placed.orEmpty()
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         val width = canvas?.view?.width?.toDouble() ?: 1000.0
         val wrap = DocWrite.wrapFor(placed, box, width)
         // keep the screen position, so the document's coordinates stay meaningful
@@ -1514,6 +1558,13 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
             return
         }
+        // on paper: where it was written
+        val pg = laid?.pages
+        if (pg != null && doc.meta.page != null) {
+            placeOnPage(items, box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), pg)
+            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            return
+        }
         if (items.any { it is DocWord }) {
             val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
             edit {
@@ -1534,6 +1585,141 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             edit { doc = doc.insert(Where.End, items).place(ids, spot.x, spot.y, spot.width, wrapText = true) }
         }
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+    }
+
+    /**
+     * Page layout: new ink ([ink], document px) goes where it was written. Words at the cursor
+     * go there; written in a box of text, or just under it, they go on at its end; anywhere
+     * else on the paper they start a new box of text there. A drawing stays where it was drawn.
+     */
+    private fun placeOnPage(items: List<DocItem>, ink: Box, pg: PagedResult) {
+        val setup = doc.meta.page ?: return
+        val X = pg.xHeight
+        if (items.none { it is DocWord }) {
+            val (page, x, _) = pg.onPage(ink.minX, ink.minY)
+            // its bottom edge where it is: a free block's first line sits 2 letters below its top
+            val y = (ink.maxY - pg.breaks.pageTop(page)) / X - 2.0
+            val ids = items.mapTo(HashSet()) { it.id }
+            edit {
+                doc = doc.insert(Where.End, items).place(ids, x, y, ink.width / X + 1.0)
+                doc = doc.moveBoxTo(doc.boxes.last().id, page, x, y)
+            }
+            return
+        }
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        edit {
+            if (c != null) {
+                doc = doc.insert(c, items)
+                if (returns > 0) doc = doc.breakBefore(items.first().id, returns - 1)
+                caret = Where.After(items.last().id)
+            } else {
+                val inFrame = pg.frameAt(ink.minX, ink.centerY, 2.5 * prefs.docLineSpacing * X)
+                val last = inFrame?.let { doc.frameItems(it).lastOrNull() }
+                if (last != null) {
+                    doc = doc.insert(Where.After(last.id), items)
+                    if (returns > 0) doc = doc.breakBefore(items.first().id, returns - 1)
+                } else {
+                    val w = items.first { it is DocWord } as DocWord
+                    val baseline = w.metrics.baseline.y(w.group.box.centerX)
+                    doc = doc.addFrame(PageFlow.frameFor(pg, setup, ink.minX, baseline), items)
+                    Perf.input("page_new_box")
+                }
+            }
+            returns = 0
+        }
+    }
+
+    /**
+     * Page layout: a selection dropped [dx], [dy] px away. A whole box of text, or a placed
+     * block, moves (onto another page if dropped there); some of a box's words start a new
+     * box of text where they're dropped; drawings become a placed block there.
+     */
+    private fun dropOnPage(items: List<DocItem>, ids: Set<Long>, rect: RectF, dx: Float, dy: Float, pg: PagedResult) {
+        val X = pg.xHeight
+        val setup = doc.meta.page ?: return
+        val box = doc.boxOf(items.first().id)
+        val frame = doc.frameOf(items.first().id)
+        edit {
+            when {
+                box != null && box.items.map { it.id }.toSet() == ids -> {
+                    val (p, x, y) = pg.onPage(pg.sheetLeft + box.x * X + dx, pg.breaks.pageTop(box.page) + box.y * X + dy)
+                    doc = doc.moveBoxTo(box.id, p, x, y)
+                }
+                frame != null && doc.frameItems(frame.id).all { it.id in ids || it is DocTable } -> {
+                    val (p, x, y) = pg.onPage(pg.sheetLeft + frame.x * X + dx, pg.breaks.pageTop(frame.page) + frame.y * X + dy)
+                    doc = doc.moveFrame(frame.id, p, x, maxOf(0.0, y))
+                }
+                items.all { it is DocFigure } -> {
+                    val (p, x, _) = pg.onPage(rect.left + dx.toDouble(), rect.top + dy + scroll.toDouble())
+                    val y = (rect.bottom + dy + scroll - pg.breaks.pageTop(p)) / X - 2.0
+                    doc = doc.place(ids, x, y, rect.width() / X + 1.0)
+                    doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y)
+                }
+                else -> {
+                    // tall letters reach about 1.6 letters above the line, a box's first line is 2 below its top
+                    val (p, x, y) = pg.onPage(rect.left + dx.toDouble(), rect.top + dy + scroll.toDouble())
+                    val width = (rect.width() / X + 1.0).coerceIn(8.0, maxOf(8.0, setup.widthXh - x))
+                    doc = doc.toNewFrame(ids, DocFrame(Doc.newId(), p, x, maxOf(0.0, y - 0.4), width))
+                }
+            }
+        }
+    }
+
+    /** Selects everything in box of text [frame] (to drag it, or change it all). */
+    private fun selectFrame(frame: Long) {
+        val keys = HashSet<String>()
+        for (item in doc.frameItems(frame)) when (item) {
+            is DocWord -> keys.add(item.group.key)
+            is DocFigure -> keys.add(Flow.figureKey(item.strokes))
+            else -> Unit
+        }
+        wordLayer.selected = keys
+        selectionShown = emptySet()
+        display()
+    }
+
+    /** Page layout: the document's paper, or flowing again. */
+    private fun showPageSetup() {
+        commitPending()
+        val current = doc.meta.page
+        // first time on paper: the letter size that keeps your writing the size it is on screen
+        val width = canvas?.view?.width?.toDouble() ?: 1000.0
+        val sizes = PageSheet.loadSizes(filesDir)
+        val first = sizes.firstOrNull() ?: dev.voidfemme.hone.core.PageSizes.A4
+        val keep = (Ui.dp(this, prefs.docXhDp) * first.widthMm / (width - 2 * deskPx())).coerceIn(2.0, 8.0)
+        val body = PageSheet.body(this, current, sizes, keep) { editSizesFile() }
+        cards.sheet("Page layout", body.view, listOf(
+            CardLayer.Action("Cancel"),
+            CardLayer.Action("Apply", primary = true) {
+                val next = body.result()
+                if (next != current) {
+                    Perf.input("page_layout", "on" to (next != null))
+                    edit { doc = if (next == null) doc.toFlowing() else doc.toPageLayout(next) }
+                    wordLayer.selected = emptySet()
+                    status(if (next == null) "The document flows again" else "On ${next.describe()}")
+                }
+                true
+            },
+        ))
+    }
+
+    /** pages.conf as text: your paper sizes. */
+    private fun editSizesFile() {
+        val f = PageSheet.sizesFile(filesDir)
+        PageSheet.loadSizes(filesDir)
+        val field = Ui.field(this, runCatching { f.readText() }.getOrDefault(""), monospace = true).apply {
+            setSingleLine(false); textSize = 13f; setHorizontallyScrolling(true); minLines = 8; maxLines = 14
+            gravity = Gravity.TOP or Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        cards.sheet("pages.conf", field, listOf(
+            CardLayer.Action("Cancel"),
+            CardLayer.Action("Save", primary = true) {
+                runCatching { f.writeText(field.text.toString()) }.onFailure { toast("Couldn't save pages.conf") }
+                toast("Saved: open Page layout… again to pick from them")
+                true
+            },
+        ))
     }
 
     // ---------- strokes added to words ----------
@@ -1567,7 +1753,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun attachToWord(s: InkStroke): Boolean {
         val flow = lastFlow ?: return false
         val b = boxOf(s) ?: return false
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         val big = maxOf(b.width, b.height)
         var best: Pair<DocWord, Box>? = null
         var bestD = Double.MAX_VALUE
@@ -1610,7 +1796,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         // shows once the text has flowed, and a dot shouldn't join a word across the page
         val flow = lastFlow ?: return false
         val b = Box.of(ink.flatMap { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return false
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         val shownNear = flow.placed.filter { p ->
             val reach = 1.5 * X * (doc.wordByKey(p.key)?.size ?: 1.0)
             b.maxX > p.box.minX - reach && b.minX < p.box.maxX + reach && b.maxY > p.box.minY - reach && b.minY < p.box.maxY + reach
@@ -1640,7 +1826,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         } ?: run {
             // no caret: the word just left of the marks on the line they were written beside
             // (written in the middle of the text, they aren't the last word's period)
-            val X = Ui.dp(this, prefs.docXhDp).toDouble()
+            val X = docXf().toDouble()
             val (key, before) = DocWrite.where(flow.placed, b, prefs.docLineSpacing * X)
             val left = key?.takeIf { !before }?.let { doc.wordByKey(it) }
             val leftBox = left?.let { w -> flow.placed.firstOrNull { it.key == w.group.key }?.box }
@@ -1659,7 +1845,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val near = flow.placed.filter { it.line >= 0 }.minByOrNull { p -> maxOf(0.0, p.box.minY - b.centerY, b.centerY - p.box.maxY) } ?: at
         val dy = at.anchorY - near.anchorY
         // and it goes just after the word
-        val X = Ui.dp(this, prefs.docXhDp).toDouble() * anchor.size
+        val X = docXf().toDouble() * anchor.size
         val dx = shown.maxX + 0.25 * X - b.minX
         val moved = ink.map { s -> s.withPoints(s.points.map { it.copy(x = (it.x + dx).toFloat(), y = (it.y + dy).toFloat()) }) }
         val added = moved.map { intoWord(it, anchor, shown) }
@@ -1788,7 +1974,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun dropCaret(x: Float, y: Float, done: Boolean) {
         val placed = lastFlow?.placed.orEmpty().filter { it.line >= 0 }
         if (placed.isEmpty()) return
-        val X = Ui.dp(this, prefs.docXhDp)
+        val X = docXf()
         val near = placed.any { y > it.box.minY - 1.5 * X && y < it.box.maxY + 1.5 * X }
         if (near) placeCaret(x, y)
         else if (done) caretAtEnd()
@@ -1837,7 +2023,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     /** Puts the caret in the gap nearest a tap in the text; a tap away from the text removes it. */
     private fun placeCaret(x: Float, y: Float) {
         val rows = lastFlow?.placed.orEmpty().filter { it.line >= 0 && itemIdForKey(it.key) != null }.groupBy { it.line }.values
-        val X = Ui.dp(this, prefs.docXhDp)
+        val X = docXf()
         val row = rows.minByOrNull { r ->
             val top = r.minOf { it.box.minY }; val bottom = r.maxOf { it.box.maxY }
             if (y in top..bottom) 0.0 else minOf(kotlin.math.abs(y - top), kotlin.math.abs(y - bottom))
@@ -1872,7 +2058,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             val g = flow.tables[c.table] ?: return null
             if (c.cell !in 0 until g.cellCount) return null
             val b = g.cellBox(c.cell)
-            val X = Ui.dp(this, prefs.docXhDp)
+            val X = docXf()
             val x = (b.minX + 0.5 * X).toFloat(); val mid = b.centerY.toFloat()
             return RectF(x, mid - 1.1f * X, x, mid + 0.5f * X)
         }
@@ -1882,14 +2068,14 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val row = flow.placed.filter { it.line == p.line }
         val top = row.minOf { it.box.minY }.toFloat()
         val bottom = row.maxOf { it.box.maxY }.toFloat()
-        val X = Ui.dp(this, prefs.docXhDp)
+        val X = docXf()
         val x = if (c is Where.Before) p.box.minX.toFloat() - 0.35f * X else p.box.maxX.toFloat() + 0.35f * X
         return RectF(x, top, x, bottom)
     }
 
     /** Where the ¶ watermark goes: where the next paragraph will start, if that's what comes next. */
     private fun pilcrowAt(f: FlowResult): Triple<Float, Float, Float>? {
-        val X = Ui.dp(this, prefs.docXhDp)
+        val X = docXf()
         val size = 2.4f * X
         val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
         // returns at the end (or after the caret's last word): the new paragraph's first line
@@ -1920,6 +2106,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         doc = doc.steadyMetrics()
         // a list number the app added, then written by you as well: the added one goes
         doc = doc.dropDoubledMarkers()
+        // on paper: new paragraphs stay in the box of text they were made in
+        doc = doc.fixFrames()
         handler.removeCallbacks(saveTask); handler.postDelayed(saveTask, 1000)
         if (prefs.autoClean || cleaned == null) { handler.removeCallbacks(cleanTask); handler.postDelayed(cleanTask, 300) }
     }
@@ -2137,7 +2325,22 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         row2.addView(Ui.dot(this))
         val first = items.first()
         val box = doc.boxOf(first.id)
-        if (box != null) {
+        // on paper: the box of text it's in, as a whole
+        val frame = if (doc.meta.page != null) doc.frameOf(first.id) else null
+        if (frame != null) {
+            val step = 2.0
+            row2.addView(Ui.button(this, "Whole box") { selectFrame(frame.id) })
+            row2.addView(Ui.button(this, "Narrower") { edit { doc = doc.resizeFrame(frame.id, frame.width - step) }; selectionShown = emptySet() })
+            row2.addView(Ui.button(this, "Wider") { edit { doc = doc.resizeFrame(frame.id, frame.width + step) }; selectionShown = emptySet() })
+            doc.meta.page?.let { p ->
+                row2.addView(Ui.button(this, "To margins") {
+                    edit { doc = doc.resizeFrame(frame.id, p.contentWidthXh).moveFrame(frame.id, frame.page, p.marginXh, frame.y) }
+                    selectionShown = emptySet()
+                })
+            }
+            row2.addView(Ui.dot(this))
+        }
+        if (box != null && doc.meta.page == null) {
             row2.addView(Ui.button(this, "Back into the text") { unbox(box) })
             row2.addView(Ui.button(this, if (box.wrapText) "In front" else "Wrap text") {
                 edit { doc = doc.update(box.id) { (it as DocBox).copy(wrapText = !box.wrapText) } }
@@ -2229,9 +2432,11 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val sel = wordLayer.words.filter { it.key in wordLayer.selected }
         if (items.isEmpty() || sel.isEmpty() || (dx == 0f && dy == 0f)) { display(); updateSelectionMenu(); return }
         val rect = RectF(sel[0].box); for (w in sel) { rect.union(w.box.left, w.box.top); rect.union(w.box.right, w.box.bottom) }
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         val left = prefs.docMargin * X
         val ids = items.mapTo(HashSet()) { it.id }
+        val pg = laid?.pages
+        if (pg != null && doc.meta.page != null) { dropOnPage(items, ids, rect, dx, dy, pg); selectionShown = emptySet(); return }
         val box = doc.boxOf(items.first().id)
         edit {
             doc = if (box != null && box.items.map { it.id }.toSet() == ids) doc.moveBox(box.id, box.x + dx / X, box.y + dy / X)
@@ -2251,7 +2456,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun unbox(box: DocBox) {
         val placed = lastFlow?.placed.orEmpty().filter { p -> box.items.none { item -> item is DocWord && item.group.key == p.key } }
         val r = lastFlow?.boxes?.get(box.id)
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         val (key, before) = if (r != null) DocWrite.where(placed, r, prefs.docLineSpacing * X) else (null to false)
         val anchor = key?.let { k -> doc.wordByKey(k)?.id }
         edit { doc = doc.unbox(box.id, when { anchor == null -> Where.End; before -> Where.Before(anchor); else -> Where.After(anchor) }) }
@@ -2370,7 +2575,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
                 val base = height * 0.68f
                 c.drawLine(Ui.dp(context, 16f), base, width - Ui.dp(context, 16f), base, line)
                 line.color = HexColor.withAlpha(Ui.theme.accent, 0x30)
-                val xh = Ui.dp(context, prefs.docXhDp) * 1.6f
+                val xh = this@DocActivity.docXf() * 1.6f
                 c.drawLine(Ui.dp(context, 16f), base - xh, width - Ui.dp(context, 16f), base - xh, line)
             }
         }
@@ -2399,6 +2604,15 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAVE_PDF) {
+            val d = pdfToSave ?: return
+            pdfToSave = null
+            val uri = data?.data ?: return
+            if (resultCode != RESULT_OK) return
+            runCatching { contentResolver.openOutputStream(uri)?.use { PageSheet.writePdf(d, it) } ?: error("no stream") }
+                .onSuccess { status("Saved the PDF") }.onFailure { toast("Couldn't write the PDF") }
+            return
+        }
         if (requestCode == PICK_LINK_FILE) {
             val ids = linkFileFor ?: return
             linkFileFor = null
@@ -2888,7 +3102,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             return true
         }
         if (tableOpen != null) { endTableEdit(); return false }
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         val hit = tableCands.firstOrNull { it.grid.box.expand(0.5 * X).contains(dev.voidfemme.hone.core.Vec(x.toDouble(), y.toDouble() + scroll)) } ?: return false
         Perf.input("table_open")
         tableEdit = hit
@@ -3067,8 +3281,15 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     /** A table's lines (in the coordinates of the page as written) as a drawing where you drew it; it glows. */
     private fun placeDrawing(lines: List<InkStroke>) {
         val box = Box.of(lines.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return
-        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val X = docXf().toDouble()
         val fig = DocFigure(Doc.newId(), shiftedInk(lines, scroll).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }, Wrap.BLOCK)
+        // on paper, away from any box of text: a box of its own, where it was drawn
+        val pg = laid?.pages
+        if (pg != null && doc.meta.page != null && pg.frameAt(box.minX, box.minY + scroll, 2.0 * X) == null) {
+            val (p, x, y) = pg.onPage(box.minX, box.minY + scroll)
+            edit { doc = doc.addFrame(DocFrame(Doc.newId(), p, x, maxOf(0.0, y), maxOf(8.0, box.width / X + 1.0)), listOf(fig)) }
+            return
+        }
         val (key, before) = DocWrite.where(lastFlow?.placed.orEmpty(), box, prefs.docLineSpacing * X)
         val anchor = key?.let { k -> doc.wordByKey(k)?.id }
         val where = when {
@@ -3421,7 +3642,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     /** Sends this document out as Markdown (with its tags as front matter), plain text, or the handwriting as SVG. */
     private fun exportDoc() {
         save()
-        val d = doc
+        // on paper: text reads box by box, top to bottom
+        val d = doc.inReadingOrder()
         val name = (d.title().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').take(50).ifEmpty { d.id })
         fun send(text: String, mime: String, ext: String) {
             val dir = (getExternalFilesDir("export") ?: filesDir).apply { mkdirs() }
@@ -3442,7 +3664,20 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
                 LinearLayout.LayoutParams(-1, -2))
             opt("Markdown (tags as front matter)") { send(d.toMarkdown(html = true, frontMatter = true), "text/markdown", "md") }
             opt("Plain text (a Tags line first)") { send(d.toPlainTextWithTags(), "text/plain", "txt") }
-            opt("Handwriting as SVG") { send(d.toSvg(), "image/svg+xml", "svg") }
+            opt(if (d.meta.page != null) "Handwriting as SVG (the pages, at their size)" else "Handwriting as SVG") { send(d.toSvg(), "image/svg+xml", "svg") }
+            if (d.meta.page != null) opt("PDF (the pages, at their size, to print)") {
+                pdfToSave = d
+                runCatching {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
+                        .putExtra(Intent.EXTRA_TITLE, "$name.pdf"), SAVE_PDF)
+                }.onFailure {
+                    // nowhere to choose: into the app's export folder
+                    val dir = (getExternalFilesDir("export") ?: filesDir).apply { mkdirs() }
+                    val f = java.io.File(dir, "$name.pdf")
+                    runCatching { f.outputStream().use { PageSheet.writePdf(d, it) } }
+                        .onSuccess { status("Saved the PDF at ${f.path}") }.onFailure { toast("Couldn't write the PDF") }
+                }
+            }
         }
         cards.sheet("Export", body, listOf(CardLayer.Action("Close")))
     }
@@ -4107,6 +4342,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val WRAPS = listOf("(" to ")", "[" to "]", "“" to "”", "‘" to "’", "«" to "»")
         const val PICK_PICTURE = 41
         const val PICK_LINK_FILE = 42
+        const val SAVE_PDF = 43
         /** Intent extra: the document to open (otherwise the root document). */
         const val DOC = "doc"
     }

@@ -160,3 +160,28 @@ fun distanceToPolygon(poly: List<Vec2>, p: Vec2): Float {
     if (polygonContains(poly, p)) return 0f
     return poly.indices.minOf { distanceToSegment(p, poly[it], poly[(it + 1) % poly.size]) }
 }
+
+private fun cross(o: Vec2, a: Vec2, b: Vec2) = (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+
+/** True when segments a-b and c-d cross or touch. */
+fun segmentsIntersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2): Boolean {
+    val d1 = cross(a, b, c); val d2 = cross(a, b, d)
+    val d3 = cross(c, d, a); val d4 = cross(c, d, b)
+    if (((d1 > 0f && d2 < 0f) || (d1 < 0f && d2 > 0f)) && ((d3 > 0f && d4 < 0f) || (d3 < 0f && d4 > 0f))) return true
+    fun onSeg(p: Vec2, q: Vec2, r: Vec2) =
+        r.x >= minOf(p.x, q.x) && r.x <= maxOf(p.x, q.x) && r.y >= minOf(p.y, q.y) && r.y <= maxOf(p.y, q.y)
+    return (d1 == 0f && onSeg(a, b, c)) || (d2 == 0f && onSeg(a, b, d)) ||
+        (d3 == 0f && onSeg(c, d, a)) || (d4 == 0f && onSeg(c, d, b))
+}
+
+/** Distance between two convex polygons: 0 when they overlap or touch. */
+fun polygonDistance(a: List<Vec2>, b: List<Vec2>): Float {
+    for (i in a.indices) for (j in b.indices) {
+        if (segmentsIntersect(a[i], a[(i + 1) % a.size], b[j], b[(j + 1) % b.size])) return 0f
+    }
+    if (a.any { polygonContains(b, it) } || b.any { polygonContains(a, it) }) return 0f
+    var best = Float.MAX_VALUE
+    for (p in a) for (j in b.indices) best = minOf(best, distanceToSegment(p, b[j], b[(j + 1) % b.size]))
+    for (p in b) for (i in a.indices) best = minOf(best, distanceToSegment(p, a[i], a[(i + 1) % a.size]))
+    return best
+}

@@ -122,10 +122,50 @@ class ApparatusEngine {
         bars[0].ext.target, bars[1].ext.target, unfold.target,
     ))
 
-    fun currentPose() = withCursor(Pose(
+    fun currentPose() = keepClear(withCursor(Pose(
         pivot.value, angle.value, triAngle.value, triExt.value,
         bars[0].ext.value, bars[1].ext.value, unfold.value, opening = unfold.target >= 0.5f,
-    ))
+    )))
+
+    // ------------------------------------------------------------------
+    // Triangle / bar clearance (voidfemme: the triangle never touches a bar)
+    // ------------------------------------------------------------------
+
+    /** The air the triangle must keep from each bar, at this pose's size. */
+    fun requiredGap(pose: Pose) = dims.triBarGap * pose.size
+
+    /** Smallest distance from the triangle to either bar (0 = touching or crossing). */
+    fun triangleClearance(pose: Pose): Float {
+        val tri = kin.triangleVertices(pose)
+        return (0..1).minOf { polygonDistance(tri, barPolygon(it, pose)) }
+    }
+
+    fun clearsBars(pose: Pose) = triangleClearance(pose) >= requiredGap(pose) - 0.01f
+
+    /**
+     * Safety net for what is drawn and hit-tested: the followers move on separate springs, so for a
+     * frame or two (folding home, entering or leaving cursor mode, a bar letting go of a wall) the
+     * triangle could swing through a bar. If it would, turn it back toward straight down, relative to
+     * the bars, until it has its gap again; failing that, pull it in. Targets are validated separately,
+     * so at rest this never changes anything.
+     */
+    private fun keepClear(p: Pose): Pose {
+        if (clearsBars(p)) return p
+        val rel = angleDelta(p.angle, p.triAngle)
+        val toHome = angleDelta(rel, HALF_PI_F)
+        for (k in 1..90) {
+            val cand = p.copy(triAngle = p.angle + rel + toHome * k / 90f)
+            if (clearsBars(cand)) return cand
+        }
+        val home = p.copy(triAngle = p.angle + HALF_PI_F)
+        var e = p.triExt
+        while (e > 0f) {
+            e = max(0f, e - 1f)
+            val cand = home.copy(triExt = e)
+            if (clearsBars(cand)) return cand
+        }
+        return home.copy(triExt = 0f)
+    }
 
     val anchoredCount get() = bars.count { it.anchored }
 
@@ -229,10 +269,12 @@ class ApparatusEngine {
         if (mode != Mode.CURSOR) return base
         val straighten = phase(0f, 0.2f)
         val drop = phase(0.15f, 0.45f)
-        val close = phase(0.4f, 0.7f)
-        val shrink = phase(0.65f, 1f)
-        // The triangle's base ends flush with the bottom of the bars.
-        val droppedExt = dims.barBottom - kin.triBase(1f)
+        // The bars only start closing once the triangle has dropped clear below them (the drop ends at 0.45),
+        // so the triangle never sits beside a bar that is moving in on it.
+        val close = phase(0.45f, 0.72f)
+        val shrink = phase(0.68f, 1f)
+        // The triangle's base ends just under the bottom of the bars, with its gap.
+        val droppedExt = dims.barBottom + dims.triBarGap - kin.triBase(base.triUnfold)
         val fullSize = cursorSize()
         return base.copy(
             angle = s.angle + angleDelta(s.angle, 0f) * straighten,
@@ -247,7 +289,7 @@ class ApparatusEngine {
 
     /** Size factor that makes the cursor, from the top of the bars to the triangle tip, [textHeight] tall. */
     private fun cursorSize(): Float {
-        val total = (dims.barBottom + dims.triHeight) - dims.barTop
+        val total = (dims.barBottom + dims.triBarGap + dims.triHeight) - dims.barTop
         return textHeight / total
     }
 
@@ -511,7 +553,7 @@ class ApparatusEngine {
         val pos = h + Vec2.fromAngle(theta) * swingRadius
         // Bar 0 anchored: the axis points from the hinge toward the pivot. Bar 1: the opposite way.
         val axisAngle = if (ai == 0) theta else normalizeAngle(theta + PI_F)
-        return targetPose().copy(pivot = pos, angle = axisAngle, triAngle = theta)
+        return targetPose().copy(pivot = pos, angle = axisAngle, triAngle = downFrom(axisAngle))
     }
 
     /** State D: the carriage runs on the segment between the two real hinges. */
@@ -558,29 +600,54 @@ class ApparatusEngine {
         val desired = (d.startExt(i) + (p - d.startPointer).dot(axis)).coerceAtLeast(0f)
         val hit = b.rayHit(pivot.target, axis)
         val maxExt = (hit.distance - kin.halfSep(unfold.target) - dims.barHalfWidth).coerceAtLeast(0f)
-        val ext = min(desired, maxExt)
+        var ext = min(desired, maxExt)
+        // A bar can't close in on the triangle past its gap.
+        val here = bar.ext.target
+        fun poseWith(v: Float) = targetPose().withExt(i, v)
+        if (!clearsBars(poseWith(ext))) {
+            ext = if (clearsBars(poseWith(here))) approachValue(here, ext) { clearsBars(poseWith(it)) } ?: here else here
+        }
         bar.ext.target = ext
-        if (desired >= maxExt && ext >= Cfg.RETRACTED_THRESHOLD) anchor(i, hit)
+        if (desired >= maxExt && ext >= maxExt && ext >= Cfg.RETRACTED_THRESHOLD && canAnchor(i, hit)) anchor(i, hit)
+    }
+
+    /** The triangle's locked direction while one bar is anchored (State C): straight down the bars. */
+    private fun downFrom(axisAngle: Float) = normalizeAngle(axisAngle + HALF_PI_F)
+
+    private fun anchoredTangentOffset(i: Int, hit: RayHit): Vec2 {
+        val axis = Vec2.fromAngle(angle.target)
+        val down = axis.perpendicular() * dims.barCenterOffset
+        return hit.side.tangent * down.dot(hit.side.tangent)
+    }
+
+    /** Would the triangle still keep its gap if bar [i] laid itself flat on the wall at [hit]? If not, the bar just stops at the wall. */
+    private fun canAnchor(i: Int, hit: RayHit): Boolean {
+        val bar = bars[i]
+        val (wasAnchored, wasSide, wasHinge, wasOffset) = listOf(bar.anchored, bar.side, bar.hinge, bar.tangentOffset)
+        bar.anchored = true; bar.side = hit.side; bar.hinge = hit.point; bar.tangentOffset = anchoredTangentOffset(i, hit)
+        val pose = if (anchoredCount == 1) targetPose().copy(triAngle = downFrom(angle.target), triExt = 0f) else targetPose()
+        val ok = clearsBars(pose)
+        bar.anchored = wasAnchored as Boolean; bar.side = wasSide as Side?; bar.hinge = wasHinge as Vec2; bar.tangentOffset = wasOffset as Vec2
+        return ok
     }
 
     private fun anchor(i: Int, hit: RayHit) {
         val bar = bars[i]
-        val axis = Vec2.fromAngle(angle.target)
         bar.anchored = true
         bar.side = hit.side
         bar.hinge = hit.point
-        val down = axis.perpendicular() * dims.barCenterOffset
-        bar.tangentOffset = hit.side.tangent * down.dot(hit.side.tangent)
+        bar.tangentOffset = anchoredTangentOffset(i, hit)
 
         if (anchoredCount == 2) {
             // Third body joins: the pivot is already on the hinge line, keep it there.
             slideBetweenHinges(pivot.target)
         } else {
             swingRadius = pivot.target.distanceTo(bar.hinge)
-            // Triangle locks, pointing away from the hinge (§6), and retracts if it wouldn't fit.
-            val away = (pivot.target - bar.hinge).angle()
-            triAngle.target = away
-            triExt.target = min(triExt.target, maxTriangleExt(pivot.target, away))
+            // Triangle locks (§6), but straight down the bars rather than away from the hinge: pointing
+            // along the axis put it right across the free bar. It retracts if it wouldn't fit.
+            val locked = downFrom(angle.target)
+            triAngle.target = locked
+            triExt.target = min(triExt.target, maxTriangleExt(pivot.target, locked))
         }
     }
 
@@ -672,7 +739,20 @@ class ApparatusEngine {
     fun maxTriangleExt(from: Vec2, direction: Float): Float {
         val b = bounds ?: return 0f
         val ray = b.rayHit(from, Vec2.fromAngle(direction)).distance
-        return (ray - kin.triBase(1f) - dims.triHeight - Cfg.TRIANGLE_TIP_MARGIN).coerceAtLeast(0f)
+        val border = (ray - kin.triBase(1f) - dims.triHeight - Cfg.TRIANGLE_TIP_MARGIN).coerceAtLeast(0f)
+        return limitByBars(targetPose().copy(pivot = from, triAngle = direction), border)
+    }
+
+    /** The furthest the triangle can slide out in its direction before it would come within its gap of a bar. */
+    private fun limitByBars(pose: Pose, limit: Float): Float {
+        var e = 0f
+        if (!clearsBars(pose.copy(triExt = 0f))) return 0f
+        while (e < limit) {
+            val next = min(limit, e + 1f)
+            if (!clearsBars(pose.copy(triExt = next))) return e
+            e = next
+        }
+        return limit
     }
 
     // ------------------------------------------------------------------
@@ -680,6 +760,7 @@ class ApparatusEngine {
     // ------------------------------------------------------------------
 
     fun fits(pose: Pose): Boolean {
+        if (!clearsBars(pose)) return false
         val b = bounds ?: return true
         return b.allows(kin.extentPoints(pose) { !bars[it].anchored }, margin = -0.5f)
     }
@@ -766,8 +847,9 @@ class ApparatusEngine {
                 pivot.value = h + radial * swingRadius
                 pivot.velocity -= radial * pivot.velocity.dot(radial)
                 val theta = radial.angle()
-                angle.snap(if (ai == 0) theta else normalizeAngle(theta + PI_F))
-                triAngle.value = theta
+                val axisAngle = if (ai == 0) theta else normalizeAngle(theta + PI_F)
+                angle.snap(axisAngle)
+                triAngle.value = downFrom(axisAngle)
                 triAngle.velocity = 0f
             }
             Mode.D -> {

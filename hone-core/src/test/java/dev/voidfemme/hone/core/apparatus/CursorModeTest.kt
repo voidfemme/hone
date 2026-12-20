@@ -61,7 +61,9 @@ class CursorModeTest {
         val top = (b0 + b1).minOf { it.y }
         val tip = e.kin.tip(pose).y
         assertTrue(abs((tip - top) - 30f) < 0.1f, "height ${tip - top}")
-        assertTrue(abs((b0 + b1).maxOf { it.y } - tri[0].y) < 0.01f, "triangle flush under the bars")
+        // voidfemme's rule: the triangle never touches a bar, so there is a small gap under the bars.
+        val gapUnder = tri[0].y - (b0 + b1).maxOf { it.y }
+        assertTrue(abs(gapUnder - e.requiredGap(pose)) < 0.01f, "triangle sits a gap under the bars, was $gapUnder")
         assertTrue(pts.all { bounds.contains(it) })
     }
 

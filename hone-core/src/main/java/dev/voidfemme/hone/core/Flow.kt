@@ -27,9 +27,40 @@ data class FlowSettings(
      * numbers one after another (a sum) line up on the right.
      */
     val grid: Double? = null,
+    /** Page layout: where this box of text's left and top edges are, px (its margins are inside). */
+    val originX: Double = 0.0,
+    val originY: Double = 0.0,
+    /** Page layout: the pages lines go down onto; a line that would cross a page's foot goes on to the next. */
+    val pages: PageBreaks? = null,
 ) {
     /** Where the writing area starts, px from the top. */
     val top get() = (margin + topExtra) * xHeight
+}
+
+/**
+ * Pages one under another, for [Flow.place] to break lines between: the first page's top
+ * edge at [first], each [stride] px below the last, [height] px tall, writing from
+ * [contentTop] to [contentBottom] px down from a page's top edge.
+ */
+data class PageBreaks(val first: Double, val stride: Double, val height: Double, val contentTop: Double, val contentBottom: Double) {
+    /** The page (from 0) that [y] is on or just above. */
+    fun pageAt(y: Double): Int = maxOf(0, kotlin.math.floor((y - first) / stride).toInt())
+    fun pageTop(n: Int): Double = first + n * stride
+
+    /**
+     * How far down something from [top] to [bottom] has to go to sit on a page: nothing if
+     * it does; to the next page's writing area if it would cross the foot of the writing area
+     * (or, starting below that, a footer, the page's bottom edge) or starts between pages.
+     */
+    fun shift(top: Double, bottom: Double): Double {
+        val n = pageAt(top)
+        val pt = pageTop(n)
+        val a = top - pt
+        val b = bottom - pt
+        if (bottom - top > contentBottom - contentTop) return if (a > height) pageTop(n + 1) + contentTop - top else 0.0
+        val limit = if (a < contentBottom) contentBottom else height
+        return if (b > limit + 1e-6 || a > height) pageTop(n + 1) + contentTop - top else 0.0
+    }
 }
 
 /**
@@ -308,12 +339,17 @@ object Flow {
         scroll: Double = 0.0,
         boxes: List<FlowBox> = emptyList(),
         cache: FlowCache? = null,
+        /** Page layout: things on the page the lines go around (px, unscrolled), the side they're on by their middle. */
+        obstacles: List<Box> = emptyList(),
+        /** Page layout: one of several boxes laid out in turn, sharing [cache] (see [PageFlow]); the cache is turned over by the caller. */
+        continueCache: Boolean = false,
     ): FlowResult {
-        cache?.let { it.next = HashMap(); it.reused = 0; it.made = 0 }
+        if (!continueCache) cache?.let { it.next = HashMap(); it.reused = 0; it.made = 0 }
         val X = settings.xHeight
         val s = X / sourceXHeight
-        val left = settings.margin * X
-        val right = maxOf(settings.width - settings.margin * X, left + 4 * X)
+        val left = settings.originX + settings.margin * X
+        val right = maxOf(settings.originX + settings.width - settings.margin * X, left + 4 * X)
+        val pages = settings.pages
         val cell = (settings.grid ?: 0.0) * X
         val gap = if (cell > 0) cell else (settings.wordGap ?: wordGapXh) * X
         val out = ArrayList<InkStroke>()
@@ -322,7 +358,7 @@ object Flow {
         val floatGap = 0.8 * X
 
         // top of the free space below everything placed so far (document coordinates)
-        val top = settings.top
+        val top = settings.originY + settings.top
         var cursor = top
         // ink already placed that new lines must clear: the last line, and any floats
         // the first line's tall letters stay below the top too
@@ -330,6 +366,7 @@ object Flow {
         val floats = ArrayList<Floater>()
         /** Free blocks that wrap text: always in the way, wherever the flow has got to. */
         val fixed = ArrayList<Floater>()
+        for (o in obstacles) fixed.add(Floater(o.minX - 0.3 * X, o.maxX + 0.3 * X, o.minY - 0.3 * X, o.maxY + 0.3 * X, o.centerX < (left + right) / 2))
         var line = 0
         var first = true
         val lineBaselines = ArrayList<Double>()
@@ -408,6 +445,7 @@ object Flow {
             val x = if (wrap == Wrap.CENTER) left + (right - left - w) / 2 else left
             for (b in above) if (b.maxX > x && b.minX < x + w) top = maxOf(top, b.maxY + clearance)
             repeat(fixed.size) { for (f in fixed) if (f.maxX > x && f.minX < x + w && f.maxY > top && f.minY < top + box.height * k) top = f.maxY + 0.4 * X }
+            if (pages != null) top += pages.shift(top, top + box.height * k)
             val b = placeStrokes(strokes, k, box.minX, box.minY, x, top, figureKey(strokes0), -1, box)
             above = listOfNotNull(b)
             floats.clear()
@@ -494,6 +532,10 @@ object Flow {
                 val drawn = (g.rows[r + 1] - g.rows[r]) * k
                 val need = (0 until g.columns).maxOf { c -> cellHeight.getOrElse(r * g.columns + c) { 0.0 } } + 2 * pad
                 rowY.add(rowY.last() + maxOf(drawn, need))
+            }
+            if (pages != null) {
+                val d = pages.shift(rowY.first(), rowY.last())
+                if (d > 0) for (i in rowY.indices) rowY[i] += d
             }
             val ty = rowY.map { it - scroll }
             // your lines, stretched to the cells (left edge and first row edge at their new place)
@@ -701,6 +743,12 @@ object Flow {
                             for (b in above) if (b.maxX > from && b.minX < to) need = maxOf(need, b.maxY + clearance + up)
                         }
                         baseline = need
+                        // page layout: a line that would cross the page's foot starts the next page
+                        if (pages != null) {
+                            val up = row.maxOf { (it.baseY - it.box.minY) * it.k }
+                            val down = row.maxOf { (it.box.maxY - it.baseY) * it.k }
+                            baseline += pages.shift(baseline - maxOf(up, 1.6 * X), baseline + maxOf(down, 0.4 * X))
+                        }
                         val placedRow = ArrayList<Box>()
                         val decorAt = out.size
                         for (it in row) {
@@ -838,7 +886,7 @@ object Flow {
                 }
             }
         }
-        cache?.let { it.last = it.next; it.next = HashMap() }
+        if (!continueCache) cache?.let { it.last = it.next; it.next = HashMap() }
         val bottom = maxOf(cursor, (floats + fixed).maxOfOrNull { it.maxY } ?: cursor)
         val next = cursor + 2.0 * X + (if (first) 0.0 else settings.paragraphGap * X)
         return FlowResult(out, placed, bottom + settings.margin * X, boxRects, next - scroll, left + settings.indent * X, settings.lineSpacing * X, lineBaselines, tableGrids)

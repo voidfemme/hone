@@ -32,6 +32,11 @@ object ApparatusGeometry {
     const val TRIANGLE_DROP = 10f
     // The red circle grows this much (radius) when it leaves storage: 12 -> 14, still clear of the bars' inner edges (24 away when open).
     const val OPEN_PIVOT_GROW = 2f
+
+    // voidfemme's rule: the triangle never touches or crosses a bar. It always keeps at least this much
+    // air from both bars (the compact tray pose has 8 units, the open pose 12, so this only ever
+    // bites when the triangle is turned toward a bar or a bar is flat on a wall).
+    const val TRIANGLE_BAR_GAP = 3f
 }
 
 /**
@@ -57,6 +62,9 @@ class ApparatusDims(val scale: Float) {
     val triHeight = u(ApparatusGeometry.NIB_TIP_Y - ApparatusGeometry.NIB_BASE_Y)                     // 29
     val triCompactBase = u(ApparatusGeometry.NIB_BASE_Y - ApparatusGeometry.PIVOT_CENTER_Y)           // 18
     val triOpenBase = triCompactBase + u(ApparatusGeometry.TRIANGLE_DROP)
+
+    /** The air the triangle keeps from both bars, always. */
+    val triBarGap = u(ApparatusGeometry.TRIANGLE_BAR_GAP)
 
     /** Where the pivot sits inside the storage square when compact. */
     val homeX = u(ApparatusGeometry.PIVOT_CENTER_X)

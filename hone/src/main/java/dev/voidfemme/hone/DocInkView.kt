@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -48,6 +49,17 @@ class DocInkView(context: Context) : View(context) {
     var gestureMargin: Pair<Float, Boolean>? = null
         set(v) { if (field != v) { field = v; invalidate() } }
     private val marginDash = android.graphics.DashPathEffect(floatArrayOf(2f, 7f), 0f)
+
+    /**
+     * Page layout: each sheet of paper (document px). Around and between them the page is
+     * washed faintly, like a desk, and each sheet has a fine rule at its edge: flat, no shadow.
+     * Empty: the document flows, no sheets.
+     */
+    var sheets: List<RectF> = emptyList()
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** Page layout: the box of text the cursor or selection is in (document px), ruled faintly; null: none. */
+    var frameMark: RectF? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
 
     /** Lines like a notebook's, at each line of writing and on down the page (document px); null: none. */
     var ruled: RuledLines? = null
@@ -336,6 +348,7 @@ class DocInkView(context: Context) : View(context) {
             canvas.drawLine(edge, 0f, edge, height.toFloat(), shapePaint)
             shapePaint.pathEffect = null
         }
+        if (sheets.isNotEmpty()) drawSheets(canvas, t)
         ruled?.let { drawRuled(canvas, it, t) }
         val c = content
         // highlights and heading bands behind the ink
@@ -381,6 +394,41 @@ class DocInkView(context: Context) : View(context) {
             canvas.drawLine(s.x0, s.y0 - scroll, s.x1, s.y1 - scroll, shapePaint)
         }
         shapePaint.pathEffect = null
+    }
+
+    /** The sheets of paper: a faint wash off the paper, a fine rule round each sheet, the marked box's outline. */
+    private fun drawSheets(canvas: Canvas, t: Theme) {
+        shapePaint.pathEffect = null
+        shapePaint.style = Paint.Style.FILL
+        shapePaint.color = HexColor.withAlpha(t.text, 0x14)
+        val w = width.toFloat(); val h = height.toFloat()
+        // the wash: everything but the sheets on screen, as bands between them
+        var y = 0f
+        for (r in sheets) {
+            val top = r.top - scroll; val bottom = r.bottom - scroll
+            if (bottom < 0f) { y = maxOf(y, bottom); continue }
+            if (top > h) break
+            if (top > y) canvas.drawRect(0f, y, w, top, shapePaint)
+            if (r.left > 0f) canvas.drawRect(0f, maxOf(top, 0f), r.left, minOf(bottom, h), shapePaint)
+            if (r.right < w) canvas.drawRect(r.right, maxOf(top, 0f), w, minOf(bottom, h), shapePaint)
+            y = bottom
+        }
+        if (y < h) canvas.drawRect(0f, maxOf(y, 0f), w, h, shapePaint)
+        shapePaint.style = Paint.Style.STROKE
+        shapePaint.strokeWidth = maxOf(1f, Ui.dp(context, (t.rule * 0.75).toFloat()))
+        shapePaint.color = HexColor.withAlpha(t.text, 0x66)
+        for (r in sheets) {
+            if (r.bottom - scroll < 0f || r.top - scroll > h) continue
+            canvas.drawRect(r.left, r.top - scroll, r.right, r.bottom - scroll, shapePaint)
+        }
+        frameMark?.let { r ->
+            shapePaint.strokeWidth = maxOf(1f, Ui.dp(context, 1f))
+            shapePaint.color = HexColor.withAlpha(t.text, 0x30)
+            shapePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(Ui.dp(context, 4f), Ui.dp(context, 4f)), 0f)
+            canvas.drawRect(r.left, r.top - scroll, r.right, r.bottom - scroll, shapePaint)
+            shapePaint.pathEffect = null
+        }
+        shapePaint.style = Paint.Style.STROKE
     }
 
     /** Faint lines at each line of writing, between paragraphs, and on down the page past the end. */

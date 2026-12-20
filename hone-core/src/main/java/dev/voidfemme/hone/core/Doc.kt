@@ -139,8 +139,12 @@ data class DocFigure(
 /** The most Tab levels a paragraph is set in. */
 const val MAX_INDENT = 8
 
-/** [indent]: Tab levels the paragraph is set in (0 is at the margin). */
-data class Paragraph(val items: List<DocItem>, val blank: Int = 0, val indent: Int = 0)
+/**
+ * [indent]: Tab levels the paragraph is set in (0 is at the margin).
+ * [frame]: in page layout, the box of text ([DocFrame]) it's set in; 0 means the same box
+ * as the paragraph before it (see [Doc.frameIds]). Flowing documents keep it but don't use it.
+ */
+data class Paragraph(val items: List<DocItem>, val blank: Int = 0, val indent: Int = 0, val frame: Long = 0)
 
 /**
  * Words or drawings you placed freely, out of the flow, like a text box. Position and
@@ -155,6 +159,8 @@ data class DocBox(
     val y: Double,
     val width: Double,
     val wrapText: Boolean = true,
+    /** In page layout: the page it's on (from 0), and [x], [y] are from that page's top-left corner. */
+    val page: Int = 0,
 ) : DocItem()
 
 /**
@@ -279,6 +285,8 @@ data class DocMeta(
     val notes: String = "",
     /** The tags section: words you wrote in the drawer that pulls down from the top. One word, one tag. */
     val head: List<DocWord> = emptyList(),
+    /** Page layout: the paper it's laid out on. Null: it flows, wrapping at the screen's width. */
+    val page: PageSetup? = null,
 )
 
 /** What a tag looks like: no leading "#", no stray commas, no spaces round it. */
@@ -302,6 +310,8 @@ fun Doc.allTags(): List<String> = DocTags.combine(meta.tags, meta.head)
 data class Doc(
     val id: String, val created: Long, val paragraphs: List<Paragraph>, val boxes: List<DocBox> = emptyList(),
     val meta: DocMeta = DocMeta(),
+    /** Page layout's boxes of text, where they sit on the pages. Kept when it flows, for going back. */
+    val frames: List<DocFrame> = emptyList(),
 ) {
 
     /** Every word and drawing: the flow in reading order, then free blocks' contents. */
@@ -325,7 +335,7 @@ data class Doc(
         val d = remove(setOf(id))
         val at = before?.let { b -> d.paragraphs.indexOfFirst { p -> p.items.any { it.id == b || (it is DocTable && it.cellOf(b) >= 0) } } } ?: -1
         val ps = d.paragraphs.toMutableList()
-        if (at < 0) ps.add(Paragraph(listOf(item))) else ps.add(at, Paragraph(listOf(item)))
+        if (at < 0) ps.add(Paragraph(listOf(item))) else ps.add(at, Paragraph(listOf(item), frame = ps[at].frame))
         return d.copy(paragraphs = ps)
     }
 
@@ -384,14 +394,15 @@ data class Doc(
         val ps = paragraphs.map { it.items.toMutableList() }.toMutableList()
         val blanks = paragraphs.map { it.blank }.toMutableList()
         val tabs = paragraphs.map { it.indent }.toMutableList()
+        val boxIds = paragraphs.map { it.frame }.toMutableList()
         when (where) {
             is Where.Before -> position(where.id)?.let { (p, i) -> ps[p].addAll(i, new) } ?: return insert(Where.End, new)
             is Where.After -> position(where.id)?.let { (p, i) -> ps[p].addAll(i + 1, new) } ?: return insert(Where.End, new)
-            Where.End -> if (ps.isEmpty()) { ps.add(new.toMutableList()); blanks.add(0); tabs.add(0) } else ps.last().addAll(new)
-            Where.EndNewParagraph -> { ps.add(new.toMutableList()); blanks.add(0); tabs.add(0) }
+            Where.End -> if (ps.isEmpty()) { ps.add(new.toMutableList()); blanks.add(0); tabs.add(0); boxIds.add(0) } else ps.last().addAll(new)
+            Where.EndNewParagraph -> { ps.add(new.toMutableList()); blanks.add(0); tabs.add(0); boxIds.add(0) }
             is Where.InCell -> Unit
         }
-        return copy(paragraphs = ps.mapIndexed { i, it -> Paragraph(it, blanks[i], tabs[i]) })
+        return copy(paragraphs = ps.mapIndexed { i, it -> Paragraph(it, blanks[i], tabs[i], boxIds[i]) })
     }
 
     /** A new paragraph of [new] at the end, with [blank] empty lines above it. */
@@ -603,7 +614,7 @@ data class Doc(
                 if (Lists.todo(rest) != null) {
                     val after = Lists.todo(rest)!!.first
                     val at = (after until rest.size).firstOrNull { Lists.todo(rest.subList(it, rest.size)) != null } ?: break
-                    out.add(Paragraph(rest.subList(0, at), blank, p.indent)); blank = 0
+                    out.add(Paragraph(rest.subList(0, at), blank, p.indent, p.frame)); blank = 0
                     rest = rest.subList(at, rest.size)
                     changed = true
                     continue
@@ -612,11 +623,11 @@ data class Doc(
                 val next = Lists.next(m) ?: break
                 val at = rest.indexOfFirst { it is DocWord && it !== rest[0] && it.text?.text?.let { t -> Lists.marker(t) } == next }
                 if (at <= 0) break
-                out.add(Paragraph(rest.subList(0, at), blank, p.indent)); blank = 0
+                out.add(Paragraph(rest.subList(0, at), blank, p.indent, p.frame)); blank = 0
                 rest = rest.subList(at, rest.size)
                 changed = true
             }
-            out.add(if (rest === p.items) p else Paragraph(rest, blank, p.indent))
+            out.add(if (rest === p.items) p else Paragraph(rest, blank, p.indent, p.frame))
         }
         return if (changed) copy(paragraphs = out) else this
     }
@@ -662,7 +673,7 @@ data class Doc(
         val ps = paragraphs.toMutableList()
         val items = ps[p].items
         ps[p] = ps[p].copy(items = items.subList(0, i))
-        ps.add(p + 1, Paragraph(items.subList(i, items.size), blank, ps[p].indent))
+        ps.add(p + 1, Paragraph(items.subList(i, items.size), blank, ps[p].indent, ps[p].frame))
         return copy(paragraphs = ps)
     }
 
@@ -682,9 +693,12 @@ data class Doc(
      * in-line ones stay in it.
      */
     fun toFlow(): List<FlowBlock> = flow
-    private val flow: List<FlowBlock> by lazy {
+    private val flow: List<FlowBlock> by lazy { flowOf(paragraphs) }
+
+    /** [ps] (some of this document's paragraphs) as the flow lays them out: one box of text in page layout. */
+    fun flowOf(ps: List<Paragraph>): List<FlowBlock> {
         val out = ArrayList<FlowBlock>()
-        for (p in paragraphs) {
+        for (p in ps) {
             var run = ArrayList<FlowItem>()
             // a list item: its marker sits out at the margin, the text hangs past it
             val markerWords = Lists.todo(p.items)?.first
@@ -738,7 +752,7 @@ data class Doc(
             }
             close()
         }
-        out
+        return out
     }
 
     /** Free blocks, for the flow to place and wrap text around. */
@@ -769,8 +783,8 @@ data class Doc(
     )
 
     /** Each word's baseline and size in its ink as written, for showing it before cleanup. */
-    fun rawFrames(): Map<String, WordFrame> = frames
-    private val frames: Map<String, WordFrame> by lazy {
+    fun rawFrames(): Map<String, WordFrame> = rawWordFrames
+    private val rawWordFrames: Map<String, WordFrame> by lazy {
         words.associate { w ->
             val g = w.group
             g.key to WordFrame(w.metrics.baseline.y(g.box.centerX), w.metrics.xHeight)
@@ -1377,10 +1391,30 @@ fun Doc.toSvg(width: Double = 900.0, xHeight: Double = 16.0, color: String = "#1
         is DocTable -> item.lines.forEach { shown[it.id] = it }
     }
     val usual = words.map { it.metrics.xHeight }.sorted().let { if (it.isEmpty()) xHeight else it[it.size / 2] }
+    val page = meta.page
+    if (page != null) {
+        // on paper: the pages one under another, at their real size (in mm), each a white sheet
+        val pr = PageFlow.place(this, shown, rawFrames(), FlowSettings(width = 0.0, xHeight = xHeight), 0.0, 0.0, usual, 1.2)
+        val w = pr.sheets.first().width
+        val mm = page.letterMm / xHeight
+        val sb = StringBuilder()
+        fun n(v: Double) = "%.1f".format(java.util.Locale.ROOT, v)
+        sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(n(w * mm)).append("mm\" height=\"").append(n(pr.flow.height * mm))
+            .append("mm\" viewBox=\"0 0 ").append(n(w)).append(' ').append(n(pr.flow.height)).append("\">\n")
+        for (sh in pr.sheets) sb.append("<rect x=\"").append(n(sh.minX)).append("\" y=\"").append(n(sh.minY)).append("\" width=\"").append(n(sh.width))
+            .append("\" height=\"").append(n(sh.height)).append("\" fill=\"#ffffff\" stroke=\"#999999\" stroke-width=\"0.5\"/>\n")
+        return svgInk(sb, pr.flow, xHeight, color, linkTo, imageTo, anchors)
+    }
     val r = Flow.place(toFlow(), shown, rawFrames(), FlowSettings(width = width, xHeight = xHeight), usual, 1.2, 0.0, toBoxes())
     val sb = StringBuilder()
     sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(width.toInt()).append("\" height=\"").append(r.height.toInt())
         .append("\" viewBox=\"0 0 ").append(width.toInt()).append(' ').append(r.height.toInt()).append("\">\n")
+    return svgInk(sb, r, xHeight, color, linkTo, imageTo, anchors)
+}
+
+/** The ink of layout [r] into [sb] (an open <svg>), and the SVG closed. */
+private fun Doc.svgInk(sb: StringBuilder, r: FlowResult, xHeight: Double, color: String,
+                       linkTo: ((String) -> String?)?, imageTo: ((String) -> String?)?, anchors: Set<Long>): String {
     sb.append("<g fill=\"none\" stroke=\"").append(color).append("\" stroke-width=\"").append("%.2f".format(java.util.Locale.ROOT, xHeight * 0.09))
         .append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n")
     fun f(v: Float) = "%.1f".format(java.util.Locale.ROOT, v)
