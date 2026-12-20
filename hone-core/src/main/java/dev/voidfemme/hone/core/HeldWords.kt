@@ -88,6 +88,30 @@ object HeldWords {
         return ownerPiece(held, s, xh)
     }
 
+    /** What happens to new writing after a stroke. */
+    enum class Next {
+        /** Waits on screen until Put in (writing in the writing strip). */
+        PUT_IN,
+        /** Waits for Done (re-writing a selection). */
+        DONE,
+        /** After a short pause it's held on screen with the last few words. */
+        HOLD,
+        /** After a short pause it goes in. */
+        GO_IN,
+    }
+
+    /**
+     * Where a stroke's ink goes next. [writingStripOpen] is the writing strip (the band with
+     * Put in), not the tray's strip of keys, which is always there: mixing the two up kept
+     * all writing on screen until the app was paused.
+     */
+    fun next(writingStripOpen: Boolean, rewriting: Boolean, doodle: Boolean, holdWords: Int): Next = when {
+        rewriting -> Next.DONE
+        writingStripOpen -> Next.PUT_IN
+        !doodle && holdWords > 0 -> Next.HOLD
+        else -> Next.GO_IN
+    }
+
     private fun median(v: List<Double>): Double {
         if (v.isEmpty()) return 0.0
         val s = v.sorted()

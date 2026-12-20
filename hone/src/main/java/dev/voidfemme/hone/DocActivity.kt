@@ -1398,12 +1398,13 @@ class DocActivity : ComponentActivity() {
         val drawInk = prefs.drawInk
         val tagged = if (doodle) s.withPoints(s.points, s.tags + (Tags.KIND to Tags.DOODLE) +
             (if (drawInk != null) mapOf(Tags.INK to drawInk.toString()) else emptyMap())) else s
-        // writing in the strip: everything waits, together, until Put in
-        if (strip != null && rewriting == null) {
+        val next = HeldWords.next(writeStrip != null, rewriting != null, doodle, prefs.holdWords)
+        // writing in the writing strip: everything waits, together, until Put in
+        if (next == HeldWords.Next.PUT_IN) {
             pending.add(tagged); drawPending(); handler.removeCallbacks(commitTask)
             return
         }
-        val holding = rewriting == null && !doodle && prefs.holdWords > 0
+        val holding = next == HeldWords.Next.HOLD
         if (holding && held.isNotEmpty()) {
             // a dot or cross on a word still held on screen goes with that word
             val i = HeldWords.pieceFor(held, pending, tagged, writtenXh())
@@ -1457,7 +1458,9 @@ class DocActivity : ComponentActivity() {
      */
     private fun settlePending() {
         handler.removeCallbacks(settleTask)
-        if (pending.isEmpty() || rewriting != null || loading != null || strip != null) return
+        if (pending.isEmpty() || loading != null) return
+        if (HeldWords.next(writeStrip != null, rewriting != null, false, prefs.holdWords) == HeldWords.Next.PUT_IN) return
+        if (rewriting != null) return
         val hold = prefs.holdWords
         val xh = writtenXh()
         val piece = ArrayList(pending)

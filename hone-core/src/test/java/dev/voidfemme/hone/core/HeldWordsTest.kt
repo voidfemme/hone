@@ -57,4 +57,13 @@ class HeldWordsTest {
         // and a letter is never a mark
         assertNull(HeldWords.ownerPiece(listOf(listOf(a)), b, xh))
     }
+
+    @Test fun writingGoesInUnlessTheWritingStripIsOpen() {
+        // the bug: the tray's strip of keys was taken for the writing strip, so all writing waited for Put in
+        assertEquals(HeldWords.Next.HOLD, HeldWords.next(writingStripOpen = false, rewriting = false, doodle = false, holdWords = 3))
+        assertEquals(HeldWords.Next.GO_IN, HeldWords.next(writingStripOpen = false, rewriting = false, doodle = false, holdWords = 0))
+        assertEquals(HeldWords.Next.GO_IN, HeldWords.next(writingStripOpen = false, rewriting = false, doodle = true, holdWords = 3))
+        assertEquals(HeldWords.Next.PUT_IN, HeldWords.next(writingStripOpen = true, rewriting = false, doodle = false, holdWords = 3))
+        assertEquals(HeldWords.Next.DONE, HeldWords.next(writingStripOpen = true, rewriting = true, doodle = false, holdWords = 3))
+    }
 }
