@@ -218,10 +218,40 @@ class OverlayView(context: Context) : View(context) {
     var tables: List<RectF> = emptyList()
         set(v) { field = v; syncGlow(); invalidate() }
     var tablesActive = false
-    /** An open table (on screen): a finger that drags from inside it moves it up or down the page. */
-    var movableTable: RectF? = null
-    var onTableDrag: ((dx: Float, dy: Float, done: Boolean) -> Unit)? = null
-    private var draggingTable = false
+    /**
+     * Each made table's handle, a small square at its top-left corner (on screen): a tap
+     * opens the table's options, a drag moves the table up or down the page.
+     */
+    var tableHandles: List<Pair<Long, RectF>> = emptyList()
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** The table whose options are open: its handle is red. */
+    var tableHandleActive: Long? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var onTableHandle: ((Long) -> Unit)? = null
+    var onTableDrag: ((id: Long, dx: Float, dy: Float, done: Boolean) -> Unit)? = null
+    private var draggingTable: Long? = null
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun handleAt(x: Float, y: Float): Long? {
+        val reach = 10 * density
+        return tableHandles.firstOrNull { (_, r) -> x >= r.left - reach && x <= r.right + reach && y >= r.top - reach && y <= r.bottom + reach }?.first
+    }
+
+    private fun drawHandles(canvas: Canvas) {
+        val t = Ui.theme
+        for ((id, r) in tableHandles) {
+            // a small square with the table's cross in it: red while its options are open
+            val on = id == tableHandleActive
+            handlePaint.style = Paint.Style.FILL
+            handlePaint.color = if (on) t.signal else HexColor.withAlpha(t.ink, 0x30)
+            canvas.drawRect(r, handlePaint)
+            handlePaint.style = Paint.Style.STROKE
+            handlePaint.strokeWidth = 1.5f * density
+            handlePaint.color = if (on) t.onSignal else HexColor.withAlpha(t.ink, 0xa0)
+            canvas.drawLine(r.centerX(), r.top + 3 * density, r.centerX(), r.bottom - 3 * density, handlePaint)
+            canvas.drawLine(r.left + 3 * density, r.centerY(), r.right - 3 * density, r.centerY(), handlePaint)
+        }
+    }
     private var glow = 0f
     private var glowAnim: android.animation.ValueAnimator? = null
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -241,6 +271,7 @@ class OverlayView(context: Context) : View(context) {
     override fun onDetachedFromWindow() { glowAnim?.cancel(); glowAnim = null; super.onDetachedFromWindow() }
 
     override fun onDraw(canvas: Canvas) {
+        drawHandles(canvas)
         for (r in tables) {
             val a = Ui.theme.accent
             val k = if (tablesActive) 1f else glow
@@ -475,7 +506,8 @@ class OverlayView(context: Context) : View(context) {
                 selecting = false; scrolling = false
                 // starting on something already selected: this is a move, not a new selection
                 draggingSelection = onDrag != null && wordAt(e.x, e.y)?.key?.let { it in selected } == true
-                draggingTable = !draggingSelection && finger && onTableDrag != null && movableTable?.contains(e.x, e.y) == true
+                draggingTable = if (!draggingSelection) handleAt(e.x, e.y) else null
+                if (draggingTable != null) removeCallbacks(longPress)
                 if (!draggingSelection) postDelayed(longPress, longPressMs)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -486,8 +518,8 @@ class OverlayView(context: Context) : View(context) {
                     ghost = android.graphics.PointF(e.x, e.y - 24 * density); onCaretDrag?.invoke(e.x, e.y - 24 * density, false); return true
                 }
                 if (!tracking) return true
-                if (draggingTable) {
-                    if (dragging || hypot(e.x - downX, e.y - downY) > slop) { dragging = true; removeCallbacks(longPress); onTableDrag?.invoke(e.x - downX, e.y - downY, false) }
+                draggingTable?.let { id ->
+                    if (dragging || hypot(e.x - downX, e.y - downY) > slop) { dragging = true; removeCallbacks(longPress); onTableDrag?.invoke(id, e.x - downX, e.y - downY, false) }
                     return true
                 }
                 if (draggingSelection) {
@@ -536,14 +568,11 @@ class OverlayView(context: Context) : View(context) {
                     onLongPress?.let { cb -> words.firstOrNull { it.key in selected }?.let(cb) }
                     return true
                 }
-                if (draggingTable) {
-                    draggingTable = false
-                    if (dragging) {
-                        onTableDrag?.invoke(e.x - downX, e.y - downY, true)
-                        tracking = false; dragging = false
-                        return true
-                    }
-                    // a tap inside the table (no drag): as any tap
+                draggingTable?.let { id ->
+                    draggingTable = null
+                    if (dragging) onTableDrag?.invoke(id, e.x - downX, e.y - downY, true) else onTableHandle?.invoke(id)
+                    tracking = false; dragging = false
+                    return true
                 }
                 if (draggingSelection) {
                     draggingSelection = false
@@ -565,8 +594,8 @@ class OverlayView(context: Context) : View(context) {
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPress); tracking = false; scrolling = false; selecting = false; draggingCaret = false; ghost = null
                 if (draggingSelection && dragging) onDrag?.invoke(0f, 0f, true)
-                if (draggingTable && dragging) onTableDrag?.invoke(0f, 0f, true)
-                draggingSelection = false; draggingTable = false
+                draggingTable?.let { id -> if (dragging) onTableDrag?.invoke(id, 0f, 0f, true) }
+                draggingSelection = false; draggingTable = null
             }
         }
         return true

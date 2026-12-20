@@ -179,7 +179,9 @@ sealed class FlowBlock {
      * A table you drew, on its own lines: your [lines] (drawn where [grid] is), and the words
      * in each cell, row by row from the top left. Each cell wraps its own words.
      */
-    class Table(val id: Long, val lines: List<InkStroke>, val grid: TableGrid, val cells: List<List<FlowItem>>, val blankLines: Int = 0) : FlowBlock()
+    class Table(val id: Long, val lines: List<InkStroke>, val grid: TableGrid, val cells: List<List<FlowItem>>, val blankLines: Int = 0,
+                /** Each column's [CellAlign]. */
+                val align: List<Int> = emptyList()) : FlowBlock()
 }
 
 /**
@@ -553,7 +555,12 @@ object Flow {
                 for ((n, l) in ls.withIndex()) {
                     val bl = rowTop + offset + cellBase[i][n]
                     val lineW = l.items.sumOf { it.width } + (l.items.size - 1) * wordGap
-                    var x = if (numeric) colX[c + 1] - pad - lineW else colX[c] + pad
+                    val a = t.align.getOrElse(c) { CellAlign.AUTO }
+                    var x = when {
+                        a == CellAlign.RIGHT || (a == CellAlign.AUTO && numeric) -> colX[c + 1] - pad - lineW
+                        a == CellAlign.CENTER -> (colX[c] + colX[c + 1] - lineW) / 2
+                        else -> colX[c] + pad
+                    }
                     for (it in l.items) {
                         placeStrokes(it.strokes, it.k, it.box.minX, it.baseY, x, bl, it.key, line, it.box, it.look)
                         x += it.width + wordGap

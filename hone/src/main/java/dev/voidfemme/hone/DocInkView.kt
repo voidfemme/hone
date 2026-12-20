@@ -440,11 +440,16 @@ class DocInkView(context: Context) : View(context) {
         val top = scroll
         val bottom = scroll + height
         fun line(y: Float) { if (y in top..bottom) canvas.drawLine(0f, y - scroll, width.toFloat(), y - scroll, shapePaint) }
-        // grid mode: squares, the upright lines a cell apart from the margin
+        // grid mode: squares all over the page, like a grid notebook's: upright lines a cell
+        // apart from the margin, level ones a cell apart through the first line of writing
         if (r.cell > 1f) {
             var x = r.left
             while (x > r.cell) x -= r.cell
             while (x < width) { canvas.drawLine(x, 0f, x, height.toFloat(), shapePaint); x += r.cell }
+            val first = r.baselines.firstOrNull() ?: (r.step * 2)
+            var y = first - kotlin.math.floor((first - top) / r.cell) * r.cell
+            while (y <= bottom) { line(y); y += r.cell }
+            return
         }
         val bs = r.baselines
         if (bs.isEmpty()) { var y = r.step * 2; while (y < bottom) { line(y); y += r.step }; return }

@@ -49,6 +49,7 @@ import dev.voidfemme.hone.core.JoinDrawings
 import dev.voidfemme.hone.core.withJoined
 import dev.voidfemme.hone.core.Tables
 import dev.voidfemme.hone.core.DocTable
+import dev.voidfemme.hone.core.CellAlign
 import dev.voidfemme.hone.core.TableGrid
 import dev.voidfemme.hone.core.inkBox
 import dev.voidfemme.hone.core.DocMeta
@@ -341,7 +342,8 @@ class DocActivity : ComponentActivity() {
             onTapWord = { w -> tapLink(w.key) || toggleTodo(w.key) }
             onTwoFinger = { scale, dy -> twoFinger(scale, dy) }
             onDrag = { dx, dy, done -> dragSelection(dx, dy, done) }
-            onTableDrag = { dx, dy, done -> dragTable(dx, dy, done) }
+            onTableDrag = { id, dx, dy, done -> dragTable(id, dx, dy, done) }
+            onTableHandle = { id -> tapHandle(id) }
             applyTheme(Ui.theme)
         }
         pageLabel = Ui.label(this, "", 15f).apply { typeface = Ui.serif; minWidth = Ui.dpi(context, 64f); gravity = Gravity.CENTER }
@@ -609,6 +611,9 @@ class DocActivity : ComponentActivity() {
             }
             "table" -> lines(listOf(
                 key("grid", prefs.gridMode) { setGrid(!prefs.gridMode); refreshKey() },
+            ) + (doc.tables.firstNotNullOfOrNull { t -> caretCell(t.id)?.let { t.id to it } }?.let { (id, cell) ->
+                listOf(key("this table…") { closeKey(); showTableMenu(id, cell); display() })
+            } ?: emptyList()) + listOf(
                 Ui.muted(c, "draw a table's lines; it glows: tap it to make it a table", 13f).apply { setPadding(Ui.dpi(c, 10f), 0, Ui.dpi(c, 10f), 0) },
             ))
             "look" -> lines(listOf(
@@ -1082,7 +1087,12 @@ class DocActivity : ComponentActivity() {
 
     /** Grid mode's cell width (x-heights), read from the settings once until they change. */
     private var gridCellCache: Double? = null
-    private fun gridCell(): Double = gridCellCache ?: prefs.tuning.cleanup.cellWidth.also { gridCellCache = it }
+    private fun gridCell(): Double {
+        val width = gridCellCache ?: prefs.tuning.cleanup.cellWidth.also { gridCellCache = it }
+        // square, like a grid notebook's: a whole number of squares from one line of writing to the next
+        val line = prefs.docLineSpacing.toDouble()
+        return line / maxOf(1, Math.round(line / width).toInt())
+    }
 
     /** The size your writing is measured at, which maps to the document's letter size. */
     private fun sourceXHeight(): Double = cleaned?.target?.xHeight
@@ -1246,10 +1256,11 @@ class DocActivity : ComponentActivity() {
             val edge = (l.settings.margin * l.settings.xHeight).toFloat()
             if (prefs.scrollbar == "left") (w - edge) to true else edge to false
         } else null
-        if ((prefs.ruled || l.settings.grid != null) && l.pages == null) {
+        val squares = l.settings.grid != null && prefs.gridSquares
+        if ((prefs.ruled || squares) && l.pages == null) {
             if (ruledFor !== l) {
                 ruledFor = l
-                val g = l.settings.grid
+                val g = l.settings.grid.takeIf { squares }
                 docInk.ruled = DocInkView.RuledLines(l.flow.baselines.map { it.toFloat() }, l.flow.lineHeight.toFloat(),
                     cell = ((g ?: 0.0) * l.settings.xHeight).toFloat(), left = (l.settings.margin * l.settings.xHeight).toFloat())
             }
@@ -2399,6 +2410,18 @@ class DocActivity : ComponentActivity() {
      * to gap, and stays where it's let go. Let go away from the text, it goes to the end.
      */
     private fun dropCaret(x: Float, y: Float, done: Boolean) {
+        // over a table's cell: the caret goes in it, after what's written there (an empty cell takes it too)
+        cellAtScreen(x.toDouble(), y.toDouble())?.let { (id, cell) ->
+            val t = doc.tables.firstOrNull { it.id == id }
+            if (t != null) {
+                caret = t.cells.getOrNull(cell)?.lastOrNull()?.let { Where.After(it.id) } ?: Where.InCell(id, cell)
+                returns = 0
+                if (tableOpen?.first == id) showTableMenu(id, cell)
+                updateBack(); display()
+                if (done) Perf.input("caret_drop")
+                return
+            }
+        }
         val placed = touchFlow?.placed.orEmpty().filter { it.line >= 0 }
         if (placed.isEmpty()) return
         val X = docXf()
@@ -2476,7 +2499,14 @@ class DocActivity : ComponentActivity() {
             if (c.cell !in 0 until g.cellCount) return null
             val b = g.cellBox(c.cell)
             val X = docXf()
-            val x = (b.minX + 0.5 * X).toFloat(); val mid = b.centerY.toFloat()
+            val col = c.cell % g.columns
+            val al = doc.tables.firstOrNull { it.id == c.table }?.alignOf(col) ?: CellAlign.AUTO
+            val x = when (al) {
+                CellAlign.CENTER -> b.centerX
+                CellAlign.RIGHT -> b.maxX - 0.5 * X
+                else -> b.minX + 0.5 * X
+            }.toFloat()
+            val mid = b.centerY.toFloat()
             return RectF(x, mid - 1.1f * X, x, mid + 0.5f * X)
         }
         val item = doc.find(anchorOf(c)) ?: return null
@@ -3577,8 +3607,15 @@ class DocActivity : ComponentActivity() {
             tableEdit != null -> tableCands.filter { it.figure == tableEdit?.figure }.map { rectOf(it.grid.box, dy) }
             else -> tableCands.map { rectOf(it.grid.box, dy) }
         }
-        // an open table can be dragged up or down the page
-        wordLayer.movableTable = if (tableOpen != null && movingTable == null) openRect else wordLayer.movableTable.takeIf { movingTable != null }
+        // each made table has a handle at its top-left corner: tap for its options, drag to move it
+        val hs = Ui.dp(this, 18f); val gap = Ui.dp(this, 4f)
+        wordLayer.tableHandles = if (tableEdit != null || tableAdding != null) emptyList() else l.flow.tables.map { (id, g) ->
+            val b = g.box
+            val x = (b.minX.toFloat() - hs - gap).coerceAtLeast(gap)
+            val y = b.minY.toFloat() + dy - hs - gap
+            id to RectF(x, y, x + hs, y + hs)
+        }
+        wordLayer.tableHandleActive = tableOpen?.first
     }
 
     /** Every stroke of table [id] (its lines and what's written in it), for dragging it. */
@@ -3609,7 +3646,8 @@ class DocActivity : ComponentActivity() {
             Perf.input("table_tap")
             caret = t.cells.getOrNull(cell)?.lastOrNull()?.let { Where.After(it.id) } ?: Where.InCell(id, cell)
             returns = 0
-            showTableMenu(id, cell)
+            // the options follow the caret if they're open for this table; otherwise just the cursor moves
+            if (tableOpen?.first == id) showTableMenu(id, cell) else if (tableOpen != null) endTableEdit()
             updateBack()
             display()
             return true
@@ -3670,7 +3708,12 @@ class DocActivity : ComponentActivity() {
             }
             showTableMenu(id, next)
         }
-        showBar("Row ${row + 1}, column ${col + 1}. Drag the table to move it.",
+        val al = t.alignOf(col)
+        fun align(a: Int) = { edit { doc = doc.update(id) { (it as DocTable).withAlign(col, if (al == a) CellAlign.AUTO else a) } }; showTableMenu(id, cell) }
+        showBar("Row ${row + 1}, column ${col + 1}. Drag the handle to move the table.",
+            (if (al == CellAlign.LEFT) "■ Left" else "Left") to align(CellAlign.LEFT),
+            (if (al == CellAlign.CENTER) "■ Center" else "Center") to align(CellAlign.CENTER),
+            (if (al == CellAlign.RIGHT) "■ Right" else "Right") to align(CellAlign.RIGHT),
             "+ Row" to { change({ it.withAdded(row) }) { nt -> row * nt.grid.columns + col } },
             "+ Column" to { change({ it.withAdded(col, column = true) }) { nt -> row * nt.grid.columns + col } },
             "− Row" to { if (t.grid.rowCount > 1) change({ it.without(row) }) { nt -> minOf(row, nt.grid.rowCount - 1) * nt.grid.columns + col } },
@@ -3708,7 +3751,6 @@ class DocActivity : ComponentActivity() {
         tableAdding = null
         tableOpen = null
         movingTable = null
-        wordLayer.movableTable = null
         tableExtra.clear()
         tableBar?.let { if (strip.get(StripHost.Slot.TASK) === it) strip.put(StripHost.Slot.TASK, null) }
         tableBar = null
@@ -3766,9 +3808,25 @@ class DocActivity : ComponentActivity() {
         return null
     }
 
-    /** Dragging an open table: it follows the finger, and drops between the paragraphs nearest to where it's let go. */
-    private fun dragTable(dx: Float, dy: Float, done: Boolean) {
-        val id = tableOpen?.first ?: movingTable ?: return
+    /** A tap on a table's handle: its options open (or close, if they were open), at the caret's cell if it's in this table. */
+    private fun tapHandle(id: Long) {
+        if (tableOpen?.first == id) return endTableEdit()
+        Perf.input("table_handle")
+        showTableMenu(id, caretCell(id) ?: 0)
+        display()
+    }
+
+    /** The cell of table [id] the caret is in, or null. */
+    private fun caretCell(id: Long): Int? {
+        val c = caret ?: return null
+        if (c is Where.InCell) return c.cell.takeIf { c.table == id }
+        val t = doc.tables.firstOrNull { it.id == id } ?: return null
+        val a = anchorOf(c)
+        return t.cells.indexOfFirst { cell -> cell.any { it.id == a } }.takeIf { it >= 0 }
+    }
+
+    /** Dragging a table by its handle: it follows the finger, and drops between the paragraphs nearest to where it's let go. */
+    private fun dragTable(id: Long, dx: Float, dy: Float, done: Boolean) {
         if (!done) {
             if (movingTable == null) Perf.input("table_drag")
             movingTable = id; dragOffset = 0f to dy; display(); return

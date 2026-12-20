@@ -88,6 +88,7 @@ object HoneConf {
         floatSetting("stroke-width", "width of your pen's line, dp", 0.5, 12.0, { it.strokeWidthDp }, { p, v -> p.strokeWidthDp = v }, Effect.RENDERER),
         boolSetting("grid", "grid mode: words on an even grid, sums line up (the table key toggles it too)", { it.gridMode },
             { p, v -> p.gridMode = v; val t = p.tuning; if (v && t.cleanup.monospace == 0.0) p.tuning = t.copy(cleanup = t.cleanup.copy(monospace = 1.0)); if (!v) p.tuning = t.copy(cleanup = t.cleanup.copy(monospace = 0.0)) }, Effect.CLEANUP),
+        boolSetting("grid-squares", "grid mode: show the squares on the page, like a grid notebook's", { it.gridSquares }, { p, v -> p.gridSquares = v }),
         // ---- behaviour
         boolSetting("read-after-pause", "read your words after a pause in writing", { it.autoRead }, { p, v -> p.autoRead = v }, Effect.NONE),
         boolSetting("clean-after-pause", "tidy the document after a pause in writing", { it.autoClean }, { p, v -> p.autoClean = v }, Effect.NONE),

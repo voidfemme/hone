@@ -387,6 +387,7 @@ class PageStore(root: File) {
                     sb.append(",\"ink\":").append(inkJson(item.id, "table", item.lines))
                     sb.append(",\"cols\":[").append(item.grid.cols.joinToString(",") { fin(it).toString() }).append(']')
                     sb.append(",\"rows\":[").append(item.grid.rows.joinToString(",") { fin(it).toString() }).append(']')
+                    if (item.align.isNotEmpty()) sb.append(",\"align\":[").append(item.align.joinToString(",")).append(']')
                     sb.append(",\"xHeight\":").append(fin(item.xHeight)).append(",\"cells\":[")
                     item.cells.forEachIndexed { k, c -> if (k > 0) sb.append(','); items(sb, c) }
                     sb.append("]}")
@@ -556,7 +557,8 @@ class PageStore(root: File) {
                 val cs = o.optJSONArray("cells") ?: JSONArray()
                 val cells = (0 until grid.cellCount).map { k -> cs.optJSONArray(k)?.let { items(it) } ?: emptyList() }
                 if (grid.columns < 1 || grid.rowCount < 1) null
-                else DocTable(o.getLong("id"), strokes(o.opt("ink")), grid, cells, o.optDouble("xHeight", 30.0))
+                else DocTable(o.getLong("id"), strokes(o.opt("ink")), grid, cells, o.optDouble("xHeight", 30.0),
+                    o.optJSONArray("align")?.let { al -> (0 until al.length()).map { al.getInt(it) } } ?: emptyList())
             }
             else -> null
         }

@@ -358,6 +358,14 @@ object Tables {
     }
 }
 
+/** How writing sits across a table's cells: [AUTO] puts numbers on the right and words on the left. */
+object CellAlign {
+    const val AUTO = 0
+    const val LEFT = 1
+    const val CENTER = 2
+    const val RIGHT = 3
+}
+
 /** Telling numbers apart from words, for lining sums up. */
 object Numbers {
     private val number = Regex("^[-+−±=×÷*/(]?[$€£¥₽]?[0-9][0-9.,:' _]*%?[)]?\\.?$")

@@ -233,11 +233,10 @@ class TablesTest {
         assertEquals(3, c.grid.columns)
         assertEquals(t.cells[1].map { it.id }, c.cells[2].map { it.id })
         assertEquals(3, Tables.gridOfLines(c.lines, xh)!!.columns)
-        // removing the first column: its words join the next one
+        // removing the first column: its words go with it, the next column's stay
         val gone = t.without(0, column = true)
         assertEquals(1, gone.grid.columns)
-        assertEquals(t.contents.size, gone.contents.size)
-        assertEquals(t.cells[0].first().id, gone.cells[0].first().id)
+        assertEquals(t.cells[1].map { it.id } + t.cells[3].map { it.id }, gone.contents.map { it.id })
     }
 
     @Test fun anEmptyCellTakesTheCaret() {
@@ -257,5 +256,35 @@ class TablesTest {
         assertTrue(back.tables.isEmpty())
         assertEquals(d.words.map { it.id }.toSet(), back.words.map { it.id }.toSet())
         assertTrue(back.items.any { it is DocFigure })
+    }
+
+    @Test fun columnsCanBeAlignedLeftCenterOrRight() {
+        val (d0, t0) = tableDoc()
+        fun placed(d: Doc): Pair<FlowResult, DocTable> {
+            val shown = HashMap<Long, InkStroke>()
+            for (item in d.items) when (item) {
+                is DocWord -> item.group.strokes.forEach { shown[it.id] = it }
+                is DocTable -> item.lines.forEach { shown[it.id] = it }
+                else -> Unit
+            }
+            return Flow.place(d.toFlow(), shown, d.rawFrames(), FlowSettings(width = 1200.0, xHeight = xh), xh, 1.2) to d.tables.single()
+        }
+        // the number in column 2: right by itself (auto), then left, then centred
+        fun numBox(d: Doc): Pair<Box, TableGrid> {
+            val (r, t) = placed(d)
+            return r.placed.single { it.key == (t.cells[1][0] as DocWord).group.key }.box to r.tables[t.id]!!
+        }
+        val (auto, g) = numBox(d0)
+        val left = numBox(d0.update(t0.id) { (it as DocTable).withAlign(1, CellAlign.LEFT) }).first
+        val mid = numBox(d0.update(t0.id) { (it as DocTable).withAlign(1, CellAlign.CENTER) }).first
+        assertTrue(left.minX - g.cols[1] < g.cols[2] - left.maxX)
+        assertTrue(auto.minX - g.cols[1] > g.cols[2] - auto.maxX)
+        assertEquals((g.cols[1] + g.cols[2]) / 2, mid.centerX, 0.1 * (g.cols[2] - g.cols[1]))
+        // alignment stays with its column when a column is added before it or removed
+        val t1 = t0.withAlign(1, CellAlign.RIGHT)
+        assertEquals(CellAlign.RIGHT, t1.withAdded(0, column = true).alignOf(2))
+        assertEquals(CellAlign.RIGHT, t1.without(0, column = true).alignOf(0))
+        assertEquals(CellAlign.AUTO, t1.withAlign(1, CellAlign.AUTO).alignOf(1))
+        assertTrue(t1.withAlign(1, CellAlign.AUTO).align.isEmpty())
     }
 }

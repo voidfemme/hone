@@ -173,6 +173,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("showMargin", true)
         set(v) = sp.edit().putBoolean("showMargin", v).apply()
 
+    /** Grid mode: the squares shown on the page, like a grid notebook's (the grid is there either way). */
+    var gridSquares: Boolean
+        get() = sp.getBoolean("gridSquares", true)
+        set(v) = sp.edit().putBoolean("gridSquares", v).apply()
+
     /** Faint lines on the page, like a notebook's, at each line of writing. */
     var ruled: Boolean
         get() = sp.getBoolean("ruled", false)

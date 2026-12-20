@@ -179,7 +179,20 @@ data class DocTable(
     val grid: TableGrid,
     val cells: List<List<DocItem>>,
     val xHeight: Double,
+    /** How each column's writing sits across its cells ([CellAlign]); a column not listed is [CellAlign.AUTO]. */
+    val align: List<Int> = emptyList(),
 ) : DocItem() {
+    /** How column [c] is aligned. */
+    fun alignOf(c: Int): Int = align.getOrElse(c) { CellAlign.AUTO }
+
+    /** Column [c] aligned [a] (a [CellAlign]). */
+    fun withAlign(c: Int, a: Int): DocTable {
+        if (c !in 0 until grid.columns) return this
+        val list = MutableList(grid.columns) { alignOf(it) }
+        list[c] = a
+        return copy(align = if (list.all { it == CellAlign.AUTO }) emptyList() else list)
+    }
+
     /** Everything written in it, cell by cell. */
     val contents: List<DocItem> get() = cells.flatten()
 
@@ -223,13 +236,13 @@ data class DocTable(
         } else {
             cs.addAll(cells.subList(0, (r + 1) * n)); repeat(n) { cs.add(emptyList()) }; cs.addAll(cells.subList((r + 1) * n, cells.size))
         }
-        return copy(lines = Tables.warp(lines, grid, to, 1.0, band = 0.6 * xHeight) + divider, grid = g, cells = cs)
+        val al = if (!column || align.isEmpty()) align else List(grid.columns + 1) { c -> when { c <= r -> alignOf(c); else -> alignOf(c - 1) } }
+        return copy(lines = Tables.warp(lines, grid, to, 1.0, band = 0.6 * xHeight) + divider, grid = g, cells = cs, align = al)
     }
 
     /**
      * Without row [r] (or column [r] when [column]): its lines fold onto the ones beside it,
-     * and what was written in it joins the row above (or the column to its left; the next
-     * one for the first). The last row or column stays.
+     * and what was written in it goes with it (undo brings it back). The last row or column stays.
      */
     fun without(r: Int, column: Boolean = false): DocTable {
         val edges = if (column) grid.cols else grid.rows
@@ -240,20 +253,13 @@ data class DocTable(
         val newEdges = moved.filterIndexed { i, _ -> i != r + 1 }
         val g = if (column) TableGrid(newEdges, grid.rows) else TableGrid(grid.cols, newEdges)
         val n = grid.columns
-        val into = if (r == 0) 1 else r - 1
         val cs = ArrayList<List<DocItem>>()
-        if (column) {
-            for (row in 0 until grid.rowCount) for (c in 0 until n) {
-                if (c == r) continue
-                cs.add(if (c == into) (if (into < r) cells[row * n + c] + cells[row * n + r] else cells[row * n + r] + cells[row * n + c]) else cells[row * n + c])
-            }
-        } else {
-            for (row in 0 until grid.rowCount) {
-                if (row == r) continue
-                for (c in 0 until n) cs.add(if (row == into) (if (into < r) cells[row * n + c] + cells[r * n + c] else cells[r * n + c] + cells[row * n + c]) else cells[row * n + c])
-            }
+        for (row in 0 until grid.rowCount) for (c in 0 until n) {
+            if (if (column) c == r else row == r) continue
+            cs.add(cells[row * n + c])
         }
-        return copy(lines = Tables.warp(lines, grid, to, 1.0, band = 0.6 * xHeight), grid = g, cells = cs)
+        val al = if (!column || align.isEmpty()) align else (0 until grid.columns).filter { it != r }.map { alignOf(it) }
+        return copy(lines = Tables.warp(lines, grid, to, 1.0, band = 0.6 * xHeight), grid = g, cells = cs, align = al)
     }
 
     companion object {
@@ -747,7 +753,8 @@ data class Doc(
                 is DocTable -> {
                     // a table: its own block, between the parts of the paragraph around it
                     close()
-                    out.add(FlowBlock.Table(item.id, item.lines, item.grid, item.cells.map { c -> c.mapNotNull { flowItemOf(it) } }, blankLines = blank))
+                    out.add(FlowBlock.Table(item.id, item.lines, item.grid, item.cells.map { c -> c.mapNotNull { flowItemOf(it) } }, blankLines = blank,
+                        align = List(item.grid.columns) { item.alignOf(it) }))
                     blank = 0
                 }
                 is DocWord -> if (heading == null || heading.markers.none { it === item }) run.add(FlowItem.Word(item.group, item.size,
