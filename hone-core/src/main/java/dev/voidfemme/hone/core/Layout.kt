@@ -32,8 +32,12 @@ object Tags {
     const val PICTURE = "picture"
     /** On a picture's frame: its file, in the app's images folder. */
     const val IMAGE = "image"
+    /** [KIND] of the lines of a table you drew (see [Tables], [DocTable]): ink, not a doodle. */
+    const val TABLE = "table"
     /** "1" on ink made from what you typed (it's [SYNTHETIC] too). */
     const val TYPED = "typed"
+    /** On typed ink set in a typeface rather than your hand: its name ("serif", "sans", "mono", "cursive"); retyping keeps it. */
+    const val FONT = "font"
     /** "1" on a list number or bullet the app added when you started a new item. */
     const val AUTO_MARKER = "autoMarker"
 }
@@ -276,17 +280,26 @@ object Layout {
             right = max(right, deslantedMaxX(s, m))
         }
         val minorsFor = runs.map { ArrayList<InkStroke>() }
+        // a dot or dash well clear of every word (a dash between words, a lone full stop)
+        // is a word of its own, not glued onto whichever word happens to be nearest
+        val alone = ArrayList<InkStroke>()
         for (d in minor) {
             val cx = deslantedCenterX(d, m)
-            val i = runs.indices.minByOrNull { r ->
+            fun gap(r: Int): Double {
                 val lo = runs[r].minOf { deslantedMinX(it, m) }
                 val hi = runs[r].maxOf { deslantedMaxX(it, m) }
-                if (cx in lo..hi) 0.0 else minOf(abs(cx - lo), abs(cx - hi))
-            } ?: continue
-            minorsFor[i].add(d)
+                return if (cx in lo..hi) 0.0 else minOf(abs(cx - lo), abs(cx - hi))
+            }
+            val i = runs.indices.minByOrNull { gap(it) }
+            if (i == null || gap(i) > MINOR_REACH * m.xHeight) alone.add(d) else minorsFor[i].add(d)
         }
-        return runs.mapIndexed { i, r -> WordGroup(r.sortedBy { it.points.first().timeMs }, minorsFor[i]) }
+        val words = runs.mapIndexed { i, r -> WordGroup(r.sortedBy { it.points.first().timeMs }, minorsFor[i]) } +
+            alone.map { WordGroup(listOf(it), emptyList()) }
+        return words.sortedBy { it.box.minX }
     }
+
+    /** How far (in x-heights, past either end of a word) a dot or cross can sit and still belong to it. */
+    const val MINOR_REACH = 1.2
 
     private fun deslant(p: Vec, m: LineMetrics) = p.x + (p.y - m.baseline.y(p.x)) * m.slantTan
     private fun deslantedMinX(s: InkStroke, m: LineMetrics) = s.points.minOf { deslant(it.vec(), m) }

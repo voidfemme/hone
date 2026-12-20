@@ -25,11 +25,20 @@ object PromptWords {
      * them than tokens, words are taken apart at their pen lifts so touching words can
      * still be separated; a word written in one unbroken stroke can't be.
      */
-    fun assign(groups: List<WordGroup>, metrics: LineMetrics, tokens: List<String>): List<WordGroup>? {
+    fun assign(groups: List<WordGroup>, metrics: LineMetrics, tokens: List<String>, debug: StringBuilder? = null): List<WordGroup>? {
         val m = tokens.size
         if (m == 0 || groups.isEmpty()) return null
-        var units = groups.sortedBy { it.box.minX }
-        if (units.size < m) units = strokeUnits(units)
+        // strokes stacked one above the other (the bars of "=", the dots of ":", a "+")
+        // are one mark: split between two words, everything after them was off by one.
+        // Words are taken apart at their pen lifts only when there are too few to go round.
+        val sorted = groups.sortedBy { it.box.minX }
+        // A line with symbols ("c++;", "a[i] = b") is shared out stroke by stroke: its marks
+        // sit so close that the layout groups them with the wrong word.
+        val xh0 = metrics.xHeight.coerceAtLeast(1e-6)
+        val symbols = tokens.any { t -> t.any { Letters.isSymbol(it) && it !in "'’" } }
+        val tries = if (symbols) listOf({ stacked(strokeUnits(sorted, xh0)) }, { strokeUnits(sorted, xh0) }, { stacked(sorted) }, { sorted })
+            else listOf({ stacked(sorted) }, { stacked(strokeUnits(sorted, xh0)) }, { sorted }, { strokeUnits(sorted, xh0) })
+        val units = tries.asSequence().map { it() }.firstOrNull { it.size >= m } ?: return null
         val n = units.size
         if (n < m) return null
         val xh = metrics.xHeight.coerceAtLeast(1e-6)
@@ -43,8 +52,10 @@ object PromptWords {
             val w = ((hi - lo) / xh).coerceAtLeast(0.15)
             val off = ln(w / expect[j])
             // a big gap inside one token is unlikely: a word is written in one go
+            // (measured from the furthest ink so far: a quote mark inside a word's extent isn't where the word ends)
             var gaps = 0.0
-            for (k in a + 1 until b) gaps += maxOf(0.0, (minX[k] - maxX[k - 1]) / xh - 0.6)
+            var reach = maxX[a]
+            for (k in a + 1 until b) { gaps += maxOf(0.0, (minX[k] - reach) / xh - 0.6); reach = maxOf(reach, maxX[k]) }
             return off * off + 0.8 * gaps
         }
         val inf = Double.POSITIVE_INFINITY
@@ -61,6 +72,10 @@ object PromptWords {
             }
         }
         if (dp[n][m] == inf) return null
+        debug?.let { d ->
+            d.append("   units: " + units.joinToString { "%.1f-%.1f".format(it.box.minX / xh, it.box.maxX / xh) } + "\n")
+            d.append("   expect: " + expect.joinToString { "%.2f".format(it) } + " total=%.3f\n".format(dp[n][m]))
+        }
         val out = ArrayList<WordGroup>()
         var b = n
         for (j in m downTo 1) {
@@ -72,9 +87,40 @@ object PromptWords {
         return out.asReversed()
     }
 
+    /** Neighbouring units one above the other (sharing most of their left-to-right extent, not their height), joined. */
+    private fun stacked(units: List<WordGroup>): List<WordGroup> {
+        if (units.size < 2) return units
+        val out = ArrayList<WordGroup>()
+        for (u in units) {
+            val last = out.lastOrNull()
+            if (last != null) {
+                val a = last.box; val b = u.box
+                val overlap = minOf(a.maxX, b.maxX) - maxOf(a.minX, b.minX)
+                val narrower = minOf(a.maxX - a.minX, b.maxX - b.minX).coerceAtLeast(1e-6)
+                // one above the other, not crossing: a dash through a 4 is two marks
+                val overlapY = minOf(a.maxY, b.maxY) - maxOf(a.minY, b.minY)
+                val shorter = minOf(a.maxY - a.minY, b.maxY - b.minY).coerceAtLeast(1e-6)
+                if (overlap >= 0.6 * narrower && overlapY <= 0.3 * shorter) {
+                    out[out.size - 1] = WordGroup((last.main + u.main).sortedBy { it.points.first().timeMs }, last.minor + u.minor)
+                    continue
+                }
+            }
+            out.add(u)
+        }
+        return out
+    }
+
     /** Each word's strokes as words of their own, its dots and crosses going with the stroke under them. */
-    private fun strokeUnits(groups: List<WordGroup>): List<WordGroup> = groups.flatMap { g ->
-        if (g.main.size < 2) listOf(g) else {
+    private fun strokeUnits(groups: List<WordGroup>, xh: Double): List<WordGroup> = groups.flatMap { g ->
+        // a small stroke clear of every main stroke is a mark of its own (a period, a dash, a
+        // "+"'s bar written apart), not the dot or cross of a letter
+        val free = g.minor.filter { mk ->
+            val cx = mk.points.sumOf { it.x.toDouble() } / mk.points.size
+            g.main.none { s -> cx >= s.points.minOf { it.x } - 0.3 * xh && cx <= s.points.maxOf { it.x } + 0.3 * xh }
+        }
+        val own = free.map { WordGroup(listOf(it), emptyList()) }
+        val g = if (free.isEmpty()) g else WordGroup(g.main, g.minor - free.toSet())
+        own + if (g.main.size < 2) listOf(g) else {
             val mains = g.main.sortedBy { s -> s.points.minOf { it.x } }
             val minors = mains.map { ArrayList<dev.voidfemme.ink.InkStroke>() }
             for (mk in g.minor) {

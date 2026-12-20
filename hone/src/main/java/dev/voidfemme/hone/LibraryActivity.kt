@@ -15,7 +15,10 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.text.Editable
+import android.text.TextWatcher
 import androidx.activity.ComponentActivity
+import dev.voidfemme.hone.core.Influence
 import dev.voidfemme.hone.core.LetterSample
 import dev.voidfemme.hone.core.Script
 import dev.voidfemme.hone.core.Template
@@ -45,6 +48,18 @@ class LibraryActivity : ComponentActivity() {
     private lateinit var deleteAllButton: View
     private lateinit var doneButton: View
     private lateinit var lookButton: View
+    private lateinit var moveButton: View
+    private lateinit var rebuildButton: View
+    private lateinit var wordListButton: View
+    private lateinit var sizeButton: TextView
+    private lateinit var search: android.widget.EditText
+    /** What's typed in the search box: letters whose character or name has it, words that contain it. */
+    private var query = ""
+    private var allTemplates: List<Template> = emptyList()
+    private var allWords: List<Triple<String, Int, List<List<Vec>>>> = emptyList()
+    private lateinit var heatButton: TextView
+    /** Colour a letter's forms by where its samples disagree, and its samples by how hard each pulls the average. */
+    private var heat = false
 
     private enum class Screen { LETTERS, LETTER, WORDS, WORD }
     private var screen = Screen.LETTERS
@@ -76,7 +91,20 @@ class LibraryActivity : ComponentActivity() {
             undoButton = Ui.button(context, "Undo delete") { undoDelete() }.also { addView(it) }
             deleteAllButton = Ui.button(context, "Delete all of this letter…") { deleteAllShown() }.also { addView(it) }
             lookButton = Ui.button(context, "Looks like…") { askLookAlike() }.also { addView(it) }
+            moveButton = Ui.button(context, "Move selected to…") { askMoveSelected() }.also { addView(it) }
+            rebuildButton = Ui.button(context, "Rebuild averages") { rebuildAverages() }.also { addView(it) }
+            wordListButton = Ui.button(context, "Word list…") { askWordList() }.also { addView(it) }
+            sizeButton = Ui.button(context, "") { cycleSize() }.also { addView(it) }
+            heatButton = Ui.button(context, "Heat map") { heat = !heat; Ui.setActive(it, heat); showing?.let { c -> if (screen == Screen.WORD) showWord(c) else showLetter(c) } }.also { addView(it) }
             doneButton = Ui.button(context, "Done editing") { stopEditing() }.also { addView(it) }
+        }
+        search = Ui.field(this, "").apply {
+            hint = "Search letters and words"; setSingleLine(true)
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(e: Editable?) { query = e?.toString().orEmpty().trim(); applySearch() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
         }
         val cover = BusyOverlay(this)
         busy = Busy(cover, bar)
@@ -85,6 +113,7 @@ class LibraryActivity : ComponentActivity() {
             setPadding(0, 0, 0, 0)
             addView(HorizontalScrollView(context).apply { addView(bar) })
             addView(header)
+            addView(search, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dpi(context, 12f); rightMargin = Ui.dpi(context, 12f) })
             addView(FrameLayout(context).apply {
                 addView(PaperView(context), FrameLayout.LayoutParams(-1, -1))
                 addView(ScrollView(context).apply {
@@ -101,7 +130,16 @@ class LibraryActivity : ComponentActivity() {
         setContentView(root)
         grid.onLongPress = { startEditing() }
         grid.onDelete = { i -> deleteAt(i) }
-        showLetters()
+        grid.size = Prefs(this).sp.getInt("formSize", 1)
+        val word = intent.getStringExtra(EXTRA_WORD)
+        if (word != null) showWord(word) else showLetters()
+    }
+
+    /** How big the thumbnails are: 0 small, 1 medium, 2 large, 3 extra large. */
+    private fun cycleSize() {
+        grid.size = (grid.size + 1) % 4
+        Prefs(this).sp.edit().putInt("formSize", grid.size).apply()
+        buttons()
     }
 
     /** Which buttons make sense where. */
@@ -111,7 +149,17 @@ class LibraryActivity : ComponentActivity() {
         undoButton.visibility = if (undoLetters.isNotEmpty() || undoWords.isNotEmpty()) View.VISIBLE else View.GONE
         deleteAllButton.visibility = if (screen == Screen.LETTER) View.VISIBLE else View.GONE
         lookButton.visibility = if (screen == Screen.LETTER && !grid.editing) View.VISIBLE else View.GONE
+        heatButton.visibility = if ((screen == Screen.LETTER || screen == Screen.WORD) && !grid.editing) View.VISIBLE else View.GONE
         doneButton.visibility = if (grid.editing) View.VISIBLE else View.GONE
+        moveButton.visibility = if (grid.editing && (screen == Screen.LETTER || screen == Screen.WORD)) View.VISIBLE else View.GONE
+        if (moveButton is TextView) {
+            (moveButton as TextView).text = if (screen == Screen.WORD) "Rename selected…" else "Move selected to…"
+            Ui.setActive(moveButton as TextView, grid.selected.isNotEmpty())
+        }
+        rebuildButton.visibility = if (screen == Screen.LETTERS || screen == Screen.WORDS) View.VISIBLE else View.GONE
+        wordListButton.visibility = if (screen == Screen.WORDS || screen == Screen.WORD) View.VISIBLE else View.GONE
+        sizeButton.text = "Size: " + listOf("S", "M", "L", "XL")[grid.size.coerceIn(0, 3)]
+        search.visibility = if (screen == Screen.LETTERS || screen == Screen.WORDS) View.VISIBLE else View.GONE
     }
 
     private fun startEditing() {
@@ -144,32 +192,69 @@ class LibraryActivity : ComponentActivity() {
         grid.editing = false; grid.selected = emptySet(); grid.wide = false
         busy.run(engine, "Loading your letters…", { engine.templates() }, name = "engine.letters") { res ->
             // grouped by alphabet (Latin, Cyrillic, digits, marks), each letter's forms together
-            templates = res.getOrNull().orEmpty().sortedWith(compareBy({ groupOf(it.char) }, { it.char }, { -it.count }))
-            header.text = if (templates.isEmpty()) "No letters yet. The Samples screen is the quickest way to start."
-            else "Your averages (${templates.size} forms), by alphabet. Tap one to see its samples and what it looks like; long-press to edit."
-            grid.firstDeletable = 0
-            grid.cells = templates.map { t -> GlyphGrid.Cell("${t.char} ×${t.count}", listOf(t.points) + t.marks, emptyList(), tagOf(t.char)) }
-            grid.onTap = { i -> if (!grid.editing) templates.getOrNull(i)?.let { showLetter(it.char) } }
-            buttons()
+            allTemplates = res.getOrNull().orEmpty().sortedWith(compareBy({ groupOf(it.char) }, { it.char }, { -it.count }))
+            renderLetters()
         }
+    }
+
+    /** The letters grid for what's typed in the search box (a letter, or part of its name: "cyrillic", "digit"). */
+    private fun renderLetters() {
+        val q = query.lowercase()
+        templates = if (q.isEmpty()) allTemplates else allTemplates.filter { t ->
+            t.char.lowercase() == q || describe(t.char).lowercase().contains(q) || (tagOf(t.char)?.lowercase() ?: "").startsWith(q)
+        }
+        header.text = if (allTemplates.isEmpty()) "No letters yet. The Samples screen is the quickest way to start."
+        else if (templates.isEmpty()) "No letter matches “$query”."
+        else "Your averages (${templates.size}${if (q.isEmpty()) "" else " of ${allTemplates.size}"} forms), by alphabet. Tap one to see its samples and what it looks like; long-press to edit."
+        grid.firstDeletable = 0
+        grid.cells = templates.map { t -> GlyphGrid.Cell("${t.char} ×${t.count}", listOf(t.points) + t.marks, emptyList(), tagOf(t.char)) }
+        grid.onTap = { i -> if (!grid.editing) templates.getOrNull(i)?.let { showLetter(it.char) } }
+        buttons()
+    }
+
+    private fun applySearch() {
+        when (screen) { Screen.LETTERS -> renderLetters(); Screen.WORDS -> renderWords(); else -> {} }
     }
 
     private fun showLetter(char: String) {
         screen = Screen.LETTER; showing = char
         grid.wide = false
-        busy.run(engine, "Loading “$char”…", { Triple(engine.samplesOf(char), engine.templates().filter { it.char == char }, engine.lookAlikes(char)) }, name = "engine.letter") { res ->
-            val (ss, ts, alikes) = res.getOrNull() ?: return@run
+        val withHeat = heat
+        busy.run(engine, "Loading “$char”…", {
+            val ts = engine.templates().filter { it.char == char }
+            // which samples each form was averaged from, and how each one pulls it
+            val inf = if (withHeat) ts.map { t -> engine.samplesOfVariant(t).let { m -> m to Influence.of(t.points, m.map { it.points }) } } else emptyList()
+            Triple(engine.samplesOf(char), ts, engine.lookAlikes(char)) to inf
+        }, name = "engine.letter") { res ->
+            val (main, influence) = res.getOrNull() ?: return@run
+            val (ss, ts, alikes) = main
             samples = ss
             val name = describe(char)
             val shares = if (alikes.isEmpty()) "" else " Shares forms with ${alikes.sorted().joinToString(", ") { "“$it” (${describe(it)})" }}."
             if (!grid.editing) header.text = "“$char”, $name: ${ss.size} sample(s), ${ts.size} form(s).$shares First: all samples over the average. " +
                 "Each sample shows the word it came from (✓: you checked it). Long-press to edit."
-            val overlay = GlyphGrid.Cell("all", ts.flatMap { listOf(it.points) + it.marks }, ss.flatMap { listOf(it.points) + it.marks })
+            if (withHeat && !grid.editing) header.text = "“$char” heat map. First: your forms, hot where your samples disagree. " +
+                "Then each sample, hot where it sits far from its form; the number is how far it moves the form (in x-heights ÷ 1000) compared with leaving it out."
+            // per sample: its form's influence and its index there
+            val pullOf = java.util.IdentityHashMap<LetterSample, Pair<Influence, Int>>()
+            for ((members, inf) in influence) members.forEachIndexed { k, m -> pullOf[m] = inf to k }
+            // one scale for every sample of the letter, so colours compare between them
+            val pointTop = influence.flatMap { (_, inf) -> inf.pointPull.map { it.maxOrNull() ?: 0.0 } }.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+            val overlay = GlyphGrid.Cell("all", ts.flatMap { listOf(it.points) + it.marks }, ss.flatMap { listOf(it.points) + it.marks },
+                heat = if (withHeat) ts.flatMapIndexed { i, t -> listOf(influence.getOrNull(i)?.second?.disagreementHeat) + t.marks.map { null } } else null)
             grid.firstDeletable = 1
             grid.cells = listOf(overlay) + ss.map { s ->
                 // the word it was cut from, so a wrongly cut letter shows (older samples only know their page)
                 val from = s.word.ifEmpty { s.source }
-                GlyphGrid.Cell(if (s.confirmed) "$from ✓" else from, listOf(s.points) + s.marks, emptyList())
+                val label = if (s.confirmed) "$from ✓" else from
+                if (!withHeat) return@map GlyphGrid.Cell(label, listOf(s.points) + s.marks, emptyList())
+                val hit = pullOf[s]
+                if (hit == null) GlyphGrid.Cell("$label · not in a form", listOf(s.points) + s.marks, emptyList(), heat = listOf(DoubleArray(s.points.size) { 1.0 }) + s.marks.map { null })
+                else {
+                    val (inf, k) = hit
+                    GlyphGrid.Cell(String.format(java.util.Locale.ROOT, "%s · %.1f", label, inf.pull[k] * 1000), listOf(s.points) + s.marks, emptyList(),
+                        heat = listOf(inf.pointPull[k].map { it / pointTop }.toDoubleArray()) + s.marks.map { null })
+                }
             }
             grid.onTap = { i -> if (grid.editing && i > 0) { grid.selected = grid.selected.let { if (i in it) it - i else it + i }; buttons() } }
             buttons()
@@ -245,9 +330,12 @@ class LibraryActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
+    companion object {
+        /** Open on this word's samples (the long-press menu's Word form). */
+        const val EXTRA_WORD = "word"
+
         /** Pairs that are written alike: the same in print in both alphabets, and Russian cursive's twins. */
-        val LOOK_ALIKES = listOf(
+        private val LOOK_ALIKES = listOf(
             "a" to "а", "c" to "с", "e" to "е", "o" to "о", "p" to "р", "x" to "х", "y" to "у",
             "A" to "А", "B" to "В", "C" to "С", "E" to "Е", "H" to "Н", "K" to "К", "M" to "М", "O" to "О", "P" to "Р", "T" to "Т", "X" to "Х",
             // in cursive
@@ -286,27 +374,126 @@ class LibraryActivity : ComponentActivity() {
         busy.run(engine, "Loading your words…", {
             engine.wordList().map { (w, n) -> Triple(w, n, engine.wordSamplesOf(w).lastOrNull()?.strokes.orEmpty()) }
         }, name = "engine.words") { res ->
-            val ws = res.getOrNull().orEmpty()
-            wordForms = ws.map { it.first to it.second }
-            header.text = if (ws.isEmpty()) "No whole words yet: words you write cleanly or check are kept here, to rebuild words from."
-            else "Your whole words (${ws.size}), most written first. Tap one to see its samples; long-press to edit."
-            grid.firstDeletable = 0
-            grid.cells = ws.map { (w, n, strokes) -> GlyphGrid.Cell("$w ×$n", strokes, emptyList(), tagOfWord(w)) }
-            grid.onTap = { i -> if (!grid.editing) wordForms.getOrNull(i)?.let { showWord(it.first) } }
-            buttons()
+            allWords = res.getOrNull().orEmpty()
+            renderWords()
         }
+    }
+
+    private fun renderWords() {
+        val q = query.lowercase()
+        val ws = if (q.isEmpty()) allWords else allWords.filter { it.first.lowercase().contains(q) }
+        wordForms = ws.map { it.first to it.second }
+        header.text = if (allWords.isEmpty()) "No whole words yet: words you write cleanly or check are kept here, to rebuild words from."
+        else if (ws.isEmpty()) "No word contains “$query”."
+        else "Your whole words (${ws.size}${if (q.isEmpty()) "" else " of ${allWords.size}"}), most written first. Tap one to see its samples; long-press to edit."
+        grid.firstDeletable = 0
+        grid.cells = ws.map { (w, n, strokes) -> GlyphGrid.Cell("$w ×$n", strokes, emptyList(), tagOfWord(w)) }
+        grid.onTap = { i -> if (!grid.editing) wordForms.getOrNull(i)?.let { showWord(it.first) } }
+        buttons()
     }
 
     private fun showWord(text: String) {
         screen = Screen.WORD; showing = text
         grid.wide = true
-        busy.run(engine, "Loading “$text”…", { engine.wordSamplesOf(text) }, name = "engine.word") { res ->
-            wordSamples = res.getOrNull().orEmpty()
-            if (!grid.editing) header.text = "“$text”: ${wordSamples.size} sample(s). Long-press to edit."
+        val withHeat = heat
+        busy.run(engine, "Loading “$text”…", {
+            val avg = if (withHeat) engine.wordTemplateOf(text) else null
+            // per stroke of the average: how each of its samples pulls it
+            val inf = avg?.let { (t, members) -> t.strokes.indices.map { k -> Influence.of(t.strokes[k], members.map { it.strokes[k] }, resampleTo = null) } }
+            Triple(engine.wordSamplesOf(text), avg, inf)
+        }, name = "engine.word") { res ->
+            val (ws, avg, inf) = res.getOrNull() ?: Triple(emptyList(), null, null)
+            wordSamples = ws
+            if (!grid.editing) header.text = if (wordSamples.isEmpty()) "No samples of “$text” yet. Words are kept when they read cleanly and are in the word list (Word list… adds your own)."
+                else "“$text”: ${wordSamples.size} sample(s). Long-press to edit; there you can select samples and rename them."
             grid.firstDeletable = 0
-            grid.cells = wordSamples.map { s -> GlyphGrid.Cell(s.source, s.strokes, emptyList()) }
-            grid.onTap = null
+            if (withHeat && avg != null && inf != null) {
+                val (t, members) = avg
+                if (!grid.editing) header.text = "“$text” heat map. First: your average, hot where your samples disagree " +
+                    "Then each sample, hot where it sits far from the average; the number is how far it moves the average (x-heights ÷ 1000). Samples with a different number of pen lifts aren't in it."
+                val top = inf.flatMap { i -> i.pointPull.map { it.maxOrNull() ?: 0.0 } }.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+                val at = java.util.IdentityHashMap<dev.voidfemme.hone.core.WordSample, Int>()
+                members.forEachIndexed { k, m -> at[m] = k }
+                grid.firstDeletable = 1
+                grid.cells = listOf(GlyphGrid.Cell("average ×${t.count}", t.strokes, emptyList(), heat = inf.map { it.disagreementHeat })) + wordSamples.map { s ->
+                    val k = at[s] ?: return@map GlyphGrid.Cell("${s.source} · not in the average", s.strokes, emptyList())
+                    val pull = inf.map { it.pull[k] }.average()
+                    GlyphGrid.Cell(String.format(java.util.Locale.ROOT, "%s · %.1f", s.source, pull * 1000), s.strokes, emptyList(),
+                        heat = inf.map { i -> i.pointPull[k].map { it / top }.toDoubleArray() })
+                }
+            } else grid.cells = wordSamples.map { s -> GlyphGrid.Cell(s.source, s.strokes, emptyList()) }
+            // the heat map's average (cell 0) can't be selected; samples start at firstDeletable
+            grid.onTap = { i -> if (grid.editing && i >= grid.firstDeletable) { grid.selected = grid.selected.let { if (i in it) it - i else it + i }; buttons() } }
             buttons()
+        }
+    }
+
+    // ---------------- moving, rebuilding, the word list ----------------
+
+    /** File the selected samples under another letter (or, for words, another text). */
+    private fun askMoveSelected() {
+        if (grid.selected.isEmpty()) { header.text = "Tap the samples to move first."; return }
+        val field = Ui.field(this, "")
+        val word = screen == Screen.WORD
+        Ui.dialog(this).setTitle(if (word) "Rename ${grid.selected.size} sample(s) to…" else "Move ${grid.selected.size} sample(s) to letter…")
+            .setView(field)
+            .setPositiveButton("Move") { _, _ ->
+                val target = field.text.toString().trim().let { if (word) it else it.take(1) }
+                if (target.isEmpty()) return@setPositiveButton
+                if (word) {
+                    val chosen = grid.selected.mapNotNull { wordSamples.getOrNull(it - grid.firstDeletable) }
+                    val from = showing ?: return@setPositiveButton
+                    busy.run(engine, "Moving…", { engine.relabelWordSamples(chosen, target) }, name = "engine.relabel_words") { res ->
+                        grid.selected = emptySet(); header.text = "Moved ${res.getOrDefault(0)} sample(s) to “$target”."
+                        showWord(if (wordSamples.size > chosen.size) from else target)
+                    }
+                } else {
+                    val chosen = grid.selected.mapNotNull { samples.getOrNull(it - 1) }
+                    val from = showing ?: return@setPositiveButton
+                    busy.run(engine, "Moving…", { engine.relabelSamples(chosen, target) }, name = "engine.relabel") { res ->
+                        grid.selected = emptySet(); header.text = "Moved ${res.getOrDefault(0)} sample(s) to “$target”."
+                        showLetter(from)
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Average everything again from the samples: for after deleting or moving a lot. */
+    private fun rebuildAverages() {
+        busy.run(engine, "Rebuilding averages…", { engine.rebuildLibrary() }, name = "engine.rebuild_library") { res ->
+            val n = res.getOrDefault(0)
+            if (screen == Screen.WORDS) showWords() else showLetters()
+            header.text = "Averages rebuilt from your samples: $n letter form(s)."
+        }
+    }
+
+    /** Which words get kept as whole-word forms: the on/off switch, your own entries, and recent clean words that were turned away. */
+    private fun askWordList() {
+        busy.run(engine, "Loading…", { engine.dictionaryState() }, name = "engine.dictionary") { res ->
+            val (mine, turned) = res.getOrNull() ?: return@run
+            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(Ui.dpi(context, 20f), Ui.dpi(context, 8f), Ui.dpi(context, 20f), 0) }
+            body.addView(Ui.check(this, "Only keep words that are in the word list", engine.dictionaryOnly) { engine.dictionaryOnly = it })
+            body.addView(Ui.muted(this, "Stops misreadings (like “ammon”) from becoming word forms. English and Russian lists are built in; add your own words below."))
+            val field = Ui.field(this, "").apply { hint = "Add a word" }
+            body.addView(field)
+            fun chips(title: String, words: List<String>, on: Boolean) {
+                if (words.isEmpty()) return
+                body.addView(Ui.muted(this, title).apply { setPadding(0, Ui.dpi(context, 10f), 0, 0) })
+                val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                for (w in words.take(20)) wrap.addView(Ui.button(this, if (on) "+  $w" else "×  $w") {
+                    busy.run(engine, "Saving…", { engine.setDictionaryWord(w, on) }, name = "engine.dictionary_set") { askWordList() }
+                })
+                body.addView(wrap)
+            }
+            chips("Turned away lately (tap to add):", turned, true)
+            chips("Your own words (tap to remove):", mine, false)
+            Ui.dialog(this).setTitle("Word list").setView(ScrollView(this).apply { addView(body) })
+                .setPositiveButton("Add word") { _, _ ->
+                    val w = field.text.toString().trim()
+                    if (w.isNotEmpty()) busy.run(engine, "Saving…", { engine.setDictionaryWord(w, true) }, name = "engine.dictionary_set") { header.text = "Added “$w” to your words." }
+                }
+                .setNegativeButton("Done", null).show()
         }
     }
 
@@ -349,7 +536,8 @@ class LibraryActivity : ComponentActivity() {
                     .show()
             }
             Screen.WORD -> {
-                val s = wordSamples.getOrNull(i) ?: return
+                // with the heat map on, the average comes first and isn't a sample
+                val s = wordSamples.getOrNull(i - grid.firstDeletable) ?: return
                 busy.run(engine, "Deleting…", { engine.removeWordSamples(listOf(s)) }) {
                     undoWords = listOf(s); undoLetters = emptyList()
                     showWord(s.text)
@@ -381,7 +569,8 @@ class LibraryActivity : ComponentActivity() {
      */
     class GlyphGrid(context: Context) : View(context) {
         /** [tag]: a small chip in the corner saying what alphabet it's from ("Latin", "Cyrillic"). */
-        class Cell(val label: String, val paths: List<List<Vec>>, val ghosts: List<List<Vec>>, val tag: String? = null)
+        /** [heat]: per path (matching [paths]), per point 0..1 to colour it cool to hot; null draws it plainly. */
+        class Cell(val label: String, val paths: List<List<Vec>>, val ghosts: List<List<Vec>>, val tag: String? = null, val heat: List<DoubleArray?>? = null)
 
         var cells: List<Cell> = emptyList()
             set(v) { field = v; requestLayout(); invalidate() }
@@ -398,13 +587,19 @@ class LibraryActivity : ComponentActivity() {
             set(v) { field = v; requestLayout(); invalidate() }
 
         private val d = resources.displayMetrics.density
-        private val cellH = 130 * d
+        /** Taller cells for whole words, so they read at a useful size. */
+        /** 0 small to 3 extra large: the thumbnails' size (words were too small to read at the old one). */
+        var size = 1
+            set(v) { field = v; requestLayout(); invalidate() }
+        private val sizeK get() = floatArrayOf(0.8f, 1f, 1.35f, 1.8f)[size.coerceIn(0, 3)]
+        private val cellH get() = (if (wide) 230 else 130) * d * sizeK
         private val cellW get() = if (wide) 2.6f * cellH else cellH
         private val guide = Paint().apply { color = dev.voidfemme.hone.core.HexColor.withAlpha(Ui.theme.labels, 0x50); strokeWidth = 1 * d }
         private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = 3 * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
             color = Ui.theme.ink
         }
+        private val hot = Paint(bold)
         private val ghost = Paint(bold).apply { strokeWidth = 1.5f * d; color = dev.voidfemme.hone.core.HexColor.withAlpha(Ui.theme.ink, 0x5a) }
         private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14 * d; color = Ui.theme.labels; typeface = Ui.serif }
         private val pick = Paint().apply { color = dev.voidfemme.hone.core.HexColor.withAlpha(Ui.theme.accent, 0x40) }
@@ -417,6 +612,13 @@ class LibraryActivity : ComponentActivity() {
         private val xin = 16 * d
 
         private fun columns() = maxOf(1, (width / cellW).toInt())
+
+        /** 0 cool blue, through amber, to 1 red. */
+        private fun heatColor(v: Double): Int {
+            val t = v.coerceIn(0.0, 1.0)
+            val (a, b, f) = if (t < 0.5) Triple(0xff3b6fd1.toInt(), 0xffe0a030.toInt(), t * 2) else Triple(0xffe0a030.toInt(), 0xffd63031.toInt(), t * 2 - 1)
+            return dev.voidfemme.hone.core.HexColor.mix(a, b, f)
+        }
 
         private companion object {
             val TAG_TINTS = mapOf("Latin" to 0xff2e7d9a.toInt(), "Cyrillic" to 0xffb5562a.toInt(), "Digit" to 0xff5a8a3a.toInt(),
@@ -433,26 +635,39 @@ class LibraryActivity : ComponentActivity() {
         override fun onDraw(c: Canvas) {
             val cols = columns()
             // one scale for every cell, so forms stay comparable, chosen so the tallest
-            // ascender, the deepest descender and the widest form all fit
+            // ascender, the deepest descender and (letters) the widest form all fit
             val all = cells.flatMap { it.paths + it.ghosts }.flatten()
             val up = maxOf(1.6, all.maxOfOrNull { -it.y } ?: 1.6)
             val down = maxOf(0.6, all.maxOfOrNull { it.y } ?: 0.6)
-            val widest = maxOf(1.2, all.maxOfOrNull { it.x } ?: 1.2)
+            // whole words: sized to fit most of them, so one long word doesn't shrink every
+            // other one; a form wider than that gets a smaller scale of its own
+            val widths = cells.map { cl -> (cl.paths + cl.ghosts).flatten().maxOfOrNull { it.x } ?: 0.0 }.sorted()
+            val typical = if (wide && widths.isNotEmpty()) widths[((widths.size - 1) * 0.8).toInt()] else widths.lastOrNull() ?: 0.0
+            val widest = maxOf(1.2, typical)
             val pad = 10 * d
             val labelRoom = 20 * d
             val scale = minOf((cellH - 2 * pad - labelRoom) / (up + down), (cellW - 2 * pad) / widest).toFloat()
             cells.forEachIndexed { i, cl ->
+                val own = (cl.paths + cl.ghosts).flatten().maxOfOrNull { it.x } ?: 0.0
+                val cs = if (own * scale > cellW - 2 * pad) ((cellW - 2 * pad) / own).toFloat() else scale
                 val left = (i % cols) * cellW
                 val top = (i / cols) * cellH
                 val save = c.save()
                 c.clipRect(left, top, left + cellW, top + cellH)
                 if (i in selected) c.drawRect(left, top, left + cellW, top + cellH, pick)
                 val ox = left + pad
-                val base = top + pad + (up * scale).toFloat()
+                val base = top + pad + (up * cs).toFloat()
                 c.drawLine(left + 6 * d, base, left + cellW - 6 * d, base, guide)
-                c.drawLine(left + 6 * d, base - scale, left + cellW - 6 * d, base - scale, guide)
-                for (p in cl.ghosts) c.drawPath(path(p, ox, base, scale), ghost)
-                for (p in cl.paths) c.drawPath(path(p, ox, base, scale), bold)
+                c.drawLine(left + 6 * d, base - cs, left + cellW - 6 * d, base - cs, guide)
+                for (p in cl.ghosts) c.drawPath(path(p, ox, base, cs), ghost)
+                cl.paths.forEachIndexed { k, p ->
+                    val h = cl.heat?.getOrNull(k)
+                    if (h == null || h.size != p.size) c.drawPath(path(p, ox, base, cs), bold)
+                    else for (j in 1 until p.size) {
+                        hot.color = heatColor((h[j - 1] + h[j]) / 2)
+                        c.drawLine(ox + p[j - 1].x.toFloat() * cs, base + p[j - 1].y.toFloat() * cs, ox + p[j].x.toFloat() * cs, base + p[j].y.toFloat() * cs, hot)
+                    }
+                }
                 c.drawText(cl.label, left + 8 * d, top + cellH - 7 * d, text)
                 cl.tag?.let { tag ->
                     // each alphabet its own tint of the theme, so they tell apart at a glance

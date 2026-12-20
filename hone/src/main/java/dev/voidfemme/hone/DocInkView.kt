@@ -53,7 +53,9 @@ class DocInkView(context: Context) : View(context) {
     var ruled: RuledLines? = null
         set(v) { if (field != v) { field = v; invalidate() } }
     /** Where lines of writing sit ([baselines], document px) and how far apart lines are. */
-    data class RuledLines(val baselines: List<Float>, val step: Float)
+    data class RuledLines(val baselines: List<Float>, val step: Float,
+        /** Grid mode: also upright lines this far apart (px), from [left]; 0 for none. */
+        val cell: Float = 0f, val left: Float = 0f)
 
     private val painter = Executors.newSingleThreadExecutor { r -> Thread(r, "ink-paint").apply { priority = Thread.NORM_PRIORITY } }
     private val main = Handler(Looper.getMainLooper())
@@ -134,7 +136,9 @@ class DocInkView(context: Context) : View(context) {
      * in document px) drawn from [Move.from] towards [Move.to], their own box, over [ms].
      * They're left out of the painted layer until they arrive, then painted in again.
      */
-    class Move(val strokes: List<InkStroke>, val from: dev.voidfemme.hone.core.Box, val to: dev.voidfemme.hone.core.Box)
+    class Move(val strokes: List<InkStroke>, val from: dev.voidfemme.hone.core.Box, val to: dev.voidfemme.hone.core.Box,
+               /** Words just typed: they land with the cursor's soft settle ([CursorMotion]) instead of the usual glide. */
+               val soft: Boolean = false)
     private class Motion(val moves: List<Move>, val ids: Set<Long>, val ms: Long, val gen: Int) {
         var start = 0L
         var released = false
@@ -193,8 +197,10 @@ class DocInkView(context: Context) : View(context) {
         if (m.start == 0L) m.start = now
         val raw = ((now - m.start).toFloat() / m.ms).coerceIn(0f, 1f)
         // eased: quick off the mark, settling gently
-        val t = 1f - (1f - raw) * (1f - raw) * (1f - raw)
+        val t0 = 1f - (1f - raw) * (1f - raw) * (1f - raw)
+        val settle = android.view.animation.DecelerateInterpolator(2f)   // soft, no bounce (CursorMotion has none now)
         for ((i, mv) in m.moves.withIndex()) {
+            val t = if (mv.soft) settle.getInterpolation(raw) else t0
             val sx = if (mv.to.width > 1) (mv.from.width / mv.to.width).toFloat() else 1f
             val sy = if (mv.to.height > 1) (mv.from.height / mv.to.height).toFloat() else sx
             val kx = (1 - t) * sx + t
@@ -386,6 +392,12 @@ class DocInkView(context: Context) : View(context) {
         val top = scroll
         val bottom = scroll + height
         fun line(y: Float) { if (y in top..bottom) canvas.drawLine(0f, y - scroll, width.toFloat(), y - scroll, shapePaint) }
+        // grid mode: squares, the upright lines a cell apart from the margin
+        if (r.cell > 1f) {
+            var x = r.left
+            while (x > r.cell) x -= r.cell
+            while (x < width) { canvas.drawLine(x, 0f, x, height.toFloat(), shapePaint); x += r.cell }
+        }
         val bs = r.baselines
         if (bs.isEmpty()) { var y = r.step * 2; while (y < bottom) { line(y); y += r.step }; return }
         for (i in bs.indices) {

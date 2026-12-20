@@ -30,6 +30,9 @@ import dev.voidfemme.hone.core.Reading
 import dev.voidfemme.hone.core.ReadContext
 import dev.voidfemme.hone.core.Letters
 import dev.voidfemme.hone.core.LetterSample
+import dev.voidfemme.hone.core.WordDictionary
+import dev.voidfemme.hone.core.WordMatch
+import dev.voidfemme.hone.core.Misreads
 import dev.voidfemme.hone.core.LineMetrics
 import dev.voidfemme.hone.core.Monospace
 import dev.voidfemme.hone.core.PageLayout
@@ -63,6 +66,9 @@ import java.util.concurrent.Executors
  */
 class Engine private constructor(context: Context) {
 
+    private val appContext = context.applicationContext
+    private val settings get() = appContext.getSharedPreferences("hone", Context.MODE_PRIVATE)
+
     val store = PageStore(context.filesDir)
     /**
      * One worker, two kinds of job: ones you started (urgent) always go before automatic
@@ -88,6 +94,16 @@ class Engine private constructor(context: Context) {
     private var wordLib: WordLibrary? = null
     private fun library() = lib ?: Perf.part("load.library") { store.loadLibrary() }.also { lib = it }
     private fun words() = wordLib ?: Perf.part("load.words") { store.loadWords() }.also { wordLib = it }
+
+    // worker-thread only: your word samples ready for whole-word matching, made again when they change
+    // (it keeps up with the library itself, word by word)
+    private var wordIndex: WordMatch.Index? = null
+    private var wordIndexOf: WordLibrary? = null
+    private fun wordIndex(): WordMatch.Index {
+        val w = words()
+        wordIndex?.let { if (wordIndexOf === w) return it }
+        return WordMatch.Index(w).also { wordIndex = it; wordIndexOf = w }
+    }
     private fun history() = hist ?: Perf.part("load.history") { store.loadHistory() }.also { hist = it }
 
     // worker-thread only: the last page analysed, so cleanup, reading and the rest don't
@@ -186,6 +202,10 @@ class Engine private constructor(context: Context) {
             vocabDirty = false
             vocab?.let { Perf.part("save.vocab") { store.saveVocabulary(it) } }
         }
+        if (misreadsDirty) {
+            misreadsDirty = false
+            misreadsVal?.let { Perf.part("save.misreads") { store.saveMisreads(it) } }
+        }
     }
 
     // worker-thread only: your vocabulary, for context-aware reading
@@ -207,6 +227,28 @@ class Engine private constructor(context: Context) {
         }
         vocabChanged()
         return v
+    }
+
+    // worker-thread only: how the recognizer misreads your hand, from your corrections
+    private var misreadsVal: Misreads? = null
+    private var misreadsDirty = false
+    private fun misreads(): Misreads = misreadsVal ?: Perf.part("load.misreads") { store.loadMisreads() ?: seedMisreads() }.also { misreadsVal = it }
+
+    /** The first time: every word you've corrected already, from what it showed before. */
+    private fun seedMisreads(): Misreads {
+        val m = Misreads()
+        for (id in store.docIds()) {
+            val d = runCatching { store.loadDoc(id) }.getOrNull() ?: continue
+            for (w in d.words) {
+                val t = w.text ?: continue
+                val text = t.text ?: continue
+                if (!t.confirmed) continue
+                Misreads.learnFrom(w.firstRead, t.alts, text)?.let { (r, mt) -> m.add(r, mt) }
+            }
+        }
+        misreadsDirty = true
+        saveLater()
+        return m
     }
 
     /** Writes any pending changes now (when you leave the app). */
@@ -403,14 +445,19 @@ class Engine private constructor(context: Context) {
                 val lib = library()
                 val symbolInk = { WordInk.withSymbols(g, w.metrics) }
                 // the likely readings only: aligning every guess in both languages was most of the reading time
-                val short = Reader.shortlist(readings, mainScript ?: lastScript)
+                val short0 = Reader.shortlist(readings, mainScript ?: lastScript)
+                // what you corrected these readings to before ("d" was your "I"), and your own
+                // words this ink looks most like as a whole (your "the", "to", "and")
+                val words = wordIndex()
+                val near = Perf.part("wordmatch") { words.nearest(ink) }.map { (t, _) -> Reading(t, languageOf(t) ?: "en-US", 1) }
+                val short = (short0 + misreads().readings(short0) + near).distinctBy { it.text }
                 // words of yours it may have meant, when it read none it knows ("ammon" for "common")
                 val guesses = Perf.part("spelling") { Spelling.guesses(short, vocab) }
                 val guessed = guesses.mapTo(HashSet()) { it.text }
                 Perf.current()?.let { it.put("guesses", ((it.fields["guesses"] as? Int) ?: 0) + guesses.size) }
                 val scored = Perf.part("choose") {
                     Reader.score(ink, short + guesses, lib, preferScript = mainScript ?: lastScript,
-                        preferFactor = if (mainScript != null) 0.7 else 0.85, symbolInk = symbolInk)
+                        preferFactor = if (mainScript != null) 0.7 else 0.85, symbolInk = symbolInk, words = words)
                 }
                 val choice = Spelling.pick(scored, guessed, contextAt(i))
                 if (choice != null && choice.reading.text in guessed) Perf.current()?.let { it.put("guessed", ((it.fields["guessed"] as? Int) ?: 0) + 1) }
@@ -516,7 +563,9 @@ class Engine private constructor(context: Context) {
     private fun samplesFrom(ink: WordInk, a: WordAlignment, source: String, confirmed: Boolean, minor: List<InkStroke>): Pair<List<LetterSample>, WordSample?> {
         val letters = Aligner.samples(ink, a, Form.CURSIVE, source, marks = minor, confirmed = confirmed)
         // whole-word samples are for rebuilding words: letters only, no punctuation
-        val clean = a.missingCount == 0 && (confirmed || a.goodFraction >= 0.8) && a.text.none { Letters.isSymbol(it) }
+        val clean = a.missingCount == 0 && (confirmed || a.goodFraction >= 0.8) && a.text.none { Letters.isSymbol(it) } &&
+            // a word you typed or confirmed is a word whatever the list says; the list guards against misreads
+            (confirmed || keepsAsWordForm(a.text))
         return letters to (if (clean) WordLibrary.sample(ink, a.text, source, minor) else null)
     }
 
@@ -545,6 +594,12 @@ class Engine private constructor(context: Context) {
         }
         // ink the app made (typed, marks it drew) teaches nothing
         val made = w.group.strokes.any { it.isSyntheticStroke() }
+        // what it showed, and what you meant: next time it reads that, your word is offered too
+        if (texts.size <= 1) {
+            Misreads.learnFrom(w.shownReading(), w.text?.alts.orEmpty(), text.trim())?.let { (r, m) ->
+                if (misreads().add(r, m)) { misreadsDirty = true; saveLater() }
+            }
+        }
         if (texts.size <= 1) {
             val t = text.trim()
             if (learn && w.repaired == null && !made) {
@@ -552,6 +607,7 @@ class Engine private constructor(context: Context) {
                 val a = Perf.part("align") { Aligner.align(ink, t, library()) }
                 if (Perf.part("learn") { learnFrom(ink, a, doc.id, confirmed = true, minor = ink.marks ?: w.minor) } > 0) libraryChanged()
             }
+            logCorrection(doc.id, w, listOf(t))
             return CorrectResult(mapOf(wordId to WordText(t, languageOf(t), 0.0, confirmed = true, alts = w.text?.alts.orEmpty())))
         }
         val cuts = Perf.part("split") { Splitter.breaks(w.written, w.metrics, texts, library()) }
@@ -559,6 +615,7 @@ class Engine private constructor(context: Context) {
         val parts = w.splitAt(cuts)
         if (parts.size != texts.size) return CorrectResult(emptyMap(), problem = "The split came out as ${parts.size} words, not ${texts.size}")
         val before = w.shownReading()
+        logCorrection(doc.id, w, texts)
         val named = parts.mapIndexed { k, p -> p.copy(text = WordText(texts[k], languageOf(texts[k]), 0.0, confirmed = true), firstRead = before) }
         var learned = 0
         if (learn && !made) for (p in named) {
@@ -617,39 +674,11 @@ class Engine private constructor(context: Context) {
         strokes: List<InkStroke>, text: String, cancelled: () -> Boolean,
         onWord: (Int, Int, Pair<WordInk, WordAlignment>) -> Unit,
     ): List<Pair<WordInk, WordAlignment>>? {
-        val layout = Layout.analyze(strokes.map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TEXT)) })
-        val ink0 = layout.lines.flatMap { l -> l.words.flatMap { it.main } }.sortedBy { it.points.first().timeMs }
-        if (ink0.isEmpty()) return null
-        val minor = layout.lines.flatMap { l -> l.words.flatMap { it.minor } } + layout.unsure
-        val unit = Layout.sizeUnit(ink0.map { s -> dev.voidfemme.hone.core.Box.of(s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) })!! })
-        val metrics = dev.voidfemme.hone.core.Metrics.estimate(ink0.map { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }, unit, fallback = layout.lines.first().metrics)
-        val tokens = PromptWords.tokens(text)
-        // anything the layout set aside as unsure belongs to the line too: it goes with the nearest word
-        val groups = layout.lines.flatMap { it.words }.let { ws ->
-            if (layout.unsure.isEmpty() || ws.isEmpty()) ws else {
-                val extra = ws.map { ArrayList<InkStroke>() }
-                for (u in layout.unsure) {
-                    val cx = u.points.sumOf { it.x.toDouble() } / u.points.size
-                    extra[ws.indices.minBy { i -> val b = ws[i].box; if (cx in b.minX..b.maxX) 0.0 else minOf(kotlin.math.abs(cx - b.minX), kotlin.math.abs(cx - b.maxX)) }].add(u)
-                }
-                ws.mapIndexed { i, w -> if (extra[i].isEmpty()) w else WordGroup(w.main, w.minor + extra[i]) }
-            }
+        val tokens = dev.voidfemme.hone.core.PromptWords.tokens(text)
+        Perf.current()?.put("words", tokens.size)
+        return Perf.part("align_words") {
+            dev.voidfemme.hone.core.PromptLine.align(strokes, text, library(), cancelled) { k, n, r -> main.post { onWord(k, n, r) } }
         }
-        val words = if (tokens.size > 1) Perf.part("assign") { PromptWords.assign(groups, metrics, tokens) } else null
-        Perf.current()?.put("words", tokens.size)?.put("by", if (words != null) "word" else "line")
-        if (words == null) {
-            val best = Perf.part("align_line") { Aligner.alignBest(WordGroup(ink0, minor), metrics, text, library()) }
-            main.post { onWord(0, 1, best) }
-            return listOf(best)
-        }
-        val out = ArrayList<Pair<WordInk, WordAlignment>>()
-        for ((k, g) in words.withIndex()) {
-            if (cancelled()) return null
-            val r = Perf.part("align_word") { Aligner.alignBest(g, metrics, tokens[k], library()) }
-            out.add(r)
-            main.post { onWord(k, words.size, r) }
-        }
-        return out
     }
 
     /**
@@ -731,6 +760,10 @@ class Engine private constructor(context: Context) {
 
     /** Worker side. The samples behind one whole word, oldest first. */
     fun wordSamplesOf(text: String): List<dev.voidfemme.hone.core.WordSample> = words().samples(text)
+
+    /** Worker side. The averaged word and the samples it was averaged from; null with fewer than two. */
+    fun wordTemplateOf(text: String): Pair<dev.voidfemme.hone.core.WordTemplate, List<dev.voidfemme.hone.core.WordSample>>? =
+        words().template(text)?.let { it to words().samplesOf(it) }
 
     /** Worker side. Deletes whole-word samples (the same objects [wordSamplesOf] handed out). */
     fun removeWordSamples(these: List<dev.voidfemme.hone.core.WordSample>) {
@@ -843,6 +876,77 @@ class Engine private constructor(context: Context) {
         }
     }
 
+    // ---------------- the word list, and what you changed ----------------
+
+    private var dict: WordDictionary? = null
+
+    /** Worker side. The base word lists (English and Russian) and your own entries. */
+    private fun dictionary(): WordDictionary = dict ?: Perf.part("load.dictionary") {
+        val base = ArrayList<String>()
+        for (name in listOf("words_en.txt", "words_ru.txt")) runCatching {
+            appContext.assets.open(name).bufferedReader().use { base.addAll(WordDictionary.lines(it.readText())) }
+        }
+        val f = java.io.File(appContext.filesDir, "custom-words.txt")
+        WordDictionary(base, if (f.isFile) WordDictionary.lines(f.readText()) else emptyList())
+    }.also { dict = it }
+
+    private fun saveDictionary() {
+        java.io.File(appContext.filesDir, "custom-words.txt").writeText(dictionary().customTsv())
+    }
+
+    /** Whole-word forms are only kept for words in the dictionary (or ones you added), unless you turn that off. */
+    var dictionaryOnly: Boolean
+        get() = settings.getBoolean("dictionaryOnly", true)   // on unless you turn it off (Settings > Document)
+        set(v) = settings.edit().putBoolean("dictionaryOnly", v).apply()
+
+    /** Words that read cleanly but weren't kept for not being in the dictionary, newest last, so you can add them. */
+    private val notKept = LinkedHashSet<String>()
+
+    private fun keepsAsWordForm(text: String): Boolean {
+        if (!dictionaryOnly) return true
+        if (dictionary().accepts(text)) return true
+        val w = WordDictionary.norm(text)
+        if (w.isNotEmpty()) { notKept.remove(w); notKept.add(w); while (notKept.size > 40) notKept.remove(notKept.first()) }
+        return false
+    }
+
+    /** Worker side. Your own entries, and the clean words that were turned away, newest first. */
+    fun dictionaryState(): Pair<List<String>, List<String>> = dictionary().customEntries to notKept.toList().asReversed()
+
+    /** Worker side. Adds (or removes) a word of your own. */
+    fun setDictionaryWord(word: String, on: Boolean) {
+        if (on) dictionary().addCustom(word) else dictionary().removeCustom(word)
+        notKept.remove(WordDictionary.norm(word))
+        saveDictionary()
+    }
+
+    /**
+     * Worker side. Keeps what you changed a word to, with what the app first read it as
+     * and what it offered, one line per change in files/corpus/corrections.jsonl: the raw
+     * material for seeing which of your words get misread and how.
+     */
+    private fun logCorrection(docId: String, w: DocWord, now: List<String>) {
+        val line = org.json.JSONObject()
+            .put("t", System.currentTimeMillis())
+            .put("doc", docId)
+            .put("word", w.id)
+            .put("firstRead", w.shownReading() ?: org.json.JSONObject.NULL)
+            .put("wasConfirmed", w.text?.confirmed == true)
+            .put("wasText", w.text?.text ?: org.json.JSONObject.NULL)
+            .put("alts", org.json.JSONArray(w.text?.alts.orEmpty().map { it.text }))
+            .put("now", org.json.JSONArray(now))
+        runCatching { store.appendCorpusFile("corrections.jsonl", line.toString()) }
+    }
+
+    /** Worker side. Every average worked out again from the samples ([LetterLibrary.rebuild]); the number of forms. */
+    fun rebuildLibrary(): Int = library().rebuild().also { libraryChanged() }
+
+    /** Worker side. Letter samples filed under [char] instead. */
+    fun relabelSamples(these: List<LetterSample>, char: String): Int = library().relabel(these, char).also { if (it > 0) libraryChanged() }
+
+    /** Worker side. Word samples filed under [text] instead. */
+    fun relabelWordSamples(these: List<dev.voidfemme.hone.core.WordSample>, text: String): Int = words().relabel(these, text).also { if (it > 0) libraryChanged() }
+
     // ---------------- typing in your hand, look-alikes ----------------
 
     private var typedRow = 0
@@ -851,10 +955,50 @@ class Engine private constructor(context: Context) {
      * Worker side. [text] as words in your hand, letters [xHeight] tall leaning [slant],
      * in [color] and [width] ([Typing.words]); [mark] tags their strokes.
      */
-    fun type(text: String, xHeight: Double, slant: Double, color: Int, width: Float, mark: Map<String, String> = emptyMap()): Typing.Result {
+    fun type(text: String, xHeight: Double, slant: Double, color: Int, width: Float, mark: Map<String, String> = emptyMap(), font: String? = null): Typing.Result {
         // each typed line's ink in a row of its own, far from anything written
         val baseY = -1.0e6 + (typedRow++ % 2000) * xHeight * 6
-        return Typing.words(text, library(), words(), xHeight, slant, color, width, baseY, ::languageOf, mark)
+        // each typing a little different, unless you turned that off
+        val vary = if (settings.getBoolean("typedVariation", true)) kotlin.random.Random(System.nanoTime()) else null
+        // set in a typeface of the device's when asked; otherwise it fills in letters you haven't written
+        val face = fontFace(font ?: "serif")
+        return Typing.words(text, library(), words(), xHeight, slant, color, width, baseY, ::languageOf, mark + (if (font != null) mapOf(Tags.FONT to font) else emptyMap()), vary,
+            glyphs = glyphSource(face), fontOnly = font != null)
+    }
+
+    private val faceOf = HashMap<String, android.graphics.Typeface>()
+    /** The device's typeface called [name]: "serif", "sans", "mono" or "cursive". */
+    private fun fontFace(name: String): android.graphics.Typeface = faceOf.getOrPut(name) {
+        android.graphics.Typeface.create(when (name) { "sans" -> "sans-serif"; "mono" -> "monospace"; "cursive" -> "cursive"; else -> "serif" }, android.graphics.Typeface.NORMAL)
+    }
+
+    private val glyphCache = HashMap<android.graphics.Typeface, HashMap<Char, dev.voidfemme.hone.core.Synth.Glyph?>>()
+
+    /**
+     * Characters of [face] as pen paths: each outline walked round (a letter's height is 1),
+     * so a typeface's words are ink like any other, drawn as outlines.
+     */
+    private fun glyphSource(face: android.graphics.Typeface) = dev.voidfemme.hone.core.Synth.GlyphSource { c ->
+        glyphCache.getOrPut(face) { HashMap() }.getOrPut(c) {
+            val paint = android.graphics.Paint().apply { typeface = face; textSize = 100f; isAntiAlias = true }
+            val bounds = android.graphics.Rect()
+            paint.getTextBounds("x", 0, 1, bounds)
+            val xh = maxOf(1f, bounds.height().toFloat())
+            val path = android.graphics.Path()
+            paint.getTextPath(c.toString(), 0, 1, 0f, 0f, path)
+            val advance = paint.measureText(c.toString()) / xh
+            val paths = ArrayList<List<dev.voidfemme.hone.core.Vec>>()
+            val pm = android.graphics.PathMeasure(path, false)
+            val pos = FloatArray(2)
+            do {
+                val len = pm.length
+                if (len < 1f) continue
+                val n = maxOf(4, (len / 2.5f).toInt())
+                val pts = (0..n).map { i -> pm.getPosTan(len * i / n, pos, null); dev.voidfemme.hone.core.Vec((pos[0] / xh).toDouble(), (pos[1] / xh).toDouble()) }
+                paths.add(pts)
+            } while (pm.nextContour())
+            if (paths.isEmpty() && !c.isWhitespace()) null else dev.voidfemme.hone.core.Synth.Glyph(paths, advance.toDouble())
+        }
     }
 
     /** Worker side. What [char] is linked to. */

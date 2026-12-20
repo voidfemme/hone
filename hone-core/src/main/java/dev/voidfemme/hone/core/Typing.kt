@@ -19,10 +19,11 @@ object Typing {
      */
     fun words(
         text: String, library: LetterLibrary, wordLib: WordLibrary?, xHeight: Double, slant: Double,
-        color: Int, width: Float, baseY: Double, language: (String) -> String?, mark: Map<String, String> = emptyMap(),
+        color: Int, width: Float, baseY: Double, language: (String) -> String?, mark: Map<String, String> = emptyMap(), vary: kotlin.random.Random? = null,
+        glyphs: Synth.GlyphSource? = null, fontOnly: Boolean = false,
     ): Result {
         val tokens = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val made = tokens.map { Synth.typed(it, library, wordLib) }
+        val made = tokens.map { if (fontOnly && glyphs != null) Synth.fontWord(it, glyphs) else Synth.typed(it, library, wordLib, vary, glyphs) }
         val missing = made.flatMapTo(LinkedHashSet()) { it.missing }
         if (missing.isNotEmpty() || made.isEmpty()) return Result(emptyList(), missing)
         val baseline = Line(0.0, baseY)

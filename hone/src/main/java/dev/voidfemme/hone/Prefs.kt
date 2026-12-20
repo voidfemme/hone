@@ -60,6 +60,16 @@ class Prefs(context: Context) {
 
 
     /** Letter size (x-height) in the document, dp. */
+    /** How typed words are set: "hand" (your letters), or a typeface: "serif", "sans", "mono", "cursive". */
+    var typeFont: String
+        get() = sp.getString("typeFont", "hand") ?: "hand"
+        set(v) = sp.edit().putString("typeFont", v).apply()
+
+    /** Whole-word forms are only kept for words in the word list (on unless you turn it off). */
+    var dictionaryOnly: Boolean
+        get() = sp.getBoolean("dictionaryOnly", true)
+        set(v) = sp.edit().putBoolean("dictionaryOnly", v).apply()
+
     var docXhDp: Float
         get() = sp.getFloat("docXhDp", 14f)
         set(v) = sp.edit().putFloat("docXhDp", v).apply()
@@ -68,6 +78,11 @@ class Prefs(context: Context) {
     var docLineSpacing: Float
         get() = sp.getFloat("docLineSpacing", 3.4f)
         set(v) = sp.edit().putFloat("docLineSpacing", v).apply()
+
+    /** Fixed text width, in x-heights: 0 wraps to the screen, more keeps lines to this width (the same wherever it's shown). */
+    var docColumn: Float
+        get() = sp.getFloat("docColumn", 0f)
+        set(v) = sp.edit().putFloat("docColumn", v).apply()
 
     /** Side and top margins, in x-heights. */
     var docMargin: Float
@@ -109,6 +124,16 @@ class Prefs(context: Context) {
         get() = sp.getString("lastPage", null)
         set(v) = sp.edit().putString("lastPage", v).apply()
 
+    /** The root document: what the app opens on, and the home button goes to. */
+    var rootDoc: String?
+        get() = sp.getString("rootDoc", null)
+        set(v) = sp.edit().putString("rootDoc", v).apply()
+
+    /** Documents pinned to the top of the document search. */
+    var pinned: Set<String>
+        get() = sp.getStringSet("pinnedDocs", emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet("pinnedDocs", v.toSet()).apply()
+
     /** Learn letters as you write (only from words that read cleanly). */
     var learn: Boolean
         get() = sp.getBoolean("learn", true)
@@ -118,6 +143,14 @@ class Prefs(context: Context) {
     var animate: Boolean
         get() = sp.getBoolean("animate", true)
         set(v) = sp.edit().putBoolean("animate", v).apply()
+
+    /**
+     * Grid mode: words start on an even grid and take whole cells, numbers in a sum line up
+     * on the right, the page shows faint squares, and read words' letters go in even cells.
+     */
+    var gridMode: Boolean
+        get() = sp.getBoolean("gridMode", false)
+        set(v) = sp.edit().putBoolean("gridMode", v).apply()
 
     /** ↵ at the end of a list item starts the next with its number (or bullet) written in. */
     var autoNumber: Boolean
@@ -157,4 +190,22 @@ class Prefs(context: Context) {
     var buttonDoodles: Boolean
         get() = sp.getBoolean("buttonDoodles", true)
         set(v) = sp.edit().putBoolean("buttonDoodles", v).apply()
+
+    /** Ignore fingers on the page while the pen is near the screen (a resting palm can't scroll, zoom or swipe). */
+    var palmGuard: Boolean
+        get() = sp.getBoolean("palmGuard", true)
+        set(v) = sp.edit().putBoolean("palmGuard", v).apply()
+
+    /**
+     * Extra time to wait before writing joins the document when its last letters look like
+     * an i, j or t still waiting for a dot or a cross (ms; 0 turns it off).
+     */
+    var markWaitMs: Int
+        get() = sp.getInt("markWaitMs", 700)
+        set(v) = sp.edit().putInt("markWaitMs", v).apply()
+
+    /** The colour new drawings are made in (ARGB); null: the theme's drawing ink. */
+    var drawInk: Int?
+        get() = if (sp.contains("drawInk")) sp.getInt("drawInk", 0) else null
+        set(v) { sp.edit().apply { if (v == null) remove("drawInk") else putInt("drawInk", v) }.apply() }
 }

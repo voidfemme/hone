@@ -153,4 +153,30 @@ class DocTest {
         assertEquals("help gully hymn", j.words[0].firstRead)
         assertNull(j.words[0].text)
     }
+
+    @Test fun tabIndentIsKeptWhenAParagraphSplitsAndJoins() {
+        var d = doc(listOf(listOf("help", "gully", "hymn")))
+        d = d.breakBefore(d.paragraphs[0].items[2].id)
+        assertEquals(2, d.paragraphs.size)
+        d = d.withIndent(0, 1).withIndent(0, 1)
+        assertEquals(2, d.paragraphs[0].indent)
+        // clamped at both ends
+        assertEquals(0, d.withIndent(0, -5).paragraphs[0].indent)
+        assertEquals(MAX_INDENT, d.withIndent(0, 50).paragraphs[0].indent)
+        // splitting inside the paragraph keeps the level on both halves
+        val second = d.paragraphs[0].items[1].id
+        val split = d.breakBefore(second)
+        assertEquals(listOf(2, 2, 0), split.paragraphs.map { it.indent })
+        // an insert elsewhere doesn't lose it
+        val inserted = d.insert(Where.End, emptyList())
+        assertEquals(2, inserted.paragraphs[0].indent)
+    }
+
+    @Test fun joinWithPreviousMergesParagraphs() {
+        var d = doc(listOf(listOf("help", "gully", "hymn")))
+        d = d.breakBefore(d.paragraphs[0].items[1].id)
+        val j = d.joinWithPrevious(1)
+        assertEquals(listOf(listOf("help", "gully", "hymn")), texts(j))
+        assertEquals(d, d.joinWithPrevious(0))
+    }
 }

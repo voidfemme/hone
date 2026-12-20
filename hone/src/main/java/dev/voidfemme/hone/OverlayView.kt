@@ -99,11 +99,61 @@ class OverlayView(context: Context) : View(context) {
     var onCaretTap: ((x: Float, y: Float) -> Unit)? = null
     /**
      * The cursor in your fingers while it's dragged: drawn where you hold it (x, the
-     * bottom of its bar), a little lifted, free of the text; the caret shows where it
-     * will land. Null when nothing's being dragged.
+     * bottom of its bar), flat on the page like the caret (no lift, no shadow: it's an
+     * instrument, kept crisp); the caret shows where it will land. Null when nothing's
+     * being dragged.
      */
     var ghost: android.graphics.PointF? = null
-        set(v) { field = v; invalidate() }
+        set(v) {
+            val was = field
+            field = v
+            if (v != null && landing != null) { landing = null; landAnim?.cancel(); landAnim = null }   // caught again as it lands
+            else if (v != null && was == null) performHapticFeedback(HapticFeedbackConstants.GESTURE_START)
+            if (v == null) { landing = null; landAnim?.cancel(); landAnim = null; landFade = 1f }
+            invalidate()
+        }
+
+    private var landAnim: android.animation.ValueAnimator? = null
+    /** Where a dropped cursor is sliding from, while it lands. */
+    private var landing: android.graphics.PointF? = null
+
+    /**
+     * Lets go of the held cursor: it slides into the caret (where it landed in the text)
+     * and is the caret again. With no caret (dropped away from the text) it fades where it is.
+     */
+    fun dropGhost() {
+        val from = ghost ?: return
+        landAnim?.cancel()
+        landing = android.graphics.PointF(from.x, from.y)
+        performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
+        landAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = CursorMotion.DROP_MS
+            interpolator = android.view.animation.DecelerateInterpolator(1.5f)
+            addUpdateListener {
+                val p = it.animatedValue as Float
+                val f = landing ?: return@addUpdateListener
+                // read the caret each frame: the page may only place it a frame or two after the drop
+                val to = caret?.let { c -> android.graphics.PointF(c.left, c.bottom) }
+                if (to != null) ghostAt(f.x + (to.x - f.x) * p, f.y + (to.y - f.y) * p)
+                landFade = if (to == null) 1f - p else 1f
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (cancelled || landAnim !== a) return
+                    landAnim = null
+                    ghost = null   // it's the caret again
+                }
+            })
+            start()
+        }
+    }
+
+    /** How opaque a cursor fading away from the text is (1: fully). */
+    private var landFade = 1f
+    private fun ghostAt(x: Float, y: Float) { val g = ghost ?: return; g.set(x, y) }
 
     /** A faint ¶ where a new paragraph will start: x, baseline, and its height (px). */
     var pilcrow: Triple<Float, Float, Float>? = null
@@ -121,7 +171,6 @@ class OverlayView(context: Context) : View(context) {
     private val offPaint = Paint(textPaint).apply { color = Color.rgb(200, 110, 60) }
     private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60, 60, 120, 255) }
     private val caretPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val caretHalo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val caretPath = Path()
     private val pilcrowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -139,7 +188,6 @@ class OverlayView(context: Context) : View(context) {
         offPaint.typeface = Ui.serif
         selPaint.color = t.selection
         caretPaint.color = t.accent
-        caretHalo.color = HexColor.withAlpha(t.accent, 0x2e)
         pilcrowPaint.color = HexColor.withAlpha(t.text, 0x3a)
         pilcrowPaint.typeface = Ui.serif
         tickPaint.color = t.strong
@@ -147,7 +195,44 @@ class OverlayView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** Tables found among the drawings (on screen): they glow softly, brighter while being edited. */
+    var tables: List<RectF> = emptyList()
+        set(v) { field = v; syncGlow(); invalidate() }
+    var tablesActive = false
+    /** An open table (on screen): a finger that drags from inside it moves it up or down the page. */
+    var movableTable: RectF? = null
+    var onTableDrag: ((dx: Float, dy: Float, done: Boolean) -> Unit)? = null
+    private var draggingTable = false
+    private var glow = 0f
+    private var glowAnim: android.animation.ValueAnimator? = null
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    private fun syncGlow() {
+        if (tables.isEmpty()) { glowAnim?.cancel(); glowAnim = null; return }
+        if (glowAnim != null || !android.animation.ValueAnimator.areAnimatorsEnabled()) { glow = 0.6f; return }
+        // a slow breath, soft at both ends
+        glowAnim = android.animation.ValueAnimator.ofFloat(0.25f, 1f).apply {
+            duration = 1800; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            addUpdateListener { glow = it.animatedValue as Float; if (tables.isNotEmpty()) invalidate() }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() { glowAnim?.cancel(); glowAnim = null; super.onDetachedFromWindow() }
+
     override fun onDraw(canvas: Canvas) {
+        for (r in tables) {
+            val a = Ui.theme.accent
+            val k = if (tablesActive) 1f else glow
+            val pad = 6 * density
+            // wide and faint outside, narrower and brighter within: a glow
+            for ((w, alpha) in listOf(14f to 0x18, 9f to 0x28, 4f to 0x44)) {
+                glowPaint.strokeWidth = w * density
+                glowPaint.color = HexColor.withAlpha(a, (alpha * (0.5f + k)).toInt().coerceIn(0, 255))
+                canvas.drawRoundRect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad, 10 * density, 10 * density, glowPaint)
+            }
+        }
         // Find's matches: a soft wash, the current one stronger with a ring
         if (found.isNotEmpty()) {
             val t = Ui.theme
@@ -183,22 +268,23 @@ class OverlayView(context: Context) : View(context) {
             canvas.drawText("¶", x, y, pilcrowPaint)
         }
         ghost?.let { g ->
-            // a held cursor: a bar with its drop, a soft shadow under it as if lifted off the page
+            // a held cursor: the caret's bar and drop, flat and crisp, where you hold it
             val d = density
             val h = caret?.height() ?: (30 * d)
             val w = 3.5f * d
-            canvas.drawRoundRect(g.x - 9 * d, g.y - h - 6 * d, g.x + 9 * d, g.y + 20 * d, 9 * d, 9 * d, caretHalo)
+            val pa = caretPaint.alpha
+            caretPaint.alpha = (pa * landFade).toInt()
             canvas.drawRoundRect(g.x - w / 2, g.y - h, g.x + w / 2, g.y, w / 2, w / 2, caretPaint)
             val r = 6.5f * d
             canvas.drawCircle(g.x, g.y + 4 * d + r, r, caretPaint)
+            caretPaint.alpha = pa
         }
         caret?.let { c ->
-            // a rounded bar in the accent colour with a soft halo, and a drop hanging under
-            // the line pointing up at it, so it's easy to find among handwriting
+            // a rounded bar in the accent colour and a drop hanging under the line pointing
+            // up at it, so it's easy to find among handwriting (no halo: crisp edges only)
             val x = c.left
             val d = density
             val w = 3.5f * d
-            canvas.drawRoundRect(x - 6 * d, c.top - 3 * d, x + 6 * d, c.bottom + 3 * d, 6 * d, 6 * d, caretHalo)
             canvas.drawRoundRect(x - w / 2, c.top, x + w / 2, c.bottom, w / 2, w / 2, caretPaint)
             val r = 5.5f * d
             val cy = c.bottom + 4 * d + r
@@ -368,6 +454,7 @@ class OverlayView(context: Context) : View(context) {
                 selecting = false; scrolling = false
                 // starting on something already selected: this is a move, not a new selection
                 draggingSelection = onDrag != null && wordAt(e.x, e.y)?.key?.let { it in selected } == true
+                draggingTable = !draggingSelection && finger && onTableDrag != null && movableTable?.contains(e.x, e.y) == true
                 if (!draggingSelection) postDelayed(longPress, longPressMs)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -378,6 +465,10 @@ class OverlayView(context: Context) : View(context) {
                     ghost = android.graphics.PointF(e.x, e.y - 24 * density); onCaretDrag?.invoke(e.x, e.y - 24 * density, false); return true
                 }
                 if (!tracking) return true
+                if (draggingTable) {
+                    if (dragging || hypot(e.x - downX, e.y - downY) > slop) { dragging = true; removeCallbacks(longPress); onTableDrag?.invoke(e.x - downX, e.y - downY, false) }
+                    return true
+                }
                 if (draggingSelection) {
                     if (dragging || hypot(e.x - downX, e.y - downY) > slop) { dragging = true; onDrag?.invoke(e.x - downX, e.y - downY, false) }
                     return true
@@ -405,8 +496,9 @@ class OverlayView(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
                 if (draggingCaret) {
-                    draggingCaret = false; ghost = null
-                    if (caretMoved) onCaretDrag?.invoke(e.x, e.y - 24 * density, true) else onCaretTap?.invoke(e.x, e.y)
+                    draggingCaret = false
+                    if (caretMoved) { onCaretDrag?.invoke(e.x, e.y - 24 * density, true); dropGhost() }
+                    else { ghost = null; onCaretTap?.invoke(e.x, e.y) }
                     return true
                 }
                 if (scrolling) {
@@ -422,6 +514,15 @@ class OverlayView(context: Context) : View(context) {
                     selecting = false; tracking = false; dragging = false
                     onLongPress?.let { cb -> words.firstOrNull { it.key in selected }?.let(cb) }
                     return true
+                }
+                if (draggingTable) {
+                    draggingTable = false
+                    if (dragging) {
+                        onTableDrag?.invoke(e.x - downX, e.y - downY, true)
+                        tracking = false; dragging = false
+                        return true
+                    }
+                    // a tap inside the table (no drag): as any tap
                 }
                 if (draggingSelection) {
                     draggingSelection = false
@@ -443,7 +544,8 @@ class OverlayView(context: Context) : View(context) {
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPress); tracking = false; scrolling = false; selecting = false; draggingCaret = false; ghost = null
                 if (draggingSelection && dragging) onDrag?.invoke(0f, 0f, true)
-                draggingSelection = false
+                if (draggingTable && dragging) onTableDrag?.invoke(0f, 0f, true)
+                draggingSelection = false; draggingTable = false
             }
         }
         return true
@@ -452,4 +554,13 @@ class OverlayView(context: Context) : View(context) {
     /** The selected words' text, a space between words and a newline between lines. */
     fun selectedText(): String = words.filter { it.key in selected }.groupBy { it.line }.toSortedMap().values
         .joinToString("\n") { ws -> ws.joinToString(" ") { it.info?.text ?: "…" } }
+}
+
+/**
+ * How the cursor moves when it's picked up and put down, in one place so everything
+ * that carries it (dragging the caret, the toolbar's cursor, a cursor tray) feels the same.
+ */
+object CursorMotion {
+    /** Sliding into the caret when let go. No lift, no shadow, no bounce anywhere: it's an instrument. */
+    const val DROP_MS = 200L
 }

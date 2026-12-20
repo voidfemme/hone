@@ -34,7 +34,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Finds out what ML Kit's gesture and shape models recognize. Draw something; after
+ * Ink analysis (was the gesture tester). While you write, the side panel graphs the pen's
+ * position, velocity and acceleration over time, the shape's Fourier spectrum and the
+ * writing rhythm ([AnalysisView]).
+ *
+ * It also still finds out what ML Kit's gesture and shape models recognize. Draw something; after
  * a short pause it's sent to the chosen model and the candidates come back with
  * their scores (lower = more likely; some models give none). Everything you try is
  * tallied and logged, and the log can be copied out.
@@ -62,6 +66,7 @@ class GestureActivity : ComponentActivity() {
     private var tries = 0
 
     private val recognizeTask = Runnable { recognize() }
+    private val live = LiveInk()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,13 +96,15 @@ class GestureActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             val p = Ui.dpi(context, 16f)
             setPadding(p, p, p, p)
+            addView(Ui.header(context, "Analysis"))
+            addView(AnalysisView(context).also { it.attach(live) })
             addView(Ui.header(context, "Model"))
             addView(status)
             addView(Ui.header(context, "Latest"))
             addView(latest)
             addView(Ui.row(context,
                 Ui.button(context, "Recognize now") { main.removeCallbacks(recognizeTask); recognize() },
-                Ui.button(context, "Clear") { strokes.clear(); canvas?.setStrokes(emptyList()) },
+                Ui.button(context, "Clear") { strokes.clear(); canvas?.setStrokes(emptyList()); live.clear() },
             ))
             addView(Ui.header(context, "Seen so far"))
             addView(tally)
@@ -110,9 +117,10 @@ class GestureActivity : ComponentActivity() {
                 "a line down or across, an arrow, a check mark, a pigtail loop, a bracket. Try them small and large."))
         }
         val sidePanel = Ui.panel(ScrollView(this).apply { addView(side) })
+        title = "Ink analysis"
 
         val paper = PaperView(this)
-        val penFrame = PenFrame(this)
+        val penFrame = PenFrame(this).apply { onMotion = { e -> live.feed(e) } }
         val content = FrameLayout(this).apply {
             addView(paper, FrameLayout.LayoutParams(-1, -1))
             addView(penFrame, FrameLayout.LayoutParams(-1, -1))
@@ -222,6 +230,7 @@ class GestureActivity : ComponentActivity() {
 
     private fun show(usedTag: String, count: Int, candidates: List<Pair<String, Float?>>) {
         recognizedLast = true
+        live.resetOnNextDown = true   // the analysis starts over with the next drawing too
         tries++
         val lines = candidates.mapIndexed { i, (t, sc) ->
             String.format(Locale.ROOT, "%d  %-18s %s", i + 1, t.ifEmpty { "(empty)" }, sc?.let { String.format(Locale.ROOT, "%7.3f", it) } ?: "")

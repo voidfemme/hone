@@ -123,6 +123,30 @@ class LetterLibrary {
         return merged
     }
 
+    /**
+     * Averages worked out again from the samples, from scratch: for after a lot of
+     * deleting or moving, so no form lingers from samples that are gone. Returns how
+     * many forms there are now.
+     */
+    fun rebuild(): Int {
+        cache.clear(); pairwise.clear(); shapeCache.clear(); members.clear()
+        version++
+        return chars.sumOf { variants(it).size }
+    }
+
+    /**
+     * [these] samples (found by identity) filed under [char] instead: for a letter cut
+     * out and labelled wrong. They count as checked by you. Returns how many moved.
+     */
+    fun relabel(these: List<LetterSample>, char: String): Int {
+        val group = these.filter { s -> samples.any { it === s } && s.char != char }
+        if (group.isEmpty() || char.isEmpty()) return 0
+        remove { s -> group.any { it === s } }
+        var n = 0
+        for (s in group) if (add(s.copy(char = char, confirmed = true))) n++
+        return n
+    }
+
     /** Variants of [char], most common first. Empty if you've never written it. */
     fun variants(char: String): List<Template> = cache.getOrPut(char) { buildVariants(samples(char)) }
 

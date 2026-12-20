@@ -41,6 +41,8 @@ class SettingsPanel(
         fun openGestures()
         fun timingLogChanged(on: Boolean)
         fun clearTimingLogs()
+        /** The palm guard was turned on or off. */
+        fun palmGuardChanged(on: Boolean) {}
     }
 
     /** The sections, each its own page behind a tab. */
@@ -145,8 +147,15 @@ class SettingsPanel(
         strength("Word spacing", { it.cleanup.spacing }) { x, v -> x.copy(cleanup = x.cleanup.copy(spacing = v)) }
         strength("Even out pressure", { it.cleanup.pressure }) { x, v -> x.copy(cleanup = x.cleanup.copy(pressure = v)) }
         note("Pressure only shows if the renderer draws thicker where you press harder.")
-        strength("Monospace", { it.cleanup.monospace }) { x, v -> x.copy(cleanup = x.cleanup.copy(monospace = v)) }
-        note("Monospace moves letters of words that have been read (Read), so they need text first.")
+        col.addView(Ui.check(context, "Grid mode: words on an even grid, sums line up", prefs.gridMode) { on ->
+            prefs.gridMode = on
+            // letters in even cells too, fully, unless you'd already set how much
+            if (on && t.cleanup.monospace == 0.0) t = t.copy(cleanup = t.cleanup.copy(monospace = 1.0))
+            if (!on) t = t.copy(cleanup = t.cleanup.copy(monospace = 0.0))
+            refresh(); host.docChanged()
+        })
+        strength("Letters in even cells", { it.cleanup.monospace }) { x, v -> x.copy(cleanup = x.cleanup.copy(monospace = v)) }
+        note("Grid mode puts words on a grid of the cell width below, so columns of figures line up; lines of nothing but numbers line up on the right, like a sum. Letters move into even cells once a word has been read.")
         Ui.slider(context, "Cell width", 0.7, 2.2, t.cleanup.cellWidth, { String.format(Locale.ROOT, "%.2f xh", it) }) { v ->
             t = t.copy(cleanup = t.cleanup.copy(cellWidth = v))
         }.let { (row, s) -> col.addView(row); setters.add { s(t.cleanup.cellWidth) }; cellRow = row }
@@ -207,11 +216,15 @@ class SettingsPanel(
         docSlider("Letter size", 4.0, 48.0, { prefs.docXhDp }, { prefs.docXhDp = it }, "%.0f dp")
         docSlider("Line spacing", 2.2, 6.0, { prefs.docLineSpacing }, { prefs.docLineSpacing = it }, "%.1f xh")
         docSlider("Margins", 0.5, 8.0, { prefs.docMargin }, { prefs.docMargin = it }, "%.1f xh")
+        docSlider("Fixed text width (0 fills the screen)", 0.0, 90.0, { prefs.docColumn }, { prefs.docColumn = if (it < 8f) 0f else it }, "%.0f xh")
         docSlider("Paragraph gap", 0.0, 4.0, { prefs.docParagraphGap }, { prefs.docParagraphGap = it }, "%.1f xh")
         docSlider("First-line indent", 0.0, 6.0, { prefs.docIndent }, { prefs.docIndent = it }, "%.1f xh")
         col.addView(Ui.check(context, "Ruled lines, like a notebook", prefs.ruled) { prefs.ruled = it; host.docChanged() })
         col.addView(Ui.check(context, "Number the next list item for me", prefs.autoNumber) { prefs.autoNumber = it })
+        col.addView(Ui.check(context, "Vary typed handwriting (a different take of each letter)", prefs.sp.getBoolean("typedVariation", true)) { prefs.sp.edit().putBoolean("typedVariation", it).apply() })
         col.addView(Ui.check(context, "Words glide into place", prefs.animate) { prefs.animate = it })
+        col.addView(Ui.check(context, "Use the word list (keep and type only words that are in it)", prefs.dictionaryOnly) { prefs.dictionaryOnly = it })
+        note("Typed words: in your hand, or set in a typeface (serif, sans, mono, cursive). Pick it beside the typing field.")
         col.addView(Ui.check(context, "Show the gesture margin (↑ ↓ for an empty line)", prefs.showMargin) { prefs.showMargin = it; host.docChanged() })
 
         section("Scrollbar")
@@ -271,6 +284,8 @@ class SettingsPanel(
         col.addView(Ui.check(context, "Re-clean after a pause", prefs.autoClean) { prefs.autoClean = it })
         col.addView(Ui.check(context, "Learn letters as you write", prefs.learn) { prefs.learn = it })
         col.addView(Ui.check(context, "Pen side button draws doodles", prefs.buttonDoodles) { prefs.buttonDoodles = it })
+        col.addView(Ui.check(context, "Ignore fingers on the page while the pen is near", prefs.palmGuard) { prefs.palmGuard = it; host.palmGuardChanged(it) })
+        col.addView(Ui.check(context, "Wait a little longer for i dots and t crosses", prefs.markWaitMs > 0) { prefs.markWaitMs = if (it) 700 else 0 })
 
         section("Timing log")
         col.addView(Ui.muted(context, "Records what you do, the work it sets off and how long each part takes, to find what's slow. " +
@@ -296,7 +311,7 @@ class SettingsPanel(
         col.addView(modelInfo)
         col.addView(Ui.row(context,
             Ui.button(context, "Download / check models") { host.downloadModels() },
-            Ui.button(context, "Gesture tester") { host.openGestures() },
+            Ui.button(context, "Ink analysis") { host.openGestures() },
         ))
 
         use("App")
@@ -326,7 +341,7 @@ class SettingsPanel(
 
     private fun refreshEnabled() {
         val x = t
-        Ui.enable(cellRow, x.cleanup.monospace > 0)
+        Ui.enable(cellRow, x.cleanup.monospace > 0 || prefs.gridMode)
         Ui.enable(blendRow, x.target.source == TargetSource.BLEND)
         Ui.enable(halfLifeRow, x.target.source != TargetSource.PAGE)
         Ui.enable(slantRow, x.target.manualSlantDeg != null)

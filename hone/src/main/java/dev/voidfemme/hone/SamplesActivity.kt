@@ -140,6 +140,8 @@ class SamplesActivity : ComponentActivity() {
     private var canvas: InkCanvas? = null
     private lateinit var host: FrameLayout
     private lateinit var cuts: CutView
+    /** Baseline, x-height and ascender lines to write against (see [GuideView]). */
+    private lateinit var guides: GuideView
     private lateinit var prompt: TextView
     private lateinit var info: TextView
     private val strokes = ArrayList<InkStroke>()
@@ -152,6 +154,9 @@ class SamplesActivity : ComponentActivity() {
     private var checking = false
     /** Accept, and the return-mark section, wait until they're done. */
     private lateinit var busy: Busy
+    /** Live analysis of what you're writing (f(t), Fourier, rhythm); shown with the Analysis button. */
+    private val live = LiveInk()
+    private lateinit var analysis: View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -171,12 +176,23 @@ class SamplesActivity : ComponentActivity() {
             typeface = Ui.serif
             setPadding(0, Ui.dpi(context, 10f), 0, 0)
         }
-        info = Ui.muted(this, "Write the word once, in your normal hand, then tap Check. In the check view, pinch to zoom.").apply { gravity = Gravity.CENTER }
+        info = Ui.muted(this, "Write the word once, in your normal hand, between the guide lines (letters like a, e, o as tall as the x-height line), then tap Check. In the check view, pinch to zoom.").apply { gravity = Gravity.CENTER }
         cuts = CutView(this)
+        guides = GuideView(this, Ui.dp(this, prefs.docXhDp).toFloat()).apply { visibility = if (sp.getBoolean("sampleGuides", true)) View.VISIBLE else View.GONE }
         val cover = BusyOverlay(this)
-        host = FrameLayout(this).apply {
+        analysis = Ui.panel(android.widget.ScrollView(this).apply {
+            val p = Ui.dpi(context, 10f)
+            addView(AnalysisView(context).also { it.attach(live); it.setPadding(p, p, p, p) })
+        }).apply { visibility = if (getSharedPreferences("hone", MODE_PRIVATE).getBoolean("samplesAnalysis", false)) View.VISIBLE else View.GONE }
+        // a resting palm doesn't zoom the check view or move boundaries while the pen is near
+        host = PalmGuard(this).apply {
+            guarding = prefs.palmGuard
+            onMotion = { e -> live.feed(e) }
             addView(PaperView(context), FrameLayout.LayoutParams(-1, -1))
+            addView(guides, FrameLayout.LayoutParams(-1, -1))
             addView(cuts, FrameLayout.LayoutParams(-1, -1))
+            val m = Ui.dpi(context, 12f)
+            addView(analysis, FrameLayout.LayoutParams(Ui.dpi(context, 340f), -2, Gravity.END or Gravity.TOP).apply { setMargins(m, m, m, m) })
             addView(cover, FrameLayout.LayoutParams(-1, -1))   // stays on top of the canvas added below
         }
         val bar = Ui.bar(this).apply {
@@ -207,7 +223,18 @@ class SamplesActivity : ComponentActivity() {
             }
             addView(Ui.segment(context, *modeButtons.toTypedArray()))
             addView(Ui.divider(context))
+            addView(Ui.button(context, "Guides") {
+                val on = guides.visibility != View.VISIBLE
+                guides.visibility = if (on) View.VISIBLE else View.GONE
+                sp.edit().putBoolean("sampleGuides", on).apply()
+            })
             addView(Ui.button(context, "Letters") { startActivity(android.content.Intent(this@SamplesActivity, LibraryActivity::class.java)) })
+            addView(Ui.button(context, "Analysis") { b ->
+                val on = analysis.visibility != View.VISIBLE
+                analysis.visibility = if (on) View.VISIBLE else View.GONE
+                Ui.setActive(b, on)
+                getSharedPreferences("hone", MODE_PRIVATE).edit().putBoolean("samplesAnalysis", on).apply()
+            }.also { Ui.setActive(it, analysis.visibility == View.VISIBLE) })
         }
         busy = Busy(cover, bar)
         val root = Ui.bar(this).apply {
@@ -231,7 +258,7 @@ class SamplesActivity : ComponentActivity() {
         c.strokeWidth = Ui.dp(this, prefs.strokeWidthDp)
         c.drawWithFinger = false
         c.listener = InkListener { s -> strokes.add(s); cuts.clear() }
-        host.addView(c.view, 1, FrameLayout.LayoutParams(-1, -1))   // above the paper, under the check view
+        host.addView(c.view, 2, FrameLayout.LayoutParams(-1, -1))   // above the paper and guides, under the check view
         canvas = c
         showPrompt()
     }
@@ -258,6 +285,7 @@ class SamplesActivity : ComponentActivity() {
         checking = false
         strokes.clear()
         canvas?.clear()
+        live.clear()
         cuts.clear()
         checked.clear()
         expected = 0
@@ -356,6 +384,11 @@ class SamplesActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        if (::host.isInitialized) (host as? PalmGuard)?.onHover(ev)
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
     override fun onResume() {
         super.onResume()
         Perf.resumed()
@@ -370,6 +403,39 @@ class SamplesActivity : ComponentActivity() {
     override fun onDestroy() {
         canvas?.release()
         super.onDestroy()
+    }
+
+    /**
+     * Size guides behind the writing area: a baseline, an x-height line and lines for
+     * ascenders and descenders, at the size your document letters use (Settings). Writing
+     * the same size against them each time teaches the app how big your marks are
+     * relative to each other: a tall l against a short e, a descender against a baseline.
+     * Drawn under the ink, and ignored by touches.
+     */
+    private class GuideView(context: Context, private val xh: Float) : View(context) {
+        private val d = resources.displayMetrics.density
+        private val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f * d; color = dev.voidfemme.hone.core.HexColor.withAlpha(Ui.theme.labels, 0x90) }
+        private val faint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeWidth = 1f * d; color = dev.voidfemme.hone.core.HexColor.withAlpha(Ui.theme.labels, 0x50)
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(8 * d, 6 * d), 0f)
+        }
+        private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11 * d; color = dev.voidfemme.hone.core.HexColor.withAlpha(Ui.theme.labels, 0xa0); typeface = Ui.serif }
+
+        override fun onDraw(c: Canvas) {
+            // the lines never take more than a fifth of the height each, so they fit a small screen too
+            val u = minOf(xh, height / 6f)
+            val y0 = height * 0.62f
+            fun line(y: Float, p: Paint, label: String) {
+                c.drawLine(0f, y, width.toFloat(), y, p)
+                c.drawText(label, 8 * d, y - 3 * d, text)
+            }
+            line(y0 - 2f * u, faint, "ascenders, capitals")
+            line(y0 - u, faint, "x-height: a e o n")
+            line(y0, base, "baseline")
+            line(y0 + u, faint, "descenders: g y p")
+        }
+
+        override fun onTouchEvent(e: MotionEvent) = false
     }
 
     /**

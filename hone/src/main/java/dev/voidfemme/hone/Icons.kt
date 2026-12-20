@@ -58,6 +58,8 @@ object Icons {
         "home" to Icon(listOf("M4 4 H10 V10 H4 Z", "M14 4 H20 V10 H14 Z", "M4 14 H10 V20 H4 Z", "M14 14 H20 V20 H14 Z")),
         "tag" to Icon(listOf("M3 12 V4 H11 L20 13 L13 20 Z"), dots = listOf(Triple(7.5f, 8f, 1.4f))),
         "export" to Icon(listOf("M12 15 V3", "M7 8 L12 3 L17 8", "M5 13 V20 H19 V13")),
+        // a pin
+        "pin" to Icon(listOf("M9 4 H15 L14 11 L17 14 H7 L10 11 Z", "M12 14 V21")),
         "edit" to Icon(listOf("M4 20 H8 L19 9 L15 5 L4 16 Z", "M13 7 L17 11")),
     )
 

@@ -125,10 +125,21 @@ class WordInk(
                 val inkBelow = cx < bodyEnd && mainPts.any { (x, y) -> kotlin.math.abs(x - cx) <= 0.2 * xh && y <= ch - 0.3 }
                 if (inkBelow) marks.add(m) else own.add(m)
             }
-            if (own.isEmpty()) return from(word, metrics)
-            // main strokes keep the order you wrote them; each mark goes before the first
-            // main stroke that starts to its right
-            val ordered = ArrayList<InkStroke>(word.main)
+            // main strokes keep the order you wrote them, except one added afterwards wholly to
+            // the left of what came before (an opening bracket or quote put in after the word):
+            // it goes first, where it's read
+            val ordered = ArrayList<InkStroke>()
+            for (s in word.main) {
+                val hi = s.points.maxOf { dx(it.vec()) }
+                val at = ordered.indexOfFirst { o -> o.points.minOf { dx(it.vec()) } > hi }
+                if (at < 0) ordered.add(s) else ordered.add(at, s)
+            }
+            if (own.isEmpty()) {
+                if (ordered == word.main) return from(word, metrics)
+                val base = fromPaths(ordered.map { it.points.vecs() }, metrics)
+                return WordInk(base.points, base.strokeStart, base.norm, base.metrics, base.originX, ordered, word.minor)
+            }
+            // each mark goes before the first main stroke that starts to its right
             for (m in own.sortedBy { s -> s.points.minOf { dx(it.vec()) } }) {
                 val cx = m.points.sumOf { dx(it.vec()) } / m.points.size
                 val at = ordered.indexOfFirst { s -> s !in own && s.points.minOf { dx(it.vec()) } > cx }
@@ -260,6 +271,12 @@ class AlignCache(val ink: WordInk, val library: LetterLibrary?, val params: Alig
  */
 object Aligner {
 
+    /** Symbols written apart from the letters, never joined to them. */
+    fun symbolNeedsOwnStrokes(c: Char): Boolean = Letters.isSymbol(c) && c !in "-–—_~"
+
+    private fun startsStroke(ink: WordInk, i: Int) = i <= 0 || i >= ink.size || ink.strokeStart[i]
+    private fun endsStroke(ink: WordInk, i: Int) = i >= ink.size || ink.strokeStart[i]
+
     /** Settings for prompted words: the text is certainly what was written. */
     val PROMPT = AlignParams(missPenalty = 12.0)
 
@@ -300,6 +317,10 @@ object Aligner {
             // the next letter
             if (j < L) for (m2 in m + 1 until M) {
                 if (lenOf(cuts[m], cuts[m2]) > params.maxLetterPath) break
+                // punctuation and symbols are strokes of their own: one squeezed into the last
+                // points of a letter's tail (". " on the end of an "e") was the Samples page's
+                // boundary glitch, and pushed every letter after it along
+                if (symbolNeedsOwnStrokes(chars[j].value) && !(startsStroke(ink, cuts[m]) && endsStroke(ink, cuts[m2]))) continue
                 // skip the shape comparison when even its cheapest outcome can't win here
                 if (here + scores.floor(chars[j].value, cuts[m], cuts[m2]) >= dp[j + 1][m2]) continue
                 val c = scores.score(chars[j].value, cuts[m], cuts[m2]).cost
@@ -585,6 +606,12 @@ object Reader {
      */
     val READ = AlignParams(unknownShape = 0.35)
 
+    /**
+     * A whole-word distance ([WordMatch], about x-heights apart) times this is a score like
+     * an alignment's. Tuned on your corrected words (Dec 2026).
+     */
+    const val WORD_SCALE = 16.0
+
     /** Ink per letter, in x-heights (the median over your confirmed words). */
     const val INK_PER_LETTER = 1.07
 
@@ -632,6 +659,9 @@ object Reader {
         preferFactor: Double = 0.85,
         params: AlignParams = READ,
         symbolInk: (() -> WordInk)? = null,
+        /** Your whole-word writings ([WordMatch]): a reading that looks like yours of the same word scores by that too. */
+        words: WordMatch.Index? = null,
+        wordScale: Double = WORD_SCALE,
     ): List<Scored> {
         val out = ArrayList<Scored>()
         val cache = AlignCache(ink, library, params)   // letters shared between readings are scored once
@@ -646,6 +676,8 @@ object Reader {
             val letters = r.text.any { it.isLetterOrDigit() }
             if (letters && a.missingCount * 2 > a.letterCount) continue
             var score = (if (letters) a.normalizedCost else minOf(a.normalizedCost, cutoff(r.text))) + lengthCost(r.text, ink) + 0.05 * r.rank
+            // as a whole shape it may be plainly one of your words, however its letters align
+            words?.distance(ink, r.text)?.let { d -> score = minOf(score, wordScale * d + 0.05 * r.rank) }
             if (preferScript != null && Script.of(r.text) == preferScript) score *= preferFactor
             out.add(Scored(r, a, score, useInk))
         }

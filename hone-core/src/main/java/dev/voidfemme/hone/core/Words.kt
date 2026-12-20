@@ -32,14 +32,24 @@ class WordLibrary {
         samples.add(if (resampled) s else s.copy(strokes = s.strokes.map { resampleSpacing(it, spacing) }))
         val mine = samples.filter { it.text == s.text }
         if (mine.size > maxPerWord) samples.remove(mine.first())
-        cache.remove(s.text)
+        changed(s.text)
         return true
     }
+
+    private val versions = HashMap<String, Int>()
+    private fun changed(text: String) { cache.remove(text); versions[text] = (versions[text] ?: 0) + 1; version++ }
+
+    /** Changes each time [text]'s samples do, so what's worked out from them can be kept until then. */
+    fun version(text: String): Int = versions[text] ?: 0
+
+    /** Changes each time any word's samples do. */
+    var version: Int = 0
+        private set
 
     fun remove(predicate: (WordSample) -> Boolean) {
         val gone = samples.filter(predicate)
         samples.removeAll(gone.toSet())
-        gone.forEach { cache.remove(it.text) }
+        gone.forEach { changed(it.text) }
     }
 
     /**
@@ -56,6 +66,29 @@ class WordLibrary {
         }
         return t?.takeIf { it.count >= minSamples }
     }
+
+    /** [these] samples (by identity) kept under [text] instead: for a word that was filed under the wrong text. */
+    fun relabel(these: List<WordSample>, text: String): Int {
+        val group = these.filter { s -> samples.any { it === s } && s.text != text }
+        if (group.isEmpty() || text.isBlank()) return 0
+        remove { s -> group.any { it === s } }
+        var n = 0
+        for (s in group) if (store(s.copy(text = text), resampled = true)) n++
+        return n
+    }
+
+    /**
+     * One of your actual writings of [text] picked at random (not the average of them),
+     * or null with fewer than [minSamples]. Only ones with the most common stroke count,
+     * like [template], so a version with an extra pen lift doesn't turn up by accident.
+     */
+    fun randomSample(text: String, random: kotlin.random.Random, minSamples: Int = 1): WordSample? {
+        val group = samples(text).groupBy { it.strokes.size }.maxByOrNull { it.value.size }?.value ?: return null
+        return if (group.size >= minSamples) group[random.nextInt(group.size)] else null
+    }
+
+    /** The samples [template] averages (those with its stroke count), for weighing each one's part in it. */
+    fun samplesOf(template: WordTemplate): List<WordSample> = samples(template.text).filter { it.strokes.size == template.strokes.size }
 
     /** Mean DTW distance stroke by stroke; infinite when stroke counts differ. */
     fun distance(a: WordSample, b: WordSample): Double {

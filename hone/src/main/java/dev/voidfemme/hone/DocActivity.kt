@@ -12,6 +12,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -25,6 +27,11 @@ import dev.voidfemme.hone.core.corrected
 import dev.voidfemme.hone.core.steadyMetrics
 import dev.voidfemme.hone.core.DocBox
 import dev.voidfemme.hone.core.DocFigure
+import dev.voidfemme.hone.core.Tables
+import dev.voidfemme.hone.core.DocTable
+import dev.voidfemme.hone.core.TableGrid
+import dev.voidfemme.hone.core.inkBox
+import dev.voidfemme.hone.core.DocMeta
 import dev.voidfemme.hone.core.DocItem
 import dev.voidfemme.hone.core.DocWord
 import dev.voidfemme.hone.core.DocWrite
@@ -49,7 +56,15 @@ import dev.voidfemme.hone.core.Styling
 import dev.voidfemme.hone.core.Underlines
 import dev.voidfemme.hone.core.tagsToStyles
 import dev.voidfemme.hone.core.title
+import dev.voidfemme.hone.core.WordText
+import dev.voidfemme.hone.core.toSvg
+import dev.voidfemme.hone.core.toMarkdown
+import dev.voidfemme.hone.core.toPlainTextWithTags
+import dev.voidfemme.hone.core.allTags
+import dev.voidfemme.hone.core.DocTags
 import dev.voidfemme.hone.core.Lists
+import dev.voidfemme.hone.core.MAX_INDENT
+import dev.voidfemme.hone.core.Paragraph
 import dev.voidfemme.hone.core.Typing
 import dev.voidfemme.hone.core.isMade
 import dev.voidfemme.ink.InkCanvas
@@ -79,6 +94,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
 
     private var canvas: InkCanvas? = null
     private lateinit var penFrame: PenFrame
+    private lateinit var pageGuard: PalmGuard
     private lateinit var paper: PaperView
     private lateinit var root: LinearLayout
     private lateinit var cover: BusyOverlay
@@ -146,6 +162,10 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private val saveTask = Runnable { save() }
     private val cleanTask = Runnable { requestClean() }
     private val readTask = Runnable { requestRead(manual = false) }
+    private lateinit var tagsDrawer: TagsDrawer
+    private val settleTags = Runnable { tagsDrawer.settle() }
+    /** The meta the drawer shows now (it's redrawn when the document's changes, whoever changed it). */
+    private var tagsShown: DocMeta? = null
     private val commitTask = Runnable { commitPending() }
 
     /** The scrollbar, with heading marks; and the outline, a panel of headings that slides in from the left. */
@@ -158,6 +178,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             when {
                 // the find bar is a card too: closing it ends finding
                 cards.isOpen -> { cards.closeTop(); if (findOpen && !cards.isOpen) closeFind() }
+                tableBar != null -> endTableEdit()
                 outline.visibility == View.VISIBLE -> toggleOutline()
                 rewriting != null -> cancelRewrite()
                 caret != null -> { caret = null; returns = 0; status(""); display() }
@@ -171,8 +192,9 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     }
 
     private fun updateBack() {
-        back.isEnabled = cards.isOpen || rewriting != null || caret != null || panel.visibility == View.VISIBLE || trail.isNotEmpty() ||
+        back.isEnabled = cards.isOpen || tableBar != null || rewriting != null || caret != null || panel.visibility == View.VISIBLE || trail.isNotEmpty() ||
             outline.visibility == View.VISIBLE || wordLayer.selected.isNotEmpty()
+        syncTray()
     }
 
     // ======================================================================
@@ -191,18 +213,20 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         Ui.theme = prefs.theme
         val converted = Perf.part("convert_pages") { engine.store.convertPages() }
         val ids = DocIo.ids(engine.store)
-        val asked = intent?.getStringExtra(HomeActivity.DOC)
+        val asked = intent?.getStringExtra(DOC)
         startup.put("docs", ids.size)
-        val first = asked ?: prefs.lastPage?.replace("page-", "doc-")?.takeIf { it in ids } ?: ids.lastOrNull() ?: DocIo.newId(engine.store)
+        // the app opens on the root document (the index of the wiki), every time
+        val first = asked ?: rootId(ids)
 
         paper = PaperView(this)
-        cards = CardLayer(this).apply { onChange = { updateBack() } }
+        // another card or menu opening puts the selection menu away; it comes back when that closes
+        cards = CardLayer(this).apply { onChange = { updateBack(); if (::selectionMenu.isInitialized) updateSelectionMenu() } }
         onBackPressedDispatcher.addCallback(this, back)
         penFrame = PenFrame(this)
         wordLayer = OverlayView(this).apply {
             onSelection = { Perf.input("select", "n" to selected.size, mergeMs = 400); updateSelectionMenu(); updateBack() }
             onLongPress = { Perf.input("long_press"); updateSelectionMenu() }
-            onTapEmpty = { x, y -> Perf.input("tap_text"); placeCaret(x, y) }
+            onTapEmpty = { x, y -> if (!tapTable(x, y)) { Perf.input("tap_text"); placeCaret(x, y) } }
             onCaretDrag = { x, y, done -> dropCaret(x, y, done) }
             onCaretTap = { x, y -> caretMenu(x, y) }
             onScroll = { dy -> Perf.input("scroll", mergeMs = 500); scroll -= dy; display() }
@@ -210,6 +234,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             onTapWord = { w -> tapLink(w.key) || toggleTodo(w.key) }
             onTwoFinger = { scale, dy -> twoFinger(scale, dy) }
             onDrag = { dx, dy, done -> dragSelection(dx, dy, done) }
+            onTableDrag = { dx, dy, done -> dragTable(dx, dy, done) }
             applyTheme(Ui.theme)
         }
         panel = SettingsPanel(this, prefs, this).apply { visibility = View.GONE }
@@ -236,12 +261,23 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         }
         Ui.panel(outline)
 
+        tagsDrawer = TagsDrawer(this).apply {
+            onWritten = { writeTags(it) }
+            onChip = { editTag(it) }
+            onType = { typeTag() }
+        }
         content = FrameLayout(this).apply {
-            addView(paper, FrameLayout.LayoutParams(-1, -1))
-            addView(docInk, FrameLayout.LayoutParams(-1, -1))
-            addView(penFrame, FrameLayout.LayoutParams(-1, -1))
-            addView(wordLayer, FrameLayout.LayoutParams(-1, -1))
-            addView(rail, FrameLayout.LayoutParams(-1, -1))   // takes only finger touches in its strip at the right
+            // the page's layers, inside a guard that keeps a resting palm off them while the pen is near
+            pageGuard = PalmGuard(context).apply {
+                guarding = prefs.palmGuard
+                addView(paper, FrameLayout.LayoutParams(-1, -1))
+                addView(docInk, FrameLayout.LayoutParams(-1, -1))
+                addView(penFrame, FrameLayout.LayoutParams(-1, -1))
+                addView(wordLayer, FrameLayout.LayoutParams(-1, -1))
+                addView(rail, FrameLayout.LayoutParams(-1, -1))   // takes only finger touches in its strip at the right
+            }
+            addView(pageGuard, FrameLayout.LayoutParams(-1, -1))
+            addView(tagsDrawer, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))   // pulls down over the top of the page
             val m = Ui.dpi(context, 12f)
             addView(outline, FrameLayout.LayoutParams(Ui.dpi(context, 340f), -1, Gravity.START).apply { setMargins(m, m, m, m) })
             addView(panel, FrameLayout.LayoutParams(Ui.dpi(context, 420f), -1, Gravity.END).apply { setMargins(m, m, m, m) })
@@ -269,9 +305,12 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             addView(statusRow)
             addView(View(context).apply { tag = Ui.Role(Ui.Kind.DIVIDER); Ui.style(this) }, LinearLayout.LayoutParams(-1, maxOf(1, Ui.dpi(context, 1f) / 2)))
             addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(View(context).apply { tag = Ui.Role(Ui.Kind.DIVIDER); Ui.style(this) }, LinearLayout.LayoutParams(-1, maxOf(1, Ui.dpi(context, 1f) / 2)))
+            addView(editBar())
             setOnApplyWindowInsetsListener { v, insets ->
                 val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                v.setPadding(i.left, i.top, i.right, i.bottom)
+                // the keyboard lifts the page and bars (the window doesn't resize itself)
+                v.setPadding(i.left, i.top, i.right, maxOf(i.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom))
                 WindowInsets.CONSUMED
             }
         }
@@ -290,7 +329,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun toolbar() = Ui.bar(this).apply {
         setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 6f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
         addView(Ui.segment(context,
-            Icons.button(context, "home", "All documents") { goHome() },
+            Icons.button(context, "home", "Index (the root document)") { goHome() },
+            Icons.button(context, "find", "Search documents") { searchDocs() },
             Icons.button(context, "prev", "Previous document") { switchDoc(-1) },
             Ui.label(context, "", 15f).also { pageLabel = it; it.typeface = Ui.serif },
             Icons.button(context, "next", "Next document") { switchDoc(+1) },
@@ -317,13 +357,176 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         addView(Ui.dot(context))
         addView(Ui.segment(context,
             Icons.button(context, "read", "Read the document now") { requestRead(manual = true) },
-            Icons.button(context, "type", "Type, written in your hand") { askType() },
+            // while rewriting a selection, typed words replace it (rather than going in at the end)
+            Icons.button(context, "type", "Type, written in your hand") { typeButton() },
             Icons.button(context, "find", "Find and replace") { openFind() },
-            cursorHandle(context),
             Icons.button(context, "undo", "Undo") { undoLast() },
             Icons.button(context, "more", "More") { more(it) },
             Icons.button(context, "settings", "Settings") { togglePanel() },
         ))
+    }
+
+    // ---------- the bottom bar: the cursor's tray, Tab, delete and return ----------
+
+    private var trayHandle: View? = null
+    private var trayShowsCaret = false
+
+    /**
+     * The bar under the page: a tray the cursor sits in (pull it out into the text; when it
+     * comes home it folds back up), then Tab out / Tab in, delete behind
+     * and ahead of the cursor, and return.
+     */
+    private fun editBar(): View {
+        val c = this
+        val handle = cursorHandle(c).also { trayHandle = it }
+        // a recessed slot, like a cut in the frame: the cursor lies in it when it's not in the text
+        val tray = FrameLayout(c).apply {
+            val r = Ui.dp(c, 10f)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = r
+                setColor(0x22000000)
+                setStroke(Ui.dpi(c, 1f), 0x33000000)
+            }
+            setPadding(Ui.dpi(c, 10f), Ui.dpi(c, 2f), Ui.dpi(c, 10f), Ui.dpi(c, 2f))
+            addView(handle)
+            contentDescription = "Cursor tray"
+        }
+        trayShowsCaret = caret != null
+        fun key(label: String, desc: String, onTap: () -> Unit) = Ui.button(c, label) { onTap() }.apply { contentDescription = desc; minWidth = Ui.dpi(c, 52f) }
+        return Ui.bar(c).apply {
+            setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 2f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
+            addView(tray, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, Ui.dpi(c, 2f), Ui.dpi(c, 8f), Ui.dpi(c, 2f)) })
+            addView(Ui.segment(c,
+                key("⇤", "Tab out: one level less") { tab(-1) },
+                key("⇥", "Tab in: one level more") { tab(+1) },
+            ))
+            addView(Ui.dot(c))
+            addView(Ui.segment(c,
+                key("⌫", "Delete behind the cursor") { deleteAtCaret(behind = true) },
+                key("⌦", "Delete ahead of the cursor") { deleteAtCaret(behind = false) },
+                key("↵", "Return: new line") { paragraphBreak() },
+            ))
+        }
+    }
+
+    /** The tray's cursor: open while the cursor is out in the text, folded up when it comes home. */
+    private fun syncTray(force: Boolean = false) {
+        val h = trayHandle as? CursorEmblem ?: return
+        val out = caret != null
+        if (out == trayShowsCaret && !force) return
+        trayShowsCaret = out
+        // out in the text: open, ready to pull on; home: folded up in the tray
+        if (out) h.unfold() else h.fold()
+    }
+
+    /** The paragraph the cursor is in (or the last one), or null for an empty document. */
+    private fun cursorParagraph(): Int? {
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        return (c?.let { doc.position(anchorOf(it))?.first }) ?: doc.paragraphs.lastIndex.takeIf { it >= 0 }
+    }
+
+    /** Tab: the cursor's paragraph one level in ([delta] 1) or out (-1). */
+    private fun tab(delta: Int) {
+        Perf.input(if (delta > 0) "tab_in" else "tab_out")
+        val p = cursorParagraph() ?: return status("Nothing to indent yet")
+        val before = doc.paragraphs[p].indent
+        val after = (before + delta).coerceIn(0, MAX_INDENT)
+        if (after == before) return status(if (delta > 0) "Indented as far as it goes" else "Already at the margin")
+        edit { doc = doc.withIndent(p, delta) }
+        status(if (after == 0) "At the margin" else "Indented $after level${if (after == 1) "" else "s"}")
+    }
+
+    /**
+     * Backspace / Delete around the cursor: the word or drawing behind or ahead of it. At the
+     * start of a paragraph, behind takes away an empty line above it, or joins it onto the
+     * paragraph before; at its end, ahead does the same with the next one. With no cursor,
+     * behind works back from the end of the writing.
+     */
+    private fun deleteAtCaret(behind: Boolean) {
+        Perf.input(if (behind) "delete_behind" else "delete_ahead")
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        if (c == null) {
+            if (!behind) return status("Nothing ahead: the cursor is at the end")
+            if (returns > 0) { returns--; status("One ↵ taken away"); updateBack(); display(); return }
+            val last = doc.paragraphs.lastOrNull()?.items?.lastOrNull() ?: return status("Nothing to delete")
+            edit { doc = doc.remove(setOf(last.id)) }
+            return
+        }
+        // in a table's cell: only that cell's words (never the table itself)
+        doc.tableOf(anchorOf(c))?.let { t ->
+            if (c is Where.InCell) return status("The cell is empty")
+            val ci = t.cellOf(anchorOf(c))
+            val list = t.cells.getOrNull(ci) ?: return
+            val at = list.indexOfFirst { it.id == anchorOf(c) }
+            val r = (if (c is Where.Before) at else at + 1) - (if (behind) 1 else 0)
+            if (r !in list.indices) return
+            val left = list.getOrNull(r - 1); val right = list.getOrNull(r + 1)
+            edit { doc = doc.remove(setOf(list[r].id)) }
+            caret = left?.let { Where.After(it.id) } ?: right?.let { Where.Before(it.id) } ?: Where.InCell(t.id, ci)
+            display()
+            return
+        }
+        val (p, i) = doc.position(anchorOf(c)) ?: return
+        val items = doc.paragraphs[p].items
+        val gap = if (c is Where.Before) i else i + 1
+        val r = if (behind) gap - 1 else gap
+        if (r in items.indices) {
+            val left = items.getOrNull(r - 1); val right = items.getOrNull(r + 1)
+            val keep: Where? = left?.let { Where.After(it.id) } ?: right?.let { Where.Before(it.id) }
+                ?: doc.paragraphs.getOrNull(p - 1)?.items?.lastOrNull()?.let { Where.After(it.id) }
+            edit { doc = doc.remove(setOf(items[r].id)) }
+            caret = keep
+            updateBack(); display()
+            return
+        }
+        // at a paragraph's edge: the line break itself
+        val q = if (behind) p else p + 1
+        val para = doc.paragraphs.getOrNull(q) ?: return status(if (behind) "Nothing behind: the start of the document" else "Nothing ahead: the end of the document")
+        if (q == 0) return status("Nothing behind: the start of the document")
+        if (para.blank > 0) edit { doc = doc.addBlank(para.items.first().id, -1) }
+        else edit { doc = doc.joinWithPrevious(q) }
+        status(if (para.blank > 0) "An empty line taken away" else "Joined onto the line above")
+    }
+
+    /**
+     * Format ▸ list: the selected paragraphs made into a bulleted or numbered list (their
+     * marker written in your hand), or, if they all are one already, taken out of it. A
+     * paragraph that has the other kind of marker changes to this one.
+     */
+    private fun setList(ids: Set<Long>, kind: Lists.Kind) {
+        val idxs = ids.mapNotNull { doc.position(it)?.first }.toSortedSet().toList()
+        if (idxs.isEmpty()) return
+        Perf.input("format", "what" to "list_$kind")
+        val had = idxs.associateWith { Lists.markerOf(doc.paragraphs[it]) }
+        val allOn = had.values.all { it?.second?.kind == kind }
+        if (allOn) {
+            val drop = had.values.mapNotNull { it?.first?.id }.toSet()
+            edit { doc = doc.remove(drop) }
+            refillMenu()
+            return
+        }
+        // numbers carry on from a numbered item just above the selection
+        val above = Lists.markerOf(doc.paragraphs.getOrNull(idxs.first() - 1) ?: Paragraph(emptyList()))?.second
+        var n = (above?.takeIf { it.kind == Lists.Kind.NUMBER }?.value ?: 0)
+        val plan = idxs.map { i ->
+            val old = had[i]
+            val text = if (kind == Lists.Kind.BULLET) "-" else "${++n}."
+            Triple(doc.paragraphs[i].items.first().id, old?.first?.id, text)
+        }
+        val (xh, slant, color, width) = typeStyle()
+        engine.run({ plan.map { (_, _, t) -> engine.type(t, xh, slant, color, width, mapOf(Tags.AUTO_MARKER to "1")) } }, name = "engine.list_markers") { r ->
+            val made = r.getOrNull() ?: return@run
+            edit {
+                plan.forEachIndexed { k, (first, oldMarker, _) ->
+                    val nw = made[k].words.singleOrNull() ?: return@forEachIndexed
+                    val ref = doc.find(first) as? DocWord
+                    val sized = nw.copy(size = (doc.find(oldMarker ?: first) as? DocWord)?.size ?: ref?.size ?: nw.size)
+                    doc = if (oldMarker != null) doc.replace(setOf(oldMarker), listOf(sized)) else doc.insert(Where.Before(first), listOf(sized))
+                }
+            }
+            idxs.lastOrNull()?.let { renumberFrom(it) }
+            refillMenu()
+        }
     }
 
     /** The less-used actions, tucked away so the toolbar stays calm. */
@@ -347,6 +550,11 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         item(if (strip == null) "Write a few words at a time (strip)" else "Stop writing in the strip") { toggleStrip() }
         item("Insert a picture…") { pickPicture() }
         item("History: checkpoints…") { showHistory() }
+        item("Tags (or pull the page down)", tagsDrawer.openness > 0.5f) { scroll = 0f; display(); tagsDrawer.toggle() }
+        item("Title, tags, notes…") { showDetails() }
+        item("Export this document…") { exportDoc() }
+        item("Pin to the top of search", checked = doc.id in prefs.pinned) { prefs.pinned = if (doc.id in prefs.pinned) prefs.pinned - doc.id else prefs.pinned + doc.id }
+        item("Make this the index (the page the app opens on)", checked = prefs.rootDoc == doc.id) { prefs.rootDoc = doc.id; toast("The app now opens on this document") }
         item("Links to this document…") { showBacklinks() }
         item("Zoom…") { askZoom() }
         item("Tidy stray dots and crosses") { tidyMarks() }
@@ -357,7 +565,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         gap()
         item("Write samples") { openSamples() }
         item("Your letters") { openLibrary() }
-        item("Gesture tester") { openGestures() }
+        item("Ink analysis") { openGestures() }
         gap()
         item("Delete this document…") {
             confirm("Delete this document?", "It goes for good once you leave it; Undo can't bring it back after that.", "Delete") { deleteDoc() }
@@ -372,7 +580,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         penFrame.removeAllViews()
         val c = InkCanvas.backends[index.coerceIn(0, InkCanvas.backends.lastIndex)].second(this)
         c.view.setBackgroundColor(Color.TRANSPARENT)   // the paper shows through
-        c.color = if (mode == Mode.DOODLE) Ui.theme.doodleInk else Ui.theme.ink
+        c.color = penColour(mode)
         c.strokeWidth = Ui.dp(this, prefs.strokeWidthDp)
         c.drawWithFinger = false
         c.listener = InkListener { s -> onStroke(s) }
@@ -392,18 +600,25 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             is DocWord -> item.group.strokes.forEach { out[it.id] = it }
             is DocFigure -> item.strokes.forEach { out[it.id] = it }
             is DocBox -> Unit
+            is DocTable -> item.lines.forEach { out[it.id] = it }
         }
         return out
     }
 
     private fun flowSettings(width: Double) = FlowSettings(
-        width = width,
+        // a fixed text width: lines wrap at it, whatever the screen's width
+        width = prefs.docColumn.takeIf { it > 0f }?.let { minOf(width, (it + 2 * prefs.docMargin) * Ui.dp(this, prefs.docXhDp).toDouble()) } ?: width,
         xHeight = Ui.dp(this, prefs.docXhDp).toDouble(),
         lineSpacing = prefs.docLineSpacing.toDouble(),
         margin = prefs.docMargin.toDouble(),
         paragraphGap = prefs.docParagraphGap.toDouble(),
         indent = prefs.docIndent.toDouble(),
+        grid = if (prefs.gridMode) gridCell() else null,
     )
+
+    /** Grid mode's cell width (x-heights), read from the settings once until they change. */
+    private var gridCellCache: Double? = null
+    private fun gridCell(): Double = gridCellCache ?: prefs.tuning.cleanup.cellWidth.also { gridCellCache = it }
 
     /** The size your writing is measured at, which maps to the document's letter size. */
     private fun sourceXHeight(): Double = cleaned?.target?.xHeight
@@ -421,6 +636,9 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
      * moved that it would be a blur.
      */
     private fun movesFor(old: Laid?, new: Laid): List<DocInkView.Move> {
+        // words just typed settle in from just above where they land (once: later layouts leave them be)
+        val typedNow = HashSet(arriving)
+        arriving.clear()
         if (old == null || !prefs.animate || !android.animation.ValueAnimator.areAnimatorsEnabled()) return emptyList()
         if (old.doc.id != new.doc.id || old.settings != new.settings || old.useClean != new.useClean || old.doc === new.doc) return emptyList()
         val was = old.flow.placed.associate { it.key to it.box }
@@ -436,8 +654,15 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             val ids = w?.group?.strokes?.map { it.id } ?: continue
             val laid = ids.mapNotNull { byId[it] }
             if (laid.isEmpty()) continue
-            val from = was[p.key] ?: ids.mapNotNull { written[it] }.reduceOrNull { a, b -> a.union(b) } ?: continue
             val to = p.box
+            if (w.id in typedNow && was[p.key] == null) {
+                val X = Ui.dp(this, prefs.docXhDp).toDouble()
+                val from = Box(to.minX + 0.05 * to.width, to.minY - 0.8 * X, to.maxX - 0.05 * to.width, to.maxY - 0.8 * X - 0.1 * to.height)
+                out.add(DocInkView.Move(laid, from, to, soft = true))
+                strokes += laid.size
+                continue
+            }
+            val from = was[p.key] ?: ids.mapNotNull { written[it] }.reduceOrNull { a, b -> a.union(b) } ?: continue
             if (kotlin.math.abs(from.minX - to.minX) < 1.5 && kotlin.math.abs(from.minY - to.minY) < 1.5 && kotlin.math.abs(from.width - to.width) < 1.5) continue
             out.add(DocInkView.Move(laid, from, to))
             strokes += laid.size
@@ -480,7 +705,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
 
     /** Just the ink waiting to join, on top of what's shown: no layout. */
     private fun drawPending() {
-        Perf.span("draw_pending", burst = true) { canvas?.setStrokes(awaiting + dragging + pending) }
+        Perf.span("draw_pending", burst = true) { canvas?.setStrokes(awaiting + dragging + pending + extraOnScreen()) }
     }
 
     private fun displayNow(span: Perf.Span?) {
@@ -499,12 +724,16 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         }
         docHeight = l.flow.height.toFloat()
         val h = c.view.height.toFloat()
+        // pulling the page down past its top draws the tags drawer out; scrolling on closes it
+        if (scroll < 0f) { tagsDrawer.pull(-scroll); handler.removeCallbacks(settleTags); handler.postDelayed(settleTags, 220) }
+        else if (scroll > 0f && tagsDrawer.openness > 0f) tagsDrawer.close()
         scroll = scroll.coerceIn(0f, maxOf(0f, docHeight - h * 0.5f))
         paper.scroll = scroll
+        if (tagsShown !== doc.meta) { tagsShown = doc.meta; refreshTags() }
 
         // the document's ink is a painted layer: a new layout paints it again, a scroll just slides it
         val drag = dragOffset
-        val dragged = if (drag != null) selectedStrokeIds() else emptySet()
+        val dragged = if (drag != null) (movingTable?.let { tableStrokeIds(it) } ?: selectedStrokeIds()) else emptySet()
         if (laidOnLayer !== l) {
             val before = laidOnLayer
             laidOnLayer = l
@@ -518,20 +747,26 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             if (awaitingUntil == Int.MAX_VALUE) { awaiting = emptyList(); awaitingUntil = 0 }
         }
         docInk.setScroll(scroll)
+        refreshTableGlow(l)
         // where margin gestures (↑ ↓ for an empty line) go: away from the scrollbar
         docInk.gestureMargin = if (prefs.showMargin) {
             val w = docInk.width.toFloat()
             val edge = (l.settings.margin * l.settings.xHeight).toFloat()
             if (prefs.scrollbar == "left") (w - edge) to true else edge to false
         } else null
-        if (prefs.ruled) {
-            if (ruledFor !== l) { ruledFor = l; docInk.ruled = DocInkView.RuledLines(l.flow.baselines.map { it.toFloat() }, l.flow.lineHeight.toFloat()) }
+        if (prefs.ruled || l.settings.grid != null) {
+            if (ruledFor !== l) {
+                ruledFor = l
+                val g = l.settings.grid
+                docInk.ruled = DocInkView.RuledLines(l.flow.baselines.map { it.toFloat() }, l.flow.lineHeight.toFloat(),
+                    cell = ((g ?: 0.0) * l.settings.xHeight).toFloat(), left = (l.settings.margin * l.settings.xHeight).toFloat())
+            }
         } else { ruledFor = null; docInk.ruled = null }
         val dy = -scroll
         dragging = if (drag == null) emptyList() else l.strokes.filter { it.id in dragged }.map { s ->
             s.withPoints(s.points.map { it.copy(x = it.x + drag.first, y = it.y + dy + drag.second) })
         }
-        Perf.part("draw") { c.setStrokes(awaiting + dragging + pending) }
+        Perf.part("draw") { c.setStrokes(awaiting + dragging + pending + extraOnScreen()) }
         span?.put("strokes", l.strokes.size)
 
         if (findOpen) Perf.part("find") { refreshFind() }
@@ -539,7 +774,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val ddy = dy.toDouble()
         lastFlow = FlowResult(emptyList(), l.flow.placed.map { Placed(it.key, it.line, it.box.copy(minY = it.box.minY + ddy, maxY = it.box.maxY + ddy), it.anchorY + ddy) },
             l.flow.height, l.flow.boxes.mapValues { (_, b) -> b.copy(minY = b.minY + ddy, maxY = b.maxY + ddy) },
-            l.flow.nextBaseline + ddy, l.flow.nextLeft, l.flow.lineHeight)
+            l.flow.nextBaseline + ddy, l.flow.nextLeft, l.flow.lineHeight, emptyList(),
+            l.flow.tables.mapValues { (_, g) -> TableGrid(g.cols, g.rows.map { it + ddy }) })
         wordLayer.words = Perf.part("overlay") { if (dy == 0f) l.words else l.words.map { it.shifted(dy) } }
         rail.update(docHeight, h, scroll, l.headings)
         if (outline.visibility == View.VISIBLE && outlineFor !== l) fillOutline()
@@ -634,7 +870,10 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val doodle = mode == Mode.DOODLE || (prefs.buttonDoodles && penFrame.buttonAtDown)
         Perf.input("stroke", "mode" to if (rewriting != null) "rewrite" else if (doodle) "draw" else "write",
             "pts" to s.points.size, "dur_ms" to s.durationMs, "waiting" to pending.size)
-        val tagged = if (doodle) s.withPoints(s.points, s.tags + (Tags.KIND to Tags.DOODLE)) else s
+        // a drawing keeps the colour it was drawn in (unless that's the theme's, which follows the theme)
+        val drawInk = prefs.drawInk
+        val tagged = if (doodle) s.withPoints(s.points, s.tags + (Tags.KIND to Tags.DOODLE) +
+            (if (drawInk != null) mapOf(Tags.INK to drawInk.toString()) else emptyMap())) else s
         // writing in the strip: everything waits, together, until Put in
         if (strip != null && rewriting == null) {
             pending.add(tagged); drawPending(); handler.removeCallbacks(commitTask)
@@ -644,12 +883,23 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         if (rewriting == null && !doodle && (pending.isEmpty() || farFromPending(tagged)) && lateUnderline(tagged)) return
         // a dot, cross or punctuation drawn onto a word (not part of something being written) joins that word
         if (rewriting == null && !doodle && (pending.isEmpty() || farFromPending(tagged) || lateCross(tagged)) && attachToWord(tagged)) return
-        if (rewriting == null && pending.isNotEmpty() && farFromPending(tagged)) commitPending()
+        if (rewriting == null && pending.isNotEmpty() && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
         pending.add(tagged)
         drawPending()
         handler.removeCallbacks(commitTask)
         // a rewrite waits for Done; ordinary writing joins the document after a short pause
-        if (rewriting == null) handler.postDelayed(commitTask, if (doodle) 1400L else 900L)
+        if (rewriting == null) handler.postDelayed(commitTask, (if (doodle) 1400L else 900L + markWait()) + tableWait())
+    }
+
+    /**
+     * Extra time before the waiting ink joins the document when it looks like an i or a t
+     * still waiting for its dot or cross, so the mark goes in (and is read) with its word.
+     */
+    private fun markWait(): Long {
+        val extra = prefs.markWaitMs
+        if (extra <= 0 || pending.isEmpty()) return 0L
+        val owes = Perf.part("mark_wait") { dev.voidfemme.hone.core.MarkWait.owesMark(pending, sourceXHeight()) }
+        return if (owes) extra.toLong() else 0L
     }
 
     /**
@@ -826,6 +1076,14 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_LINK_FILE)
                 }.onFailure { toast("No app here offers files") }
             }), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dpi(context, 6f) })
+            // a link to a document that doesn't exist yet: made now, empty, named for the linking words (or what's typed)
+            addView(Ui.row(context, Ui.button(context, "New document…") {
+                val typed = field.text.toString().trim().takeIf { it.isNotEmpty() && !it.contains(':') }
+                val said = doc.words.filter { it.id in ids }.joinToString(" ") { it.text?.text ?: "" }.trim().takeIf { it.isNotEmpty() && it != "…" }
+                val id = makeDoc(typed ?: said ?: "")
+                set(WordStyle.docLink(id))
+                toast("Made a new document; tap the link to open it")
+            }), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dpi(context, 6f) })
             addView(Ui.label(context, "Or one of your documents (▸ for its headings)", 13f).apply { setPadding(0, Ui.dpi(context, 12f), 0, Ui.dpi(context, 4f)) })
             addView(android.widget.ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(-1, Ui.dpi(context, 240f)))
         }
@@ -913,7 +1171,15 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             toggle("S", { it.strike }, { s, v -> s.copy(strike = v) }) { it.paintFlags = it.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG },
             Ui.dot(this),
             Ui.button(this, if (words.any { it.style.link != null }) "Link ✓" else "Link…") { askLink(ids) },
-            Ui.button(this, "Clear") { restyle { it.copy(bold = false, italic = false, underline = false, strike = false, ink = null, highlight = null) } },
+            // everything but links: marks, colours, quotes, and the paragraphs back to plain text
+            Ui.button(this, "Clear formatting") {
+                Perf.input("format", "what" to "clear")
+                edit {
+                    for (p in doc.paragraphsOf(ids)) doc = doc.withHeading(p, 0)
+                    doc = doc.styled(ids) { it.copy(bold = false, italic = false, underline = false, strike = false, ink = null, highlight = null, quote = false) }
+                }
+                refillMenu()
+            },
             Ui.button(this, "◂ Back") { formatOpen = false; refillMenu() },
         )
         menu.addView(row1)
@@ -946,6 +1212,16 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             refillMenu()
         }.also { Ui.setActive(it, quoted) })
         menu.addView(row3)
+        // lists and indent: the paragraphs' markers written in your hand
+        val kinds = paras.map { Lists.markerOf(it)?.second?.kind }.toSet()
+        val row3b = Ui.row(this,
+            Ui.button(this, "• List") { setList(ids, Lists.Kind.BULLET) }.also { Ui.setActive(it, kinds == setOf(Lists.Kind.BULLET)) },
+            Ui.button(this, "1. List") { setList(ids, Lists.Kind.NUMBER) }.also { Ui.setActive(it, kinds == setOf(Lists.Kind.NUMBER)) },
+            Ui.dot(this),
+            Ui.button(this, "⇤") { edit { for (i in ids.mapNotNull { doc.position(it)?.first }.toSet()) doc = doc.withIndent(i, -1) }; refillMenu() }.apply { contentDescription = "Indent less" },
+            Ui.button(this, "⇥") { edit { for (i in ids.mapNotNull { doc.position(it)?.first }.toSet()) doc = doc.withIndent(i, +1) }; refillMenu() }.apply { contentDescription = "Indent more" },
+        )
+        menu.addView(row3b)
         // wrapping in marks, drawn in your hand where the library has them
         val row4 = Ui.row(this, Ui.label(this, "Wrap", 13f).apply { setPadding(Ui.dpi(context, 8f), 0, Ui.dpi(context, 4f), 0) })
         for ((open, close) in WRAPS) row4.addView(Ui.button(this, "$open…$close") { wrapSelection(now(), open, close) })
@@ -1011,9 +1287,26 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun commitNow() {
         val ink = ArrayList(pending)
         pending.clear()
+        // lines added to a table being edited: kept with it, not written into the text
+        if (tableEdit != null) {
+            tableExtra.addAll(shiftedInk(ink, scroll))
+            display()
+            return
+        }
         awaiting = awaiting + ink
         awaitingUntil = Int.MAX_VALUE
         val xh = sourceXHeight()
+        // a table drawn with the pen: its lines become a drawing (which glows: tap it to make
+        // cells), whatever was written with them goes in as usual
+        if (ink.count { Tables.lineLike(it, xh) } >= 2) {
+            val found = Perf.part("table") { Tables.detect(ink, xh) }
+            if (found != null) {
+                Perf.input("table_drawn", "cols" to found.grid.columns, "rows" to found.grid.rowCount)
+                placeDrawing(found.lines)
+                if (found.rest.isNotEmpty()) placeInk(found.rest)
+                return
+            }
+        }
         // ↑ or ↓ in the margin away from the scrollbar (the left, unless the scrollbar's
         // there): an empty line above or below the line beside it
         if (ink.size <= 3 && ink.none { it.tags[Tags.KIND] == Tags.DOODLE }) {
@@ -1075,6 +1368,13 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         }
         Perf.current()?.put("items", items.size)
         if (items.isEmpty()) return display()
+        // written inside a table's cell: it goes in that cell
+        val cell = if (items.all { it is DocWord }) cellAtScreen(box.centerX, box.centerY) else null
+        if (cell != null && (caret == null || doc.tableOf(anchorOf(caret!!))?.id != cell.first)) {
+            edit { doc = doc.addToCell(cell.first, cell.second, items); caret = null }
+            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            return
+        }
         if (items.any { it is DocWord }) {
             val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
             edit {
@@ -1172,7 +1472,16 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
      */
     private fun attachWhereWritten(ink: List<InkStroke>): Boolean {
         val raw = shiftedInk(ink, scroll)
-        val owner = Marks.ownerOf(raw, recentWords()) ?: return false
+        // only words that show near the marks now: where a word was written isn't where it
+        // shows once the text has flowed, and a dot shouldn't join a word across the page
+        val flow = lastFlow ?: return false
+        val b = Box.of(ink.flatMap { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return false
+        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val shownNear = flow.placed.filter { p ->
+            val reach = 1.5 * X * (doc.wordByKey(p.key)?.size ?: 1.0)
+            b.maxX > p.box.minX - reach && b.minX < p.box.maxX + reach && b.maxY > p.box.minY - reach && b.minY < p.box.maxY + reach
+        }.mapTo(HashSet()) { it.key }
+        val owner = Marks.ownerOf(raw, recentWords().filter { it.group.key in shownNear }) ?: return false
         Perf.input("stroke_onto_word", "by" to "where_written")
         val stamp = System.currentTimeMillis().toString()
         edit { doc = doc.attachMarks(owner.id, raw.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
@@ -1187,15 +1496,30 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
      */
     private fun attachAfter(ink: List<InkStroke>) {
         val flow = lastFlow ?: return display()
+        val b = Box.of(ink.flatMap { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return display()
         val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        val lastWord = doc.paragraphs.flatMap { it.items }.lastOrNull { it is DocWord } as? DocWord ?: doc.words.last()
         val anchor: DocWord = when (c) {
             is Where.After -> doc.find(c.id) as? DocWord
             is Where.Before -> doc.position(c.id)?.let { (p, i) -> doc.paragraphs[p].items.take(i).lastOrNull { it is DocWord } as? DocWord }
             else -> null
-        } ?: doc.paragraphs.flatMap { it.items }.lastOrNull { it is DocWord } as? DocWord ?: doc.words.last()
+        } ?: run {
+            // no caret: the word just left of the marks on the line they were written beside
+            // (written in the middle of the text, they aren't the last word's period)
+            val X = Ui.dp(this, prefs.docXhDp).toDouble()
+            val (key, before) = DocWrite.where(flow.placed, b, prefs.docLineSpacing * X)
+            val left = key?.takeIf { !before }?.let { doc.wordByKey(it) }
+            val leftBox = left?.let { w -> flow.placed.firstOrNull { it.key == w.group.key }?.box }
+            when {
+                // below the text: after the last word, as before
+                key == null && !before -> lastWord
+                left != null && leftBox != null && b.minX - leftBox.maxX <= 2.5 * X * left.size -> left
+                // not beside any word: its own item, where it was written
+                else -> return placeMarksWhereWritten(ink, b, key, before)
+            }
+        }
         val at = flow.placed.firstOrNull { it.key == anchor.group.key } ?: return display()
         val shown = at.box
-        val b = Box.of(ink.flatMap { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return display()
         // its height above (or below) the baseline of the line it was written beside, kept
         // on the word's own baseline (by tops, a tall word beside a short one put it a line off)
         val near = flow.placed.filter { it.line >= 0 }.minByOrNull { p -> maxOf(0.0, p.box.minY - b.centerY, b.centerY - p.box.maxY) } ?: at
@@ -1209,7 +1533,23 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
     }
 
-    private fun anchorOf(w: Where): Long = when (w) { is Where.Before -> w.id; is Where.After -> w.id; else -> -1L }
+    /** Small marks away from every word: they go into the text where they were written, as their own item. */
+    private fun placeMarksWhereWritten(ink: List<InkStroke>, b: Box, key: String?, before: Boolean) {
+        val items = Doc.capture(shiftedInk(ink, scroll))
+        if (items.isEmpty()) return display()
+        val anchor = key?.let { doc.wordByKey(it)?.id }
+        val where = when {
+            anchor == null && before -> Where.EndNewParagraph
+            anchor == null -> Where.End
+            before -> Where.Before(anchor)
+            else -> Where.After(anchor)
+        }
+        Perf.input("marks_where_written", "w" to b.width.toInt())
+        edit { doc = doc.insert(where, items) }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+    }
+
+    private fun anchorOf(w: Where): Long = when (w) { is Where.Before -> w.id; is Where.After -> w.id; is Where.InCell -> w.table; else -> -1L }
 
     /** ↵: a paragraph break at the caret, or before the next words if nothing follows. */
     private fun paragraphBreak() {
@@ -1274,6 +1614,40 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     }
 
     /**
+     * One empty line fewer above or below the line of writing nearest [y] (on screen), the
+     * reverse of [emptyLineAt]. Empty lines sit between paragraphs, so a line inside a
+     * paragraph has none to take away.
+     */
+    private fun removeEmptyLineAt(y: Float, below: Boolean) {
+        Perf.input(if (below) "remove_line_below" else "remove_line_above")
+        val rows = lastFlow?.placed.orEmpty().filter { it.line >= 0 && itemIdForKey(it.key) != null }.groupBy { it.line }.values
+        val row = rows.minByOrNull { r ->
+            val top = r.minOf { it.box.minY }; val bottom = r.maxOf { it.box.maxY }
+            if (y in top..bottom) 0.0 else minOf(kotlin.math.abs(y - top), kotlin.math.abs(y - bottom))
+        }?.sortedBy { it.box.minX } ?: return
+        val none = { status(if (below) "No empty line below" else "No empty line above") }
+        if (!below) {
+            val first = itemIdForKey(row.first().key) ?: return
+            val (p, i) = doc.position(first) ?: return none()
+            if (i != 0 || doc.paragraphs[p].blank == 0) return none()
+            edit { doc = doc.addBlank(first, -1) }
+        } else {
+            val last = itemIdForKey(row.last().key) ?: return
+            val (p, i) = doc.position(last) ?: return none()
+            if (i != doc.paragraphs[p].items.lastIndex) return none()
+            val next = doc.paragraphs.getOrNull(p + 1)
+            when {
+                next != null && next.blank > 0 -> edit { doc = doc.addBlank(next.items.first().id, -1) }
+                // at the end: the empty lines waiting for the next words
+                next == null && returns > 1 -> { returns--; display() }
+                else -> return none()
+            }
+        }
+        selectionShown = emptySet(); updateSelectionMenu()
+        status(if (below) "An empty line below taken away" else "An empty line above taken away")
+    }
+
+    /**
      * The caret, dragged (from the toolbar or by its drop): it follows the finger from gap
      * to gap, and stays where it's let go. Let go away from the text, it goes to the end.
      */
@@ -1330,28 +1704,46 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
      * A caret in the toolbar to pull down into the text: drop it between words and what
      * you write goes in there. A tap puts it after the last word, or takes it away.
      */
-    private fun cursorHandle(context: android.content.Context): View = Icons.button(context, "caret", "Cursor: drag it into the text") {
-        if (caret != null) { caret = null; returns = 0; status(""); updateBack(); display() } else caretAtEnd()
-    }.apply {
+    /**
+     * The cursor in its tray: the Hone emblem. Tap it to put the cursor at the end of the
+     * text (or take it back out of the text); pull it out to drop the cursor anywhere. It
+     * relaxes open as it leaves, and folds up again when the cursor comes home ([syncTray]).
+     * It's carried flat: no lift, no shadow.
+     */
+    private fun cursorHandle(context: android.content.Context): View = CursorEmblem(context).apply {
+        contentDescription = "Cursor: drag it into the text"
+        tooltipText = "Cursor: drag it into the text"
+        val p = Ui.dpi(context, 4f)
+        setPadding(p, p, p, p)
+        layoutParams = FrameLayout.LayoutParams(Ui.dpi(context, 44f), Ui.dpi(context, 44f), Gravity.CENTER)
+        if (caret != null) unfold(animate = false)
+        setOnClickListener {
+            Perf.input("tap", "button" to "cursor")
+            if (caret != null) { caret = null; returns = 0; status(""); updateBack(); display() } else caretAtEnd()
+        }
         var moved = false
         var downX = 0f; var downY = 0f
         setOnTouchListener { v, e ->
             val at = IntArray(2); wordLayer.getLocationOnScreen(at)
             val x = e.rawX - at[0]; val y = e.rawY - at[1] - Ui.dp(context, 28f)
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { moved = false; downX = e.rawX; downY = e.rawY; Ui.setActive(v, true) }
+                MotionEvent.ACTION_DOWN -> { moved = false; downX = e.rawX; downY = e.rawY }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!moved && kotlin.math.hypot(e.rawX - downX, e.rawY - downY) > Ui.dp(context, 10f)) moved = true
+                    if (!moved && kotlin.math.hypot(e.rawX - downX, e.rawY - downY) > Ui.dp(context, 10f)) {
+                        moved = true
+                        unfold()   // leaving the tray: it relaxes open
+                    }
                     // carried in the finger, over the page; the caret shows where it'll land
                     if (moved) wordLayer.ghost = android.graphics.PointF(x, y)
                     if (moved && y >= 0) dropCaret(x, y, false)
                 }
                 MotionEvent.ACTION_UP -> {
-                    Ui.setActive(v, false)
-                    wordLayer.ghost = null
-                    if (moved) { if (y >= 0) dropCaret(x, y, true) } else v.performClick()
+                    // let go over the page: it slides into the caret; anywhere else it goes back home
+                    if (moved && y >= 0) { dropCaret(x, y, true); wordLayer.dropGhost() }
+                    else { wordLayer.ghost = null; if (!moved) v.performClick() }
+                    syncTray(force = true)
                 }
-                MotionEvent.ACTION_CANCEL -> { Ui.setActive(v, false); wordLayer.ghost = null }
+                MotionEvent.ACTION_CANCEL -> { wordLayer.ghost = null; syncTray(force = true) }
             }
             true
         }
@@ -1390,6 +1782,15 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     /** Where the caret is on screen (an I-beam beside its word), or null. */
     private fun caretRect(flow: FlowResult): RectF? {
         val c = caret ?: return null
+        // in an empty cell: at its left, in the middle of its row
+        if (c is Where.InCell) {
+            val g = flow.tables[c.table] ?: return null
+            if (c.cell !in 0 until g.cellCount) return null
+            val b = g.cellBox(c.cell)
+            val X = Ui.dp(this, prefs.docXhDp)
+            val x = (b.minX + 0.5 * X).toFloat(); val mid = b.centerY.toFloat()
+            return RectF(x, mid - 1.1f * X, x, mid + 0.5f * X)
+        }
         val item = doc.find(anchorOf(c)) ?: return null
         val key = when (item) { is DocWord -> item.group.key; is DocFigure -> Flow.figureKey(item.strokes); else -> return null }
         val p = flow.placed.firstOrNull { it.key == key } ?: return null
@@ -1450,10 +1851,34 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     }
 
     private fun setMode(m: Mode) {
+        // Draw tapped again while drawing: pick the drawing ink's colour
+        if (m == Mode.DOODLE && mode == Mode.DOODLE) { modeButtons[Mode.DOODLE]?.let { drawInkMenu(it) }; return }
         mode = m
         wordLayer.penSelects = m == Mode.SELECT
         modeButtons.forEach { (k, b) -> Ui.setActive(b, k == m) }
-        canvas?.color = if (m == Mode.DOODLE) Ui.theme.doodleInk else Ui.theme.ink
+        canvas?.color = penColour(m)
+    }
+
+    /** What the pen draws in: your chosen drawing colour (or the theme's) for drawings, the theme's ink for writing. */
+    private fun penColour(m: Mode): Int =
+        if (m == Mode.DOODLE) prefs.drawInk?.let { HexColor.withAlpha(it, 0xff) } ?: Ui.theme.doodleInk else Ui.theme.ink
+
+    /** The colours new drawings can be made in, under the Draw button. */
+    private fun drawInkMenu(anchor: View) {
+        val row = Ui.row(this)
+        var close: () -> Unit = {}
+        for ((c, name) in INK_COLOURS) row.addView(Ui.button(this, if (c == null) "Theme" else "●") {
+            prefs.drawInk = c
+            canvas?.color = penColour(mode)
+            close()
+        }.apply {
+            if (c != null) setTextColor(HexColor.withAlpha(c, 0xff))
+            Ui.setActive(this, prefs.drawInk == c)
+            contentDescription = "Draw in ${name.lowercase()}"
+        })
+        val at = IntArray(2); anchor.getLocationInWindow(at)
+        val me = IntArray(2); cards.getLocationInWindow(me)
+        close = cards.popup(row, (at[0] - me[0]).toFloat(), Ui.dp(this, 6f))
     }
 
     // ======================================================================
@@ -1470,7 +1895,13 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         // cleanup is what you're looking at, so it goes ahead of background reading
         engine.run({ engine.clean(d, tuning, wordLayer.showLetters) }, urgent = true, name = "engine.clean") { res ->
             background(-1)
-            val r = res.getOrNull() ?: return@run status("Cleanup failed: ${res.exceptionOrNull()?.message}")
+            // val r = res.getOrNull() ?: return@run status("Cleanup failed: ${res.exceptionOrNull()?.message}")
+            val error = res.exceptionOrNull()
+            if (error != null) {
+                android.util.Log.e("HONE_CLEANUP", "Cleanup failed", error)
+                return@run status("Cleanup failed: ${error.message}")
+            }
+            val r = res.getOrThrow()
             if (gen != cleanGen) return@run
             cleaned = r
             cleanedFor = d
@@ -1562,7 +1993,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         for (item in doc.items) when (item) {
             is DocWord -> byKey[item.group.key] = item
             is DocFigure -> byKey[Flow.figureKey(item.strokes)] = item
-            is DocBox -> Unit
+            is DocBox, is DocTable -> Unit
         }
         return doc.items.filter { item -> keys.any { byKey[it] === item } }
     }
@@ -1605,7 +2036,14 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         if (shown.isNotEmpty()) {
             row2.addView(Ui.button(this, "Line above") { emptyLineAt(shown.minOf { it.box.centerY() }, below = false) })
             row2.addView(Ui.button(this, "Line below") { emptyLineAt(shown.maxOf { it.box.centerY() }, below = true) })
+            // and taking one away again
+            row2.addView(Ui.button(this, "− Line above") { removeEmptyLineAt(shown.minOf { it.box.centerY() }, below = false) })
+            row2.addView(Ui.button(this, "− Line below") { removeEmptyLineAt(shown.maxOf { it.box.centerY() }, below = true) })
             row2.addView(Ui.dot(this))
+        }
+        // a shortcut to the word's form in the Words page: its samples, to check or fix
+        words.singleOrNull()?.text?.text?.takeIf { it.isNotBlank() }?.let { t ->
+            row2.addView(Ui.button(this, "Word form") { startActivity(Intent(this, LibraryActivity::class.java).putExtra(LibraryActivity.EXTRA_WORD, t)) })
         }
         row2.addView(Ui.button(this, "Repair") { repairSelection(rebuild = false) })
         row2.addView(Ui.button(this, "Rebuild") { repairSelection(rebuild = true) })
@@ -1623,9 +2061,6 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             val pos = doc.position(first.id)
             if (pos != null && pos.second > 0) row2.addView(Ui.button(this, "New paragraph here") { edit { doc = doc.breakBefore(first.id) } })
             if (pos != null && pos.second == 0 && pos.first > 0) row2.addView(Ui.button(this, "Join paragraphs") { edit { doc = doc.joinBefore(first.id) } })
-            // empty lines above this paragraph: one fewer each tap
-            if (pos != null && pos.second == 0 && doc.paragraphs[pos.first].blank > 0)
-                row2.addView(Ui.button(this, "Remove empty line") { edit { doc = doc.addBlank(first.id, -1) }; selectionShown = emptySet(); updateSelectionMenu() })
         }
         menu.addView(row2)
     }
@@ -1639,6 +2074,20 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val choices = listOf(Wrap.BLOCK to "Own line", Wrap.CENTER to "Centered", Wrap.LEFT to "Left", Wrap.RIGHT to "Right", Wrap.INLINE to "In line")
         menu.addView(Ui.row(this, *choices.map { (w, label) ->
             Ui.button(this, label) { change { it.copy(wrap = w) } }.also { Ui.setActive(it, w == fig.wrap) }
+        }.toTypedArray()))
+        // the drawing's colour: every stroke of it at once (a picture's frame is left alone)
+        val current = fig.strokes.filter { it.tags[Tags.KIND] != Tags.PICTURE }.map { it.tags[Tags.INK]?.toIntOrNull() }.distinct()
+        if (fig.imageFile == null) menu.addView(Ui.row(this, *INK_COLOURS.map { (c, name) ->
+            Ui.button(this, if (c == null) "Aa" else "●") {
+                change { f -> f.copy(strokes = f.strokes.map { st ->
+                    if (st.tags[Tags.KIND] == Tags.PICTURE) st
+                    else st.withPoints(st.points, if (c == null) st.tags - Tags.INK else st.tags + (Tags.INK to c.toString()))
+                }) }
+            }.apply {
+                if (c != null) setTextColor(HexColor.withAlpha(c, 0xff))
+                Ui.setActive(this, current == listOf(c))
+                contentDescription = "$name ink"
+            }
         }.toTypedArray()))
         val box = doc.boxOf(fig.id)
         menu.addView(Ui.row(this,
@@ -1657,7 +2106,9 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun updateSelectionMenu() {
         val menu = selectionMenu
         val sel = wordLayer.words.filter { it.key in wordLayer.selected }
-        if (sel.isEmpty() || rewriting != null || dragOffset != null) {
+        // out of the way while another menu, card or side panel is open (back once that closes)
+        val covered = cards.isOpen || panel.visibility == View.VISIBLE || outline.visibility == View.VISIBLE
+        if (sel.isEmpty() || rewriting != null || dragOffset != null || covered) {
             if (menu.visibility == View.VISIBLE) menu.animate().alpha(0f).setDuration(100).withEndAction { menu.visibility = View.GONE }.start()
             if (sel.isEmpty()) { selectionShown = emptySet(); formatOpen = false }
             return
@@ -1738,8 +2189,14 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             val starts = doc.paragraphs.firstOrNull { p -> p.items.any { it.id in ids } }?.items?.firstOrNull()?.id == paras.first().first().id
             inkClip = InkClip(paras, starts, words.size)
         }
-        // and the text, for other apps
-        val text = words.joinToString(" ") { it.text?.text ?: "…" }
+        // and the text, for other apps: a line per paragraph, empty lines kept between them
+        fun said(ws: List<DocWord>) = ws.joinToString(" ") { it.text?.text ?: "…" }
+        val chosen = doc.paragraphs.filter { p -> p.items.any { it.id in ids } }
+        val inParas = chosen.flatMapTo(HashSet()) { p -> p.items.map { it.id } }
+        val lines = chosen.mapIndexed { k, p ->
+            (if (k > 0) "\n".repeat(p.blank) else "") + said(p.items.filter { it.id in ids }.filterIsInstance<DocWord>())
+        } + listOfNotNull(words.filter { it.id !in inParas }.takeIf { it.isNotEmpty() }?.let { said(it) })   // words in boxes
+        val text = lines.filter { it.isNotBlank() || it.contains('\n') }.joinToString("\n")
         if (words.none { it.text?.text != null }) return toast(if (paras.isNotEmpty()) "Copied the ink (it hasn't been read, so no text)" else "Nothing to copy")
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Hone", text))
         toast("Copied: $text")
@@ -1834,7 +2291,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             Icons.button(this, "close", "Stop writing in the strip") { toggleStrip() },
         )
         band.addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP).apply { setMargins(0, Ui.dpi(this@DocActivity, 6f), Ui.dpi(this@DocActivity, 10f), 0) })
-        content.addView(band, content.indexOfChild(wordLayer) + 1, FrameLayout.LayoutParams(-1, h, Gravity.BOTTOM))
+        content.addView(band, content.indexOfChild(pageGuard) + 1, FrameLayout.LayoutParams(-1, h, Gravity.BOTTOM))
         strip = band
         Perf.input("strip", "on" to true)
         status("Write a few words on the line, then Put in. They go in at the cursor (or the end).")
@@ -2181,7 +2638,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(field, LinearLayout.LayoutParams(-1, -2))
-            addView(Ui.muted(context, "Written with your letters. Digits and marks you haven't written in Samples come out plain.")
+            addView(fontButton())
+            addView(Ui.muted(context, "Written with your letters; ones you haven't written yet come out in a plain font. Pick a typeface to set it in that instead.")
                 .apply { setPadding(Ui.dpi(context, 4f), Ui.dpi(context, 8f), 0, 0) })
         }
         val ime = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
@@ -2202,15 +2660,38 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         field.post { field.requestFocus(); field.setSelection(field.text.length); ime.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
     }
 
-    /** [text] written in your hand: in place of [replace], or at the caret, or at the end. */
-    private fun typeIn(text: String, replace: Set<Long>?) {
-        val (xh, slant, color, width) = typeStyle()
+    /** The toolbar's Type: in place of the words being rewritten, if any (their text to start from), or at the caret. */
+    private fun typeButton() {
+        val ids = rewriting ?: return openTypeBar()
+        val known = doc.words.filter { it.id in ids }.mapNotNull { it.text?.text }.joinToString(" ")
+        askType(replace = ids, start = known)
+    }
+
+    /** Words just typed, which land with the soft settle the next time the page is laid out. */
+    private val arriving = HashSet<Long>()
+
+    /**
+     * [text] written in your hand (or set in a typeface, if that's what you chose or the words
+     * replaced were): in place of [replace], or at the caret, or at the end. [quiet]: without
+     * the busy cover (typing straight onto the page). [done] runs once the words are in.
+     */
+    private fun typeIn(text: String, replace: Set<Long>?, quiet: Boolean = false, done: () -> Unit = {}) {
+        val (xh, slant, color, width0) = typeStyle()
+        // retyping words set in a typeface keeps it
+        val font = replace?.let { ids -> doc.words.filter { it.id in ids }.firstNotNullOfOrNull { it.main.firstOrNull()?.tags?.get(Tags.FONT) } }
+            ?: prefs.typeFont.takeIf { it != "hand" }
+        val width = if (font != null) width0 * 0.7f else width0
         Perf.input("type", "chars" to text.length)
-        busy.run(engine, "Writing…", { engine.type(text, xh, slant, color, width) }, name = "engine.type") { r ->
-            val res = r.getOrNull() ?: return@run
-            if (res.missing.isNotEmpty()) return@run missingLetters(res.missing)
+        fun finish(r: Result<dev.voidfemme.hone.core.Typing.Result>) {
+            val res = r.getOrNull()
+            if (res == null) return done()
+            if (res.missing.isNotEmpty()) {
+                if (quiet) status("Couldn't write: ${res.missing.joinToString(" ")}") else missingLetters(res.missing)
+                return done()
+            }
             val words: List<DocItem> = res.words
-            if (words.isEmpty()) return@run
+            if (words.isEmpty()) return done()
+            arriving.addAll(words.map { it.id })
             edit {
                 val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
                 doc = when {
@@ -2223,7 +2704,407 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
                 if (replace == null) returns = 0
                 if (c != null || replace != null) caret = Where.After(words.last().id)
             }
+            // typed in place of the words being rewritten: that rewrite is done
+            if (replace != null && replace == rewriting) cancelRewrite()
             wordLayer.selected = emptySet()
+            done()
+        }
+        if (quiet) engine.run({ engine.type(text, xh, slant, color, width, font = font) }, name = "engine.type_live") { finish(it) }
+        else busy.run(engine, "Writing…", { engine.type(text, xh, slant, color, width, font = font) }, name = "engine.type") { finish(it) }
+    }
+
+
+    // ---------- tables drawn by hand ----------
+
+    /** A drawing that looks like a table (it glows until you make it one), and its grid as laid out. */
+    private class TableCand(val figure: Long, val grid: TableGrid)
+    private var tableCands: List<TableCand> = emptyList()
+    private var tableCandsFor: Laid? = null
+    /** The glowing drawing you tapped: lines drawn now join it, until Make cells. */
+    private var tableEdit: TableCand? = null
+    /** A made table you're adding lines to. */
+    private var tableAdding: Long? = null
+    /** A made table whose bar is open, and the cell you tapped (rows and columns are added or removed there). */
+    private var tableOpen: Pair<Long, Int>? = null
+    /** Lines drawn for [tableEdit] or [tableAdding], where they're shown (no scroll). */
+    private val tableExtra = ArrayList<InkStroke>()
+    private var tableBar: View? = null
+    /** The table being dragged up or down the page. */
+    private var movingTable: Long? = null
+
+    private fun extraOnScreen(): List<InkStroke> =
+        if (tableExtra.isEmpty()) emptyList() else tableExtra.map { st -> st.withPoints(st.points.map { it.copy(y = it.y - scroll) }) }
+
+    private fun findTables(l: Laid): List<TableCand> {
+        val byId = l.strokes.associateBy { it.id }
+        return doc.paragraphs.flatMap { it.items }.filterIsInstance<DocFigure>().filter { it.strokes.size >= 2 && it.imageFile == null }.mapNotNull { f ->
+            Tables.detect(f.strokes.mapNotNull { byId[it.id] }, l.settings.xHeight)?.let { TableCand(f.id, it.grid) }
+        }
+    }
+
+    private fun rectOf(b: Box, dy: Float) = RectF(b.minX.toFloat(), b.minY.toFloat() + dy, b.maxX.toFloat(), b.maxY.toFloat() + dy)
+
+    /** Drawings that look like tables glow; so does a made table while its bar is open. */
+    private fun refreshTableGlow(l: Laid) {
+        if (tableCandsFor !== l) {
+            tableCandsFor = l
+            tableCands = Perf.part("find_tables") { findTables(l) }
+            if (tableEdit != null && tableCands.none { it.figure == tableEdit?.figure }) endTableEdit()
+        }
+        val open = tableOpen?.first ?: tableAdding
+        if (open != null && doc.tables.none { it.id == open }) { endTableEdit(); return }
+        wordLayer.tablesActive = tableEdit != null || open != null
+        val dy = -scroll
+        val openRect = open?.let { id -> l.flow.tables[id]?.box?.let { rectOf(it, dy) } }
+        wordLayer.tables = when {
+            openRect != null -> listOf(openRect)
+            tableEdit != null -> tableCands.filter { it.figure == tableEdit?.figure }.map { rectOf(it.grid.box, dy) }
+            else -> tableCands.map { rectOf(it.grid.box, dy) }
+        }
+        // an open table can be dragged up or down the page
+        wordLayer.movableTable = if (tableOpen != null && movingTable == null) openRect else wordLayer.movableTable.takeIf { movingTable != null }
+    }
+
+    /** Every stroke of table [id] (its lines and what's written in it), for dragging it. */
+    private fun tableStrokeIds(id: Long): Set<Long> {
+        val t = doc.tables.firstOrNull { it.id == id } ?: return emptySet()
+        val out = HashSet<Long>()
+        t.lines.forEach { out.add(it.id) }
+        for (item in t.contents) when (item) {
+            is DocWord -> item.group.strokes.forEach { out.add(it.id) }
+            is DocFigure -> item.strokes.forEach { out.add(it.id) }
+            else -> Unit
+        }
+        return out
+    }
+
+    /**
+     * A tap on a table. In a made table's cell: the caret goes there (an empty cell takes it
+     * too) and the table's bar opens. On a glowing drawing: it opens for lines it missed.
+     * True if the tap was for a table.
+     */
+    private fun tapTable(x: Float, y: Float): Boolean {
+        // drawing lines for a table: taps don't move anything
+        if (tableEdit != null || tableAdding != null) return true
+        val f = lastFlow ?: return false
+        for ((id, g) in f.tables) {
+            val cell = g.cellAt(x.toDouble(), y.toDouble()) ?: continue
+            val t = doc.tables.firstOrNull { it.id == id } ?: continue
+            Perf.input("table_tap")
+            caret = t.cells.getOrNull(cell)?.lastOrNull()?.let { Where.After(it.id) } ?: Where.InCell(id, cell)
+            returns = 0
+            showTableMenu(id, cell)
+            updateBack()
+            display()
+            return true
+        }
+        if (tableOpen != null) { endTableEdit(); return false }
+        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val hit = tableCands.firstOrNull { it.grid.box.expand(0.5 * X).contains(dev.voidfemme.hone.core.Vec(x.toDouble(), y.toDouble() + scroll)) } ?: return false
+        Perf.input("table_open")
+        tableEdit = hit
+        tableExtra.clear()
+        showBar("A table. Draw any line it missed, then make cells.",
+            "Undo line" to { undoTableLine() }, "Cancel" to { endTableEdit() }, "Make cells" to { makeTable() })
+        display()
+        return true
+    }
+
+    private fun undoTableLine() {
+        if (tableExtra.isEmpty()) return
+        tableExtra.removeAt(tableExtra.size - 1)
+        drawPending()
+    }
+
+    /** A bar at the top of the page: a note and some buttons (the last one stands out). */
+    private fun showBar(note: String, vararg buttons: Pair<String, () -> Unit>) {
+        tableBar?.let { cards.removeView(it) }
+        val c = this
+        val bar = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val p = Ui.dpi(context, 8f)
+            setPadding(p, Ui.dpi(context, 4f), p, Ui.dpi(context, 4f))
+            isClickable = true
+            addView(Ui.muted(context, note).apply { setPadding(0, 0, Ui.dpi(context, 10f), 0) })
+            buttons.forEachIndexed { i, (label, act) ->
+                addView(Ui.button(context, label) { act() }.also { if (i == buttons.lastIndex) Ui.setActive(it, true) })
+            }
+        }
+        Ui.panel(bar)
+        val scroller = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(bar) }
+        cards.addView(scroller, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = Ui.dpi(c, 12f) })
+        tableBar = scroller
+        updateBack()
+    }
+
+    /** A made table's bar: rows and columns at the cell you tapped, more lines, back to a drawing. */
+    private fun showTableMenu(id: Long, cell: Int) {
+        val t = doc.tables.firstOrNull { it.id == id } ?: return
+        tableOpen = id to cell
+        val row = cell / t.grid.columns; val col = cell % t.grid.columns
+        fun change(f: (DocTable) -> DocTable, cellAfter: (DocTable) -> Int) {
+            var next = cell
+            edit {
+                doc = doc.update(id) { item -> f(item as DocTable).also { next = cellAfter(it) } }
+                // the caret stays in the tapped cell (which may have moved)
+                val nt = doc.tables.firstOrNull { it.id == id }
+                if (nt != null) caret = nt.cells.getOrNull(next)?.lastOrNull()?.let { Where.After(it.id) } ?: Where.InCell(id, next.coerceIn(0, nt.grid.cellCount - 1))
+            }
+            showTableMenu(id, next)
+        }
+        showBar("Row ${row + 1}, column ${col + 1}. Drag the table to move it.",
+            "+ Row" to { change({ it.withAdded(row) }) { nt -> row * nt.grid.columns + col } },
+            "+ Column" to { change({ it.withAdded(col, column = true) }) { nt -> row * nt.grid.columns + col } },
+            "− Row" to { if (t.grid.rowCount > 1) change({ it.without(row) }) { nt -> minOf(row, nt.grid.rowCount - 1) * nt.grid.columns + col } },
+            "− Column" to { if (t.grid.columns > 1) change({ it.without(col, column = true) }) { nt -> row * nt.grid.columns + minOf(col, nt.grid.columns - 1) } },
+            "Add lines" to { startAddingLines(id) },
+            "Back to a drawing" to { endTableEdit(); caret = null; edit { doc = doc.unmakeTable(id) } },
+            "Done" to { endTableEdit() },
+        )
+    }
+
+    private fun startAddingLines(id: Long) {
+        tableOpen = null
+        tableAdding = id
+        tableExtra.clear()
+        caret = null
+        showBar("Draw the lines it missed.", "Undo line" to { undoTableLine() }, "Cancel" to { endTableEdit() }, "Done" to { finishAddingLines() })
+        display()
+    }
+
+    /** Lines drawn on a made table join it: from where it's shown back to where it was drawn. */
+    private fun finishAddingLines() {
+        val id = tableAdding ?: return endTableEdit()
+        val shown = laid?.flow?.tables?.get(id)
+        val t = doc.tables.firstOrNull { it.id == id }
+        if (shown != null && t != null && tableExtra.isNotEmpty()) {
+            val k = (t.grid.cols.last() - t.grid.cols.first()) / maxOf(shown.cols.last() - shown.cols.first(), 1e-6)
+            val back = Tables.warp(tableExtra, shown, t.grid, k).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }
+            edit { doc = doc.update(id) { (it as DocTable).withLines(back) } }
+        }
+        endTableEdit()
+    }
+
+    private fun endTableEdit() {
+        tableEdit = null
+        tableAdding = null
+        tableOpen = null
+        movingTable = null
+        wordLayer.movableTable = null
+        tableExtra.clear()
+        tableBar?.let { cards.removeView(it) }
+        tableBar = null
+        updateBack()
+        display()
+    }
+
+    /**
+     * The glowing drawing (and any lines added) becomes a table: your lines stay yours and
+     * stretch with the cells, each cell wraps its own words and grows taller for them, and
+     * words already sitting inside a cell move into it.
+     */
+    private fun makeTable() {
+        val cand = tableEdit ?: return
+        val l = laid ?: return
+        val fig = doc.find(cand.figure) as? DocFigure ?: return endTableEdit()
+        val shown = l.flow.placed.firstOrNull { it.key == Flow.figureKey(fig.strokes) }?.box ?: return endTableEdit()
+        val raw = inkBox(fig.strokes) ?: return endTableEdit()
+        // from where the drawing is shown back to where it was drawn
+        val k = if (shown.width > 1) raw.width / shown.width else 1.0
+        fun backX(x: Double) = raw.minX + (x - shown.minX) * k
+        fun backY(y: Double) = raw.minY + (y - shown.minY) * k
+        val added = tableExtra.map { s -> s.withPoints(s.points.map { it.copy(x = backX(it.x.toDouble()).toFloat(), y = backY(it.y.toDouble()).toFloat()) }) }
+        val xh = sourceXHeight()
+        val found = Tables.detect(fig.strokes + added, xh) ?: return toast("That still doesn't look like a table. Draw the missing lines.")
+        // everything you added belongs to the table, even marks that aren't lines
+        val lines = (found.lines + added.filter { a -> found.lines.none { it.id == a.id } }).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }
+        val rest = fig.strokes.filter { s -> lines.none { it.id == s.id } }
+        val table = DocTable.of(lines, found.grid, xh)
+        // words written inside a cell move into it, in reading order
+        val inCell = HashMap<Int, MutableList<Triple<Int, Double, DocItem>>>()
+        for (p in l.flow.placed) {
+            val w = doc.wordByKey(p.key) ?: continue
+            if (doc.position(w.id) == null) continue
+            val c = found.grid.cellAt(backX(p.box.centerX), backY(p.box.centerY)) ?: continue
+            inCell.getOrPut(c) { ArrayList() }.add(Triple(p.line, p.box.minX, w))
+        }
+        val moving = inCell.values.flatten().map { it.third.id }.toSet()
+        edit {
+            var d = doc.remove(moving)
+            d = d.replace(setOf(fig.id), listOf(table) + (if (rest.isEmpty()) emptyList() else listOf(fig.copy(id = Doc.newId(), strokes = rest))))
+            for ((c, ws) in inCell) d = d.addToCell(table.id, c, ws.sortedWith(compareBy({ it.first }, { it.second })).map { it.third })
+            doc = d
+        }
+        tableEdit = null
+        tableExtra.clear()
+        endTableEdit()
+        status("A table: ${found.grid.columns} × ${found.grid.rowCount}. Write in a cell; tap one for rows, columns and moving it.")
+    }
+
+    /** The table cell under a point on screen (table id and cell), for ink written there. */
+    private fun cellAtScreen(x: Double, y: Double): Pair<Long, Int>? {
+        val f = lastFlow ?: return null
+        for ((id, g) in f.tables) g.cellAt(x, y)?.let { return id to it }
+        return null
+    }
+
+    /** Dragging an open table: it follows the finger, and drops between the paragraphs nearest to where it's let go. */
+    private fun dragTable(dx: Float, dy: Float, done: Boolean) {
+        val id = tableOpen?.first ?: movingTable ?: return
+        if (!done) {
+            if (movingTable == null) Perf.input("table_drag")
+            movingTable = id; dragOffset = 0f to dy; display(); return
+        }
+        dragOffset = null
+        movingTable = null
+        val f = lastFlow ?: return display()
+        val own = f.placed.firstOrNull { it.key == FlowResult.tableKey(id) }?.box ?: return display()
+        if (kotlin.math.abs(dy) < Ui.dp(this, 8f)) return display()
+        val newTop = own.minY + dy
+        val at = f.placed.associateBy { it.key }
+        fun keyOf(item: DocItem) = when (item) {
+            is DocWord -> item.group.key; is DocFigure -> Flow.figureKey(item.strokes); is DocTable -> FlowResult.tableKey(item.id); else -> null
+        }
+        // the first paragraph (not the table's own) that starts below where it was dropped
+        val before = doc.paragraphs.filter { p -> p.items.none { it.id == id } }.firstOrNull { p ->
+            val top = p.items.mapNotNull { keyOf(it)?.let { k -> at[k]?.box?.minY } }.minOrNull() ?: return@firstOrNull false
+            top > newTop
+        }?.items?.firstOrNull()?.id
+        edit { doc = doc.moveBlock(id, before) }
+        tableOpen?.let { (tid, c) -> showTableMenu(tid, c) }
+    }
+
+    /** A table's lines (in the coordinates of the page as written) as a drawing where you drew it; it glows. */
+    private fun placeDrawing(lines: List<InkStroke>) {
+        val box = Box.of(lines.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return
+        val X = Ui.dp(this, prefs.docXhDp).toDouble()
+        val fig = DocFigure(Doc.newId(), shiftedInk(lines, scroll).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }, Wrap.BLOCK)
+        val (key, before) = DocWrite.where(lastFlow?.placed.orEmpty(), box, prefs.docLineSpacing * X)
+        val anchor = key?.let { k -> doc.wordByKey(k)?.id }
+        val where = when {
+            anchor == null && before -> Where.EndNewParagraph
+            anchor == null -> Where.EndNewParagraph
+            before -> Where.Before(anchor)
+            else -> Where.After(anchor)
+        }
+        edit { doc = doc.insert(where, listOf(fig)).let { d -> if (anchor != null && !before) d.breakBefore(fig.id) else d } }
+    }
+
+    /** A line of a table being drawn: it waits with the other lines instead of going in alone. */
+    private fun joinsTable(s: InkStroke): Boolean {
+        val xh = sourceXHeight()
+        if (!Tables.lineLike(s, xh)) return false
+        val lines = pending.filter { Tables.lineLike(it, xh) }
+        val a = inkBox(lines)?.expand(1.5 * xh) ?: return false
+        val b = boxOf(s) ?: return false
+        return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY
+    }
+
+    /** More time while what's waiting has table lines in it: tables take a while to draw. */
+    private fun tableWait(): Long = if (pending.count { Tables.lineLike(it, sourceXHeight()) } >= 1) 700L else 0L
+
+    // ---------- typing straight onto the page ----------
+
+    private var typeBar: View? = null
+    private var typeField: EditText? = null
+    /** Words typed and waiting to be written (text, then a return after it), in order. */
+    private val typeQueue = java.util.ArrayDeque<Pair<String, Boolean>>()
+    private var typeBusy = false
+    private var typeSplitting = false
+
+    private val fontNames = listOf("hand" to "My hand", "serif" to "Serif", "sans" to "Sans", "mono" to "Mono", "cursive" to "Cursive")
+    private fun fontName() = fontNames.firstOrNull { it.first == prefs.typeFont }?.second ?: "My hand"
+
+    /** A button that steps through ways of setting typed words: your hand, then typefaces. */
+    private fun fontButton(): TextView {
+        lateinit var b: TextView
+        b = Ui.button(this, fontName()) {
+            val next = fontNames[(fontNames.indexOfFirst { it.first == prefs.typeFont } + 1) % fontNames.size]
+            prefs.typeFont = next.first
+            b.text = next.second
+        }
+        b.contentDescription = "How typed words are set: in your hand or a typeface"
+        return b
+    }
+
+    /**
+     * Typing with the keyboard straight into the page, as if writing: each word is written in
+     * as soon as you press space (↵ starts a new paragraph), landing where the cursor is, and
+     * backspace on an empty field takes away the word before it.
+     */
+    private fun openTypeBar() {
+        if (typeBar != null) return
+        commitPending()
+        val c = this
+        val field = Ui.field(c, "").apply {
+            textSize = 20f
+            typeface = Ui.serif
+            hint = "Type: a word is written when you press space"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            maxLines = 2
+        }
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable) {
+                if (typeSplitting) return
+                val t = e.toString()
+                val cut = t.indexOfLast { it.isWhitespace() }
+                if (cut < 0) return
+                typeSplitting = true
+                e.replace(0, e.length, t.substring(cut + 1))
+                typeSplitting = false
+                enqueueTyped(t.substring(0, cut + 1))
+            }
+        })
+        // backspace with nothing typed waiting: the word before the cursor goes
+        field.setOnKeyListener { _, code, ev ->
+            if (code == android.view.KeyEvent.KEYCODE_DEL && ev.action == android.view.KeyEvent.ACTION_DOWN && field.text.isEmpty()) { deleteAtCaret(behind = true); true } else false
+        }
+        val bar = Ui.bar(c).apply {
+            setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 4f))
+            addView(field, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(fontButton())
+            addView(Ui.button(c, "Done") { closeTypeBar() })
+        }
+        root.addView(bar, root.childCount - 1)
+        typeBar = bar; typeField = field
+        val ime = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        field.post { field.requestFocus(); ime.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
+    }
+
+    private fun closeTypeBar() {
+        val bar = typeBar ?: return
+        val field = typeField
+        // what's still in the field is a word too
+        field?.text?.toString()?.takeIf { it.isNotBlank() }?.let { enqueueTyped("$it ") }
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(field?.windowToken, 0)
+        root.removeView(bar)
+        typeBar = null; typeField = null
+    }
+
+    /** Typed text up to a space or return, queued so words land in the order typed. */
+    private fun enqueueTyped(chunk: String) {
+        val lines = chunk.split('\n')
+        lines.forEachIndexed { i, line ->
+            val text = line.trim()
+            val ret = i < lines.lastIndex
+            if (text.isNotEmpty() || ret) typeQueue.add(text to ret)
+        }
+        pumpTyped()
+    }
+
+    private fun pumpTyped() {
+        if (typeBusy) return
+        val (text, ret) = typeQueue.poll() ?: return
+        typeBusy = true
+        val next = { typeBusy = false; pumpTyped() }
+        if (text.isEmpty()) { paragraphBreak(); return next() }
+        typeIn(text, null, quiet = true) {
+            if (ret) paragraphBreak()
+            next()
         }
     }
 
@@ -2336,13 +3217,13 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun toggleOutline() {
         val shift = Ui.dp(this, 40f)
         if (outline.visibility == View.VISIBLE) {
-            outline.animate().translationX(-shift).alpha(0f).setDuration(160).withEndAction { outline.visibility = View.GONE; updateBack() }.start()
+            outline.animate().translationX(-shift).alpha(0f).setDuration(160).withEndAction { outline.visibility = View.GONE; updateBack(); updateSelectionMenu() }.start()
         } else {
             fillOutline()
             outline.translationX = -shift; outline.alpha = 0f
             outline.visibility = View.VISIBLE
             outline.animate().translationX(0f).alpha(1f).setDuration(200).start()
-            updateBack()
+            updateBack(); updateSelectionMenu()
         }
     }
 
@@ -2372,11 +3253,175 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         }
     }
 
-    /** Back to the list of documents (the home page). */
-    private fun goHome() {
+    // ======================================================================
+    // the tags section: a drawer at the top of the page
+    // ======================================================================
+
+    private fun refreshTags() {
+        val m = doc.meta
+        val chips = m.tags.map { DocTags.clean(it) }.filter { it.isNotEmpty() }.map { TagsDrawer.Chip(it, null) } +
+            m.head.mapNotNull { w -> DocTags.of(w)?.let { TagsDrawer.Chip(it, w.id) } }
+        tagsDrawer.show(chips, m.head)
+    }
+
+    /** Pen strokes written in the drawer: new words in the tags section, read like any writing. */
+    private fun writeTags(strokes: List<InkStroke>) {
+        val words = Doc.capture(strokes).filterIsInstance<DocWord>()
+        if (words.isEmpty()) return
+        edit { doc = doc.copy(meta = doc.meta.copy(head = doc.meta.head + words)) }
+        readTags()
+    }
+
+    /** Reads the written tags that aren't read yet (they're not part of the page, so apart from it). */
+    private fun readTags() {
+        val d = doc
+        if (d.meta.head.none { it.text == null }) return
+        val temp = Doc.empty(d.id).copy(paragraphs = listOf(Paragraph(d.meta.head)))
+        val area = tagsDrawer.width.takeIf { it > 0 }?.let { it.toFloat() to tagsDrawer.height.toFloat() }
+        background(+1)
+        engine.run({ engine.read(temp, area, learn = false) }, name = "engine.read.tags") { res ->
+            background(-1)
+            val r = res.getOrNull() ?: return@run status("Reading tags failed: ${res.exceptionOrNull()?.message}")
+            if (doc.id != d.id) return@run
+            val head = doc.meta.head.map { w -> r.texts[w.id]?.takeIf { w.text?.confirmed != true }?.let { w.copy(text = it) } ?: w }
+                .flatMap { w -> r.splits[w.id] ?: listOf(w) }
+            doc = doc.copy(meta = doc.meta.copy(head = head))
+            changed(); display()
+        }
+    }
+
+    /** A tag chip tapped: change what it says, or take it away. */
+    private fun editTag(chip: TagsDrawer.Chip) {
+        val field = Ui.field(this, chip.label).apply { textSize = 20f; typeface = Ui.serif; setSelectAllOnFocus(true); setSingleLine(true) }
+        cards.sheet("Tag", field, listOf(
+            CardLayer.Action("Cancel"),
+            CardLayer.Action("Remove") {
+                edit {
+                    val m = doc.meta
+                    doc = doc.copy(meta = if (chip.word != null) m.copy(head = m.head.filter { it.id != chip.word })
+                    else m.copy(tags = m.tags.filter { DocTags.clean(it) != chip.label }))
+                }
+                true
+            },
+            CardLayer.Action("Save", primary = true) {
+                val t = DocTags.clean(field.text.toString())
+                if (t.isNotEmpty() && t != chip.label) edit {
+                    val m = doc.meta
+                    doc = doc.copy(meta = if (chip.word != null) m.copy(head = m.head.map { w ->
+                        if (w.id == chip.word) w.copy(text = WordText(t, w.text?.language, 1.0, confirmed = true)) else w
+                    }) else m.copy(tags = m.tags.map { if (DocTags.clean(it) == chip.label) t else it }))
+                }
+                true
+            },
+        ))
+    }
+
+    /** Typing tags instead of writing them: commas or # between several. */
+    private fun typeTag() {
+        val field = Ui.field(this, "").apply { hint = "tags, separated, by commas"; textSize = 18f; setSingleLine(true) }
+        cards.sheet("Type tags", field, listOf(
+            CardLayer.Action("Cancel"),
+            CardLayer.Action("Add", primary = true) {
+                val added = DocTags.split(field.text.toString())
+                if (added.isNotEmpty()) edit { doc = doc.copy(meta = doc.meta.copy(tags = (doc.meta.tags + added).distinctBy { it.lowercase() })) }
+                true
+            },
+        ))
+    }
+
+    /** Sends this document out as Markdown (with its tags as front matter), plain text, or the handwriting as SVG. */
+    private fun exportDoc() {
         save()
-        if (intent?.getBooleanExtra(HomeActivity.FROM_HOME, false) == true) finish()
-        else { startActivity(Intent(this, HomeActivity::class.java)); finish() }
+        val d = doc
+        val name = (d.title().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').take(50).ifEmpty { d.id })
+        fun send(text: String, mime: String, ext: String) {
+            val dir = (getExternalFilesDir("export") ?: filesDir).apply { mkdirs() }
+            val f = java.io.File(dir, "$name.$ext")
+            f.writeText(text)
+            runCatching {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime)
+                    .putExtra(Intent.EXTRA_SUBJECT, d.title()).putExtra(Intent.EXTRA_TEXT, text), "Send ${d.title()}"))
+            }
+            status("Saved a copy at ${f.path}")
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val tags = d.allTags()
+            addView(Ui.muted(context, if (tags.isEmpty()) "No tags: nothing to add at the top." else "Tags go with it: " + tags.joinToString(", ") { "#$it" }, 13f)
+                .apply { setPadding(Ui.dpi(context, 2f), 0, 0, Ui.dpi(context, 8f)) })
+            fun opt(label: String, go: () -> Unit) = addView(Ui.button(context, label) { go() }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL },
+                LinearLayout.LayoutParams(-1, -2))
+            opt("Markdown (tags as front matter)") { send(d.toMarkdown(html = true, frontMatter = true), "text/markdown", "md") }
+            opt("Plain text (a Tags line first)") { send(d.toPlainTextWithTags(), "text/plain", "txt") }
+            opt("Handwriting as SVG") { send(d.toSvg(), "image/svg+xml", "svg") }
+        }
+        cards.sheet("Export", body, listOf(CardLayer.Action("Close")))
+    }
+
+    /** The title, tags and notes of this document (the title is what search and links show). */
+    private fun showDetails() {
+        val d = doc
+        val title = Ui.field(this, d.meta.title.orEmpty()).apply { hint = d.title(); textSize = 18f; typeface = Ui.letter }
+        val tags = Ui.field(this, d.meta.tags.joinToString(", ")).apply { hint = "tags, separated, by commas" }
+        val notes = Ui.field(this, d.meta.notes).apply {
+            hint = "Notes about this document"
+            setSingleLine(false); minLines = 3; maxLines = 6; gravity = Gravity.TOP or Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        fun label(s: String) = Ui.muted(this, s, 12f).apply { setPadding(Ui.dpi(context, 2f), Ui.dpi(context, 10f), 0, Ui.dpi(context, 2f)) }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("Title (empty: from its first heading or words)")); addView(title)
+            addView(label("Tags")); addView(tags)
+            addView(label("Notes")); addView(notes)
+        }
+        cards.sheet("Details", body, listOf(
+            CardLayer.Action("Cancel"),
+            CardLayer.Action("Save", primary = true) {
+                val t = tags.text.toString().split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                edit { doc = doc.copy(meta = doc.meta.copy(title = title.text.toString().trim().ifEmpty { null }, tags = t, notes = notes.text.toString().trim())) }
+                true
+            },
+        ))
+    }
+
+    /** The root document: the page the app opens on, which links to the rest. Made (as "Index") the first time. */
+    private fun rootId(ids: List<String>): String {
+        val saved = prefs.rootDoc
+        if (saved != null && (saved in ids)) return saved
+        val id = newDocId()
+        DocIo.save(engine.store, Doc.empty(id).copy(meta = DocMeta(title = "Index")))
+        prefs.rootDoc = id
+        return id
+    }
+
+    /** To the root document, remembering where you were so Back returns. */
+    private fun goHome() {
+        val root = rootId(docIds())
+        if (root == doc.id) return toast("This is the index")
+        trail.add(doc.id to scroll); updateBack()
+        openDoc(root)
+    }
+
+    private fun searchDocs() {
+        save()
+        DocSearch(this, cards, engine, prefs, { doc.id }, { id -> trail.add(doc.id to scroll); updateBack(); openDoc(id) },
+            { title -> openNew(title, followFrom = true) }).show()
+    }
+
+    /** A new document called [title] (if any), opened; Back returns here. Returns its id. */
+    private fun openNew(title: String, followFrom: Boolean): String {
+        val id = makeDoc(title)
+        if (followFrom) { trail.add(doc.id to scroll); updateBack() }
+        openDoc(id)
+        return id
+    }
+
+    /** Makes and saves an empty document, called [title] unless that is blank. */
+    private fun makeDoc(title: String): String {
+        val id = newDocId()
+        DocIo.save(engine.store, Doc.empty(id).copy(meta = DocMeta(title = title.trim().ifEmpty { null })))
+        return id
     }
 
     /** A tap on a to-do item's box ticks it (or unticks it). Returns whether [key] was a box. */
@@ -2678,6 +3723,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         cleanedFor = null
         scroll = 0f
         wordLayer.selected = emptySet()
+        tagsDrawer.close()
         if (loading == null) updatePageLabel()
         display()
     }
@@ -2706,7 +3752,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             }
         }.getOrNull() ?: return
         val view = android.widget.ImageView(this).apply { setImageBitmap(shot) }
-        content.addView(view, content.indexOfChild(wordLayer) + 1, FrameLayout.LayoutParams(-1, -1))
+        content.addView(view, content.indexOfChild(pageGuard) + 1, FrameLayout.LayoutParams(-1, -1))
         val dx = (if (step > 0) -1 else 1) * w.toFloat()
         val ms = 280L
         val ease = android.view.animation.DecelerateInterpolator(1.6f)
@@ -2789,13 +3835,13 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private fun togglePanel() {
         val shift = Ui.dp(this, 40f)
         if (panel.visibility == View.VISIBLE) {
-            panel.animate().translationX(shift).alpha(0f).setDuration(160).withEndAction { panel.visibility = View.GONE; updateBack() }.start()
+            panel.animate().translationX(shift).alpha(0f).setDuration(160).withEndAction { panel.visibility = View.GONE; updateBack(); updateSelectionMenu() }.start()
         } else {
             panel.refresh(); refreshLibrary()
             panel.translationX = shift; panel.alpha = 0f
             panel.visibility = View.VISIBLE
             panel.animate().translationX(0f).alpha(1f).setDuration(200).start()
-            updateBack()
+            updateBack(); updateSelectionMenu()
         }
     }
 
@@ -2819,7 +3865,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         wordLayer.applyTheme(t)
         cover.applyTheme()
         Ui.restyle(root)
-        canvas?.color = if (mode == Mode.DOODLE) t.doodleInk else t.ink
+        canvas?.color = penColour(mode)
         display()
     }
 
@@ -2862,6 +3908,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     }
 
     override fun tuningChanged() {
+        gridCellCache = null
         recent.clear()
         handler.removeCallbacks(cleanTask)
         handler.postDelayed(cleanTask, 120)
@@ -2909,6 +3956,14 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
 
     // ======================================================================
 
+    /** The pen hovering over the screen: the palm guard needs to know, wherever it hovers. */
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (::pageGuard.isInitialized) pageGuard.onHover(ev)
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun palmGuardChanged(on: Boolean) { pageGuard.guarding = on }
+
     override fun onResume() {
         super.onResume()
         Perf.resumed()
@@ -2947,6 +4002,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         val WRAPS = listOf("(" to ")", "[" to "]", "“" to "”", "‘" to "’", "«" to "»")
         const val PICK_PICTURE = 41
         const val PICK_LINK_FILE = 42
+        /** Intent extra: the document to open (otherwise the root document). */
+        const val DOC = "doc"
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

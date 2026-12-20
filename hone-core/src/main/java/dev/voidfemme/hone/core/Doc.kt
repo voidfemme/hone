@@ -136,7 +136,11 @@ data class DocFigure(
 }
 
 /** [blank]: empty lines above it (returns written one after another), beyond the usual gap. */
-data class Paragraph(val items: List<DocItem>, val blank: Int = 0)
+/** The most Tab levels a paragraph is set in. */
+const val MAX_INDENT = 8
+
+/** [indent]: Tab levels the paragraph is set in (0 is at the margin). */
+data class Paragraph(val items: List<DocItem>, val blank: Int = 0, val indent: Int = 0)
 
 /**
  * Words or drawings you placed freely, out of the flow, like a text box. Position and
@@ -153,12 +157,114 @@ data class DocBox(
     val wrapText: Boolean = true,
 ) : DocItem()
 
+/**
+ * A table you drew: its lines as you drew them ([lines], in the coordinates you drew them
+ * in), the grid they make there ([grid]), and what's written in each cell, row by row from
+ * the top left. Each cell wraps its own words; the layout stretches your lines to fit.
+ * [xHeight]: the letter height it was drawn at, for working the grid out again.
+ */
+data class DocTable(
+    override val id: Long,
+    val lines: List<InkStroke>,
+    val grid: TableGrid,
+    val cells: List<List<DocItem>>,
+    val xHeight: Double,
+) : DocItem() {
+    /** Everything written in it, cell by cell. */
+    val contents: List<DocItem> get() = cells.flatten()
+
+    /** The cell holding [id], or -1. */
+    fun cellOf(id: Long): Int = cells.indexOfFirst { c -> c.any { it.id == id } }
+
+    fun withCell(i: Int, items: List<DocItem>) = copy(cells = cells.mapIndexed { j, c -> if (j == i) items else c })
+
+    /**
+     * With [more] lines added (ones the first look missed): the grid worked out again from
+     * all of them, and what's written kept in the cell it was in (or the nearest one).
+     */
+    fun withLines(more: List<InkStroke>): DocTable {
+        val all = lines + more
+        val g = Tables.gridOfLines(all, xHeight) ?: return copy(lines = all)
+        val to = Tables.rehome(grid, g)
+        val cs = List(g.cellCount) { ArrayList<DocItem>() }
+        cells.forEachIndexed { i, items -> cs[to.getOrElse(i) { cs.size - 1 }.coerceIn(0, cs.size - 1)].addAll(items) }
+        return copy(lines = all, grid = g, cells = cs)
+    }
+
+    /**
+     * A new empty row under row [r] (as tall as it), or a new column right of column [r]
+     * (as wide) when [column]. Row [r] stretches to twice its size and a copy of its
+     * bottom (or right) line, in your hand, divides it: everything else just moves along.
+     */
+    fun withAdded(r: Int, column: Boolean = false): DocTable {
+        val edges = if (column) grid.cols else grid.rows
+        if (r !in 0 until edges.size - 1) return this
+        val h = edges[r + 1] - edges[r]
+        val moved = edges.mapIndexed { i, e -> if (i <= r) e else e + h }
+        val to = if (column) TableGrid(moved, grid.rows) else TableGrid(grid.cols, moved)
+        val other = if (column) grid.rows else grid.cols
+        val divider = Tables.trace(lines, !column, edges[r + 1], other.first(), other.last(), 0.7 * xHeight)
+        val newEdges = edges.take(r + 2) + moved.drop(r + 1)
+        val g = if (column) TableGrid(newEdges, grid.rows) else TableGrid(grid.cols, newEdges)
+        val n = grid.columns
+        val cs = ArrayList<List<DocItem>>()
+        if (column) {
+            for (row in 0 until grid.rowCount) for (c in 0..n) cs.add(when { c <= r -> cells[row * n + c]; c == r + 1 -> emptyList(); else -> cells[row * n + c - 1] })
+        } else {
+            cs.addAll(cells.subList(0, (r + 1) * n)); repeat(n) { cs.add(emptyList()) }; cs.addAll(cells.subList((r + 1) * n, cells.size))
+        }
+        return copy(lines = Tables.warp(lines, grid, to, 1.0, band = 0.6 * xHeight) + divider, grid = g, cells = cs)
+    }
+
+    /**
+     * Without row [r] (or column [r] when [column]): its lines fold onto the ones beside it,
+     * and what was written in it joins the row above (or the column to its left; the next
+     * one for the first). The last row or column stays.
+     */
+    fun without(r: Int, column: Boolean = false): DocTable {
+        val edges = if (column) grid.cols else grid.rows
+        if (edges.size <= 2 || r !in 0 until edges.size - 1) return this
+        val h = edges[r + 1] - edges[r]
+        val moved = edges.mapIndexed { i, e -> if (i <= r) e else e - h }
+        val to = if (column) TableGrid(moved, grid.rows) else TableGrid(grid.cols, moved)
+        val newEdges = moved.filterIndexed { i, _ -> i != r + 1 }
+        val g = if (column) TableGrid(newEdges, grid.rows) else TableGrid(grid.cols, newEdges)
+        val n = grid.columns
+        val into = if (r == 0) 1 else r - 1
+        val cs = ArrayList<List<DocItem>>()
+        if (column) {
+            for (row in 0 until grid.rowCount) for (c in 0 until n) {
+                if (c == r) continue
+                cs.add(if (c == into) (if (into < r) cells[row * n + c] + cells[row * n + r] else cells[row * n + r] + cells[row * n + c]) else cells[row * n + c])
+            }
+        } else {
+            for (row in 0 until grid.rowCount) {
+                if (row == r) continue
+                for (c in 0 until n) cs.add(if (row == into) (if (into < r) cells[row * n + c] + cells[r * n + c] else cells[r * n + c] + cells[row * n + c]) else cells[row * n + c])
+            }
+        }
+        return copy(lines = Tables.warp(lines, grid, to, 1.0, band = 0.6 * xHeight), grid = g, cells = cs)
+    }
+
+    companion object {
+        /** A new, empty table from lines you drew. */
+        fun of(lines: List<InkStroke>, grid: TableGrid, xHeight: Double) =
+            DocTable(Doc.newId(), lines, grid, List(grid.cellCount) { emptyList() }, xHeight)
+    }
+}
+
+/** [items] with [f] applied to the cells of any table among them. */
+private fun cellsMapped(items: List<DocItem>, f: (List<DocItem>) -> List<DocItem>): List<DocItem> =
+    if (items.none { it is DocTable }) items else items.map { if (it is DocTable) it.copy(cells = it.cells.map(f)) else it }
+
 /** Where to put something: before an item, after one, or at the end in a new paragraph. */
 sealed class Where {
     data class Before(val id: Long) : Where()
     data class After(val id: Long) : Where()
     object End : Where()
     object EndNewParagraph : Where()
+    /** In cell [cell] of table [table], after what's there: the caret in an empty cell. */
+    data class InCell(val table: Long, val cell: Int) : Where()
 }
 
 /**
@@ -166,7 +272,32 @@ sealed class Where {
  * edit returns a new document, so keeping old ones is all Undo needs.
  */
 /** What you've said about a document: its title (null: from its first heading or words), tags, and notes. */
-data class DocMeta(val title: String? = null, val tags: List<String> = emptyList(), val notes: String = "")
+data class DocMeta(
+    val title: String? = null,
+    /** Tags you typed (Details). */
+    val tags: List<String> = emptyList(),
+    val notes: String = "",
+    /** The tags section: words you wrote in the drawer that pulls down from the top. One word, one tag. */
+    val head: List<DocWord> = emptyList(),
+)
+
+/** What a tag looks like: no leading "#", no stray commas, no spaces round it. */
+object DocTags {
+    fun clean(s: String): String = s.trim().trimStart('#').trim(',', ';', ' ').trim()
+
+    /** The tag a written word says, or null if it isn't read yet or says nothing. */
+    fun of(w: DocWord): String? = w.text?.text?.let { clean(it) }?.takeIf { it.isNotEmpty() && it != "…" && it != "?" }
+
+    /** [typed] and the words in [head], each once (capitals don't make a second one), in that order. */
+    fun combine(typed: List<String>, head: List<DocWord>): List<String> =
+        (typed.map { clean(it) } + head.mapNotNull { of(it) }).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+
+    /** Tags in a typed line: split at commas and "#". */
+    fun split(line: String): List<String> = line.split(',', '#', '\n').map { clean(it) }.filter { it.isNotEmpty() }
+}
+
+/** Every tag of this document: typed and written, each once. */
+fun Doc.allTags(): List<String> = DocTags.combine(meta.tags, meta.head)
 
 data class Doc(
     val id: String, val created: Long, val paragraphs: List<Paragraph>, val boxes: List<DocBox> = emptyList(),
@@ -175,7 +306,45 @@ data class Doc(
 
     /** Every word and drawing: the flow in reading order, then free blocks' contents. */
     // A document never changes (edits make a new one), so what's worked out from it is kept.
-    val items: List<DocItem> by lazy { paragraphs.flatMap { it.items } + boxes.flatMap { it.items } }
+    val items: List<DocItem> by lazy {
+        paragraphs.flatMap { p -> p.items.flatMap { if (it is DocTable) listOf(it) + it.contents else listOf(it) } } + boxes.flatMap { it.items }
+    }
+    /** The tables, in reading order. */
+    val tables: List<DocTable> by lazy { paragraphs.flatMap { p -> p.items.filterIsInstance<DocTable>() } }
+
+    /** The table [id] is written in (or is), if any. */
+    fun tableOf(id: Long): DocTable? = tables.firstOrNull { t -> t.id == id || t.cellOf(id) >= 0 }
+
+    /**
+     * Table (or drawing) [id] moved to a paragraph of its own, before the paragraph that
+     * holds [before] (at the end when null): dragging a table up or down the page.
+     */
+    fun moveBlock(id: Long, before: Long?): Doc {
+        val item = paragraphs.flatMap { it.items }.firstOrNull { it.id == id } ?: return this
+        if (before == id) return this
+        val d = remove(setOf(id))
+        val at = before?.let { b -> d.paragraphs.indexOfFirst { p -> p.items.any { it.id == b || (it is DocTable && it.cellOf(b) >= 0) } } } ?: -1
+        val ps = d.paragraphs.toMutableList()
+        if (at < 0) ps.add(Paragraph(listOf(item))) else ps.add(at, Paragraph(listOf(item)))
+        return d.copy(paragraphs = ps)
+    }
+
+    /** Table [id] back to the drawing it was made from, what was written in it in a paragraph after it. */
+    fun unmakeTable(id: Long, keepLines: Boolean = true): Doc {
+        val t = tables.firstOrNull { it.id == id } ?: return this
+        val fig = if (keepLines) listOf(DocFigure(newId(), t.lines, Wrap.BLOCK)) else emptyList()
+        val words = t.contents
+        var d = this
+        if (words.isNotEmpty()) d = d.insert(Where.After(id), words).breakBefore(words.first().id)
+        d = if (fig.isEmpty()) d.remove(setOf(id)) else d.replace(setOf(id), fig)
+        return d
+    }
+
+    /** [new] written into cell [cell] of table [table], after what's there. */
+    fun addToCell(table: Long, cell: Int, new: List<DocItem>): Doc = update(table) { t ->
+        t as DocTable
+        if (cell !in t.cells.indices) t else t.withCell(cell, t.cells[cell] + new)
+    }
     val words: List<DocWord> by lazy { items.filterIsInstance<DocWord>() }
     private val byKey: Map<String, DocWord> by lazy { words.associateBy { it.group.key } }
 
@@ -196,7 +365,16 @@ data class Doc(
     fun insert(where: Where, new: List<DocItem>): Doc {
         if (new.isEmpty()) return this
         // next to something in a free block: into that block
+        if (where is Where.InCell) return addToCell(where.table, where.cell, new)
         val anchor = when (where) { is Where.Before -> where.id; is Where.After -> where.id; else -> null }
+        // next to something in a table's cell: into that cell
+        if (anchor != null) tables.firstOrNull { it.cellOf(anchor) >= 0 }?.let { t ->
+            val c = t.cellOf(anchor)
+            val list = t.cells[c].toMutableList()
+            val i = list.indexOfFirst { it.id == anchor }
+            list.addAll(if (where is Where.Before) i else i + 1, new)
+            return update(t.id) { t.withCell(c, list) }
+        }
         boxes.firstOrNull { b -> b.items.any { it.id == anchor } }?.let { box ->
             val list = box.items.toMutableList()
             val i = list.indexOfFirst { it.id == anchor }
@@ -205,13 +383,15 @@ data class Doc(
         }
         val ps = paragraphs.map { it.items.toMutableList() }.toMutableList()
         val blanks = paragraphs.map { it.blank }.toMutableList()
+        val tabs = paragraphs.map { it.indent }.toMutableList()
         when (where) {
             is Where.Before -> position(where.id)?.let { (p, i) -> ps[p].addAll(i, new) } ?: return insert(Where.End, new)
             is Where.After -> position(where.id)?.let { (p, i) -> ps[p].addAll(i + 1, new) } ?: return insert(Where.End, new)
-            Where.End -> if (ps.isEmpty()) { ps.add(new.toMutableList()); blanks.add(0) } else ps.last().addAll(new)
-            Where.EndNewParagraph -> { ps.add(new.toMutableList()); blanks.add(0) }
+            Where.End -> if (ps.isEmpty()) { ps.add(new.toMutableList()); blanks.add(0); tabs.add(0) } else ps.last().addAll(new)
+            Where.EndNewParagraph -> { ps.add(new.toMutableList()); blanks.add(0); tabs.add(0) }
+            is Where.InCell -> Unit
         }
-        return copy(paragraphs = ps.mapIndexed { i, it -> Paragraph(it, blanks[i]) })
+        return copy(paragraphs = ps.mapIndexed { i, it -> Paragraph(it, blanks[i], tabs[i]) })
     }
 
     /** A new paragraph of [new] at the end, with [blank] empty lines above it. */
@@ -230,9 +410,31 @@ data class Doc(
         return copy(paragraphs = paragraphs.toMutableList().also { it[p] = para.copy(blank = b) })
     }
 
+    /** Paragraph [p] set in one Tab level more ([delta] 1) or fewer (-1), between 0 and [MAX_INDENT]. */
+    fun withIndent(p: Int, delta: Int): Doc {
+        val para = paragraphs.getOrNull(p) ?: return this
+        val n = (para.indent + delta).coerceIn(0, MAX_INDENT)
+        if (n == para.indent) return this
+        return copy(paragraphs = paragraphs.toMutableList().also { it[p] = para.copy(indent = n) })
+    }
+
+    /**
+     * Paragraph [p] joined onto the end of the one before it (what Backspace does at a
+     * paragraph's start). Its empty lines above go first, one at a time, so this only
+     * joins once there are none. Returns this if there's nothing to join.
+     */
+    fun joinWithPrevious(p: Int): Doc {
+        if (p <= 0 || p >= paragraphs.size) return this
+        val a = paragraphs[p - 1]; val b = paragraphs[p]
+        val ps = paragraphs.toMutableList()
+        ps[p - 1] = a.copy(items = a.items + b.items)
+        ps.removeAt(p)
+        return copy(paragraphs = ps)
+    }
+
     /** Without these items. Paragraphs left empty go too. */
     fun remove(ids: Set<Long>): Doc = copy(
-        paragraphs = paragraphs.map { p -> p.copy(items = p.items.filter { it.id !in ids }) }.filter { it.items.isNotEmpty() },
+        paragraphs = paragraphs.map { p -> p.copy(items = cellsMapped(p.items.filter { it.id !in ids }) { c -> c.filter { it.id !in ids } }) }.filter { it.items.isNotEmpty() },
         boxes = boxes.filter { it.id !in ids }.map { b -> b.copy(items = b.items.filter { it.id !in ids }) }.filter { it.items.isNotEmpty() },
     )
 
@@ -251,7 +453,7 @@ data class Doc(
     }
 
     fun update(id: Long, change: (DocItem) -> DocItem): Doc = copy(
-        paragraphs = paragraphs.map { p -> p.copy(items = p.items.map { if (it.id == id) change(it) else it }) },
+        paragraphs = paragraphs.map { p -> p.copy(items = cellsMapped(p.items.map { if (it.id == id) change(it) else it }) { c -> c.map { if (it.id == id) change(it) else it } }) },
         boxes = boxes.map { b -> if (b.id == id) change(b) as DocBox else b.copy(items = b.items.map { if (it.id == id) change(it) else it }) },
     )
 
@@ -335,12 +537,14 @@ data class Doc(
             is DocWord -> item.copy(id = newId(), main = fresh(item.main), minor = fresh(item.minor), repaired = item.repaired?.let { fresh(it) })
             is DocFigure -> item.copy(id = newId(), strokes = fresh(item.strokes))
             is DocBox -> null
+            is DocTable -> item.copy(id = newId(), lines = fresh(item.lines), cells = item.cells.map { c -> c.mapNotNull { copyOf(it) } })
         }
     }
 
     /** The words [ids] with their style changed by [change]. */
     fun styled(ids: Set<Long>, change: (WordStyle) -> WordStyle): Doc = copy(
-        paragraphs = paragraphs.map { p -> p.copy(items = p.items.map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it }) },
+        paragraphs = paragraphs.map { p -> p.copy(items = cellsMapped(p.items) { c -> c.map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it } }
+            .map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it }) },
         boxes = boxes.map { b -> b.copy(items = b.items.map { if (it is DocWord && it.id in ids) it.copy(style = change(it.style)) else it }) },
     )
 
@@ -399,7 +603,7 @@ data class Doc(
                 if (Lists.todo(rest) != null) {
                     val after = Lists.todo(rest)!!.first
                     val at = (after until rest.size).firstOrNull { Lists.todo(rest.subList(it, rest.size)) != null } ?: break
-                    out.add(Paragraph(rest.subList(0, at), blank)); blank = 0
+                    out.add(Paragraph(rest.subList(0, at), blank, p.indent)); blank = 0
                     rest = rest.subList(at, rest.size)
                     changed = true
                     continue
@@ -408,11 +612,11 @@ data class Doc(
                 val next = Lists.next(m) ?: break
                 val at = rest.indexOfFirst { it is DocWord && it !== rest[0] && it.text?.text?.let { t -> Lists.marker(t) } == next }
                 if (at <= 0) break
-                out.add(Paragraph(rest.subList(0, at), blank)); blank = 0
+                out.add(Paragraph(rest.subList(0, at), blank, p.indent)); blank = 0
                 rest = rest.subList(at, rest.size)
                 changed = true
             }
-            out.add(if (rest === p.items) p else Paragraph(rest, blank))
+            out.add(if (rest === p.items) p else Paragraph(rest, blank, p.indent))
         }
         return if (changed) copy(paragraphs = out) else this
     }
@@ -441,7 +645,7 @@ data class Doc(
         val ps = paragraphs.toMutableList()
         val items = ps[p].items
         ps[p] = ps[p].copy(items = items.subList(0, i))
-        ps.add(p + 1, Paragraph(items.subList(i, items.size), blank))
+        ps.add(p + 1, Paragraph(items.subList(i, items.size), blank, ps[p].indent))
         return copy(paragraphs = ps)
     }
 
@@ -484,13 +688,19 @@ data class Doc(
             fun close() {
                 if (run.isEmpty()) return
                 out.add(FlowBlock.Paragraph(run, markerItems = if (listItem && firstRun) markerWords else 0, hanging = listItem && !firstRun, blankLines = blank,
-                    heading = level, quote = quote))
+                    heading = level, quote = quote, indent = p.indent))
                 blank = 0
                 firstRun = false
                 run = ArrayList()
             }
             for (item in p.items) when (item) {
                 is DocBox -> Unit
+                is DocTable -> {
+                    // a table: its own block, between the parts of the paragraph around it
+                    close()
+                    out.add(FlowBlock.Table(item.id, item.lines, item.grid, item.cells.map { c -> c.mapNotNull { flowItemOf(it) } }, blankLines = blank))
+                    blank = 0
+                }
                 is DocWord -> if (heading == null || heading.markers.none { it === item }) run.add(FlowItem.Word(item.group, item.size,
                     Look.of(item.style, heading = level > 0).let { lk ->
                         when {
@@ -498,7 +708,7 @@ data class Doc(
                             ticked -> lk.copy(muted = true)
                             else -> lk
                         }
-                    }))
+                    }, number = Numbers.isSumPart(item.text?.text)))
                 is DocFigure -> {
                     val wrap = if (item.wrap == Wrap.AUTO) Wrap.BLOCK else item.wrap
                     if (wrap.floats || wrap == Wrap.INLINE) run.add(FlowItem.Figure(item.strokes, wrap, item.scale))
@@ -522,9 +732,17 @@ data class Doc(
                 is DocWord -> FlowItem.Word(item.group, item.size, Look.of(item.style))
                 is DocFigure -> FlowItem.Figure(item.strokes, Wrap.INLINE, item.scale)
                 is DocBox -> FlowItem.Figure(emptyList(), Wrap.INLINE, 1.0)
+                is DocTable -> FlowItem.Figure(emptyList(), Wrap.INLINE, 1.0)
             }
         }, b.x, b.y, b.width, b.wrapText, b.id)
     } }
+
+    /** A word or drawing in a table's cell, as the flow lays it out. */
+    private fun flowItemOf(item: DocItem): FlowItem? = when (item) {
+        is DocWord -> FlowItem.Word(item.group, item.size, Look.of(item.style), number = Numbers.isSumPart(item.text?.text))
+        is DocFigure -> FlowItem.Figure(item.strokes, Wrap.INLINE, item.scale)
+        else -> null
+    }
 
     /** Every word as its own line, measured as written, plus the drawings: what cleanup works on. */
     fun layout(): PageLayout = PageLayout(
@@ -583,6 +801,7 @@ data class Doc(
                     }
                 }))
                 is FlowBlock.Figure -> paragraphs.add(Paragraph(listOf(DocFigure(newId(), block.strokes, block.wrap, block.scale))))
+                is FlowBlock.Table -> Unit
             }
             return Doc(id, created, paragraphs)
         }
@@ -870,8 +1089,26 @@ fun Doc.title(): String = meta.title?.takeIf { it.isNotBlank() }
 fun Doc.toPlainText(): String = paragraphs.withIndex().joinToString("") { (i, p) ->
     // a blank line between paragraphs, and one more for each empty line you left
     (if (i > 0) "\n\n" + "\n".repeat(p.blank) else "") +
-        p.items.filterIsInstance<DocWord>().joinToString(" ") { it.text?.text ?: "…" }
+        p.items.joinToString(" ") { item ->
+            when (item) {
+                is DocWord -> item.text?.text ?: "…"
+                // a table: a line per row, its cells apart by tabs
+                is DocTable -> "\n" + item.rows().joinToString("\n") { row -> row.joinToString("\t") { c -> c.joinToString(" ") { it.text?.text ?: "…" } } } + "\n"
+                else -> null
+            } ?: ""
+        }.replace(Regex(" +"), " ").trim()
 }
+
+private fun yamlString(s: String): String =
+    if (s.isNotEmpty() && s.all { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' } && !s.startsWith(" ") && !s.endsWith(" ")) s
+    else "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+/** The text as [toPlainText], with a "Tags:" line first when there are any. */
+fun Doc.toPlainTextWithTags(): String = allTags().let { t -> if (t.isEmpty()) "" else "Tags: " + t.joinToString(", ") + "\n\n" } + toPlainText()
+
+/** A table's words, row by row, cell by cell. */
+fun DocTable.rows(): List<List<List<DocWord>>> =
+    (0 until grid.rowCount).map { r -> (0 until grid.columns).map { c -> cells.getOrElse(r * grid.columns + c) { emptyList() }.filterIsInstance<DocWord>() } }
 
 /**
  * The document as Markdown: headings as #, list items and to-dos as Markdown lists
@@ -886,9 +1123,20 @@ fun Doc.toPlainText(): String = paragraphs.withIndex().joinToString("") { (i, p)
  * to the web stay links; a link to another document goes to the file [linkTo] names for
  * it (null: just the words). Block quotes start with "> ".
  */
-fun Doc.toMarkdown(html: Boolean = true, linkTo: (String) -> String? = { null }, imageTo: (String) -> String? = { it }): String {
+fun Doc.toMarkdown(html: Boolean = true, linkTo: (String) -> String? = { null }, imageTo: (String) -> String? = { it }, frontMatter: Boolean = false): String {
     val heads = headings().associateBy { it.paragraph }
     val out = ArrayList<String>()
+    // the tags section leads the file as front matter (title, tags, notes), the way static sites and notes apps read it
+    if (frontMatter) {
+        val tags = allTags()
+        if (tags.isNotEmpty() || meta.notes.isNotBlank() || !meta.title.isNullOrBlank()) {
+            out.add("---")
+            out.add("title: " + yamlString(title()))
+            if (tags.isNotEmpty()) out.add("tags: [" + tags.joinToString(", ") { yamlString(it) } + "]")
+            if (meta.notes.isNotBlank()) out.add("notes: " + yamlString(meta.notes.trim()))
+            out.add("---")
+        }
+    }
     var inList = false
     paragraphs.forEachIndexed { i, p ->
         // pictures: as images, by the file [imageTo] names for each
@@ -896,6 +1144,16 @@ fun Doc.toMarkdown(html: Boolean = true, linkTo: (String) -> String? = { null },
             val name = f.imageFile?.let(imageTo) ?: continue
             if (out.isNotEmpty()) out.add("")
             out.add("![](${name.replace(" ", "%20")})")
+            inList = false
+        }
+        // tables: as Markdown tables, the first row the header
+        for (t in p.items.filterIsInstance<DocTable>()) {
+            if (out.isNotEmpty()) out.add("")
+            val rows = t.rows().map { row -> row.map { c -> Markdown.words(c, html, linkTo).replace("|", "\\|").ifBlank { " " } } }
+            rows.forEachIndexed { r, row ->
+                out.add("| " + row.joinToString(" | ") + " |")
+                if (r == 0) out.add("|" + row.joinToString("|") { "---" } + "|")
+            }
             inList = false
         }
         val ws = p.items.filterIsInstance<DocWord>()
@@ -991,6 +1249,7 @@ object Site {
         details { margin-top: 28px; border-top: 1px solid ${c.ink}22; padding-top: 12px; }
         summary { cursor: pointer; color: ${c.accent}; }
         .text { white-space: pre-wrap; }
+        .tags span { margin-right: 10px; opacity: .7; font-size: 14px; }
         nav.back { margin-top: 24px; font-size: 15px; }
         nav.back a, ul.pages a { color: ${c.accent}; }
         ul.pages { list-style: none; padding: 0; }
@@ -999,11 +1258,13 @@ object Site {
     """.trimIndent()
 
     /** One page. [svg] from [Doc.toSvg]; [text] the read text; [backlinks]: (page file, title) of pages linking here. */
-    fun page(title: String, svg: String, text: String, backlinks: List<Pair<String, String>>, notebook: String, c: Colours): String = buildString {
+    fun page(title: String, svg: String, text: String, backlinks: List<Pair<String, String>>, notebook: String, c: Colours, tags: List<String> = emptyList()): String = buildString {
         append("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+        if (tags.isNotEmpty()) append("<meta name=\"keywords\" content=\"").append(esc(tags.joinToString(", "))).append("\">\n")
         append("<title>").append(esc(title)).append(" · ").append(esc(notebook)).append("</title>\n<style>\n").append(style(c)).append("\n</style>\n</head>\n<body>\n<main>\n")
         append("<header><h1>").append(esc(title)).append("</h1><a href=\"index.html\">").append(esc(notebook)).append("</a></header>\n")
         append("<div role=\"img\" aria-label=\"").append(esc(title)).append(", handwritten\">\n").append(svg.substringAfter("?>").trim()).append("\n</div>\n")
+        if (tags.isNotEmpty()) append("<p class=\"tags\">").append(tags.joinToString(" ") { "<span>#" + esc(it) + "</span>" }).append("</p>\n")
         append("<details><summary>The text of this page</summary><p class=\"text\">").append(esc(text.trim())).append("</p></details>\n")
         if (backlinks.isNotEmpty()) {
             append("<nav class=\"back\" aria-label=\"Pages linking here\">Linking here: ")
@@ -1088,6 +1349,7 @@ fun Doc.toSvg(width: Double = 900.0, xHeight: Double = 16.0, color: String = "#1
         is DocWord -> item.group.strokes.forEach { shown[it.id] = it }
         is DocFigure -> item.strokes.forEach { shown[it.id] = it }
         is DocBox -> Unit
+        is DocTable -> item.lines.forEach { shown[it.id] = it }
     }
     val usual = words.map { it.metrics.xHeight }.sorted().let { if (it.isEmpty()) xHeight else it[it.size / 2] }
     val r = Flow.place(toFlow(), shown, rawFrames(), FlowSettings(width = width, xHeight = xHeight), usual, 1.2, 0.0, toBoxes())

@@ -39,13 +39,14 @@ object Synth {
      * whole; the rest are built letter by letter. Null if a needed letter is unknown.
      * [variant] picks which of your letter variants to use (default: the most common).
      */
-    fun word(text: String, library: LetterLibrary, words: WordLibrary? = null, variant: (Char) -> Int = { 0 }): List<List<Vec>>? {
+    fun word(text: String, library: LetterLibrary, words: WordLibrary? = null, variant: (Char) -> Int = { 0 }, vary: kotlin.random.Random? = null): List<List<Vec>>? {
         val paths = ArrayList<List<Vec>>()
         var cursor = 0.0
         for (token in text.split(' ', '\t', '\n').filter { it.isNotEmpty() }) {
             if (paths.isNotEmpty()) cursor += 0.9
-            val whole = words?.template(token)
-            val made = whole?.strokes ?: lettersOf(token, library, variant) ?: return null
+            // with variation on, one of your real writings of the word, not their average
+            val whole = if (vary != null) words?.randomSample(token, vary, minSamples = 2)?.strokes else words?.template(token)?.strokes
+            val made = whole ?: lettersOf(token, library, variant, vary) ?: return null
             val minX = made.flatten().minOf { it.x }
             val shifted = made.map { p -> p.map { Vec(it.x - minX + cursor, it.y) } }
             paths.addAll(shifted)
@@ -54,7 +55,7 @@ object Synth {
         return paths
     }
 
-    private fun lettersOf(token: String, library: LetterLibrary, variant: (Char) -> Int): List<List<Vec>>? {
+    private fun lettersOf(token: String, library: LetterLibrary, variant: (Char) -> Int, vary: kotlin.random.Random? = null): List<List<Vec>>? {
         val paths = ArrayList<MutableList<Vec>>()
         val marks = ArrayList<List<Vec>>()   // dots and crosses, added after the main ink
         var cursor = 0.0
@@ -63,7 +64,7 @@ object Synth {
         for (c in token) {
             val vs = library.shapes(c.toString())
             if (vs.isEmpty()) return null
-            val t = vs[variant(c).coerceIn(0, vs.lastIndex)]
+            val t = if (vary != null) varied(pick(vs, vary), vary) else vs[variant(c).coerceIn(0, vs.lastIndex)]
             val join = if (prev == null) Letters.Join.LIFT else Letters.join(prev, c)
             val start = if (prevTemplate == null) cursor else cursor + 0.04
             val placed = t.points.map { Vec(it.x - t.entry.x + start, it.y) }
@@ -81,6 +82,29 @@ object Synth {
             prev = c; prevTemplate = t
         }
         return paths + marks
+    }
+
+    /**
+     * One of your forms of a letter, chosen at random and weighted by how often you write
+     * each, so a letter you write two ways comes out both ways instead of always the first.
+     */
+    fun pick(variants: List<Template>, random: kotlin.random.Random): Template {
+        if (variants.size == 1) return variants[0]
+        var r = random.nextDouble() * variants.sumOf { it.count.coerceAtLeast(1) }
+        for (v in variants) { r -= v.count.coerceAtLeast(1); if (r < 0) return v }
+        return variants.last()
+    }
+
+    /**
+     * A slightly different take on [t]: a little bigger or smaller, a little more or less
+     * slanted, as no two real writings of a letter are the same. Marks are left as they are.
+     * Changes stay within a few percent, so letters still join up and read the same.
+     */
+    fun varied(t: Template, random: kotlin.random.Random, amount: Double = 1.0): Template {
+        val size = 1 + (random.nextDouble() - 0.5) * 0.10 * amount
+        val lean = (random.nextDouble() - 0.5) * 0.12 * amount
+        val pts = t.points.map { Vec(it.x * size - it.y * size * lean, it.y * size) }
+        return t.copy(points = pts)
     }
 
     /**
@@ -179,9 +203,11 @@ object Synth {
      * punctuation you haven't written in Samples come out plain. Letters you've never
      * written are listed in [Typed.missing] instead.
      */
-    fun typed(token: String, library: LetterLibrary, words: WordLibrary? = null): Typed {
+    fun typed(token: String, library: LetterLibrary, words: WordLibrary? = null, vary: kotlin.random.Random? = null, glyphs: GlyphSource? = null): Typed {
         // a whole word of yours only when it's been averaged from enough writings to be steady
-        words?.template(token, minSamples = WHOLE_WORD_MIN)?.strokes?.let { return Typed(it, emptySet()) }
+        // (with [vary], one real writing of it, chosen at random, rather than their average)
+        val whole = if (vary != null) words?.randomSample(token, vary, minSamples = WHOLE_WORD_MIN)?.strokes else words?.template(token, minSamples = WHOLE_WORD_MIN)?.strokes
+        whole?.let { return Typed(it, emptySet()) }
         val paths = ArrayList<MutableList<Vec>>()
         val marks = ArrayList<List<Vec>>()
         val missing = LinkedHashSet<Char>()
@@ -191,8 +217,9 @@ object Synth {
         for (c in token) {
             val vs = library.shapes(c.toString())
             if (vs.isEmpty()) {
-                val plain = plainGlyph(c.toString())
-                if (plain == null) { missing.add(c); continue }
+                // a letter you haven't written: a font's, if there is one, else it's missing
+                val plain = plainGlyph(c.toString()) ?: glyphs?.invoke(c)?.paths?.takeIf { it.isNotEmpty() }
+                if (plain == null) { if (!c.isWhitespace()) missing.add(c); continue }
                 val start = if (paths.isEmpty() && marks.isEmpty()) cursor else cursor + 0.12
                 val minX = plain.flatten().minOf { it.x }
                 val placed = plain.map { p -> p.map { Vec(it.x - minX + start, it.y) }.toMutableList() }
@@ -201,7 +228,7 @@ object Synth {
                 prev = null; prevTemplate = null
                 continue
             }
-            val t = vs[0]
+            val t = if (vary != null) varied(pick(vs, vary), vary) else vs[0]
             val join = if (prev == null) Letters.Join.LIFT else Letters.join(prev, c)
             // a letter whose ink reaches back left of where it starts (p's stem, j's hook)
             // is moved on so it doesn't land on the letter before
@@ -223,6 +250,26 @@ object Synth {
         }
         if (missing.isNotEmpty() || paths.isEmpty()) return Typed(null, missing)
         return Typed(paths + marks, emptySet())
+    }
+
+    /** One character of a typeface as pen paths (normalized: baseline 0, a letter's height 1, up negative), and how far the next one starts. */
+    class Glyph(val paths: List<List<Vec>>, val advance: Double)
+    /** Where a typeface's characters come from (the device's fonts, on Android). */
+    fun interface GlyphSource { fun invoke(c: Char): Glyph? }
+
+    /** [token] set in a typeface rather than your hand: its characters one after another. Null if a character has no glyph. */
+    fun fontWord(token: String, glyphs: GlyphSource): Typed {
+        val paths = ArrayList<List<Vec>>()
+        var x = 0.0
+        val missing = LinkedHashSet<Char>()
+        for (c in token) {
+            val g = glyphs.invoke(c)
+            if (g == null) { missing.add(c); continue }
+            for (p in g.paths) paths.add(p.map { Vec(it.x + x, it.y) })
+            x += g.advance
+        }
+        if (missing.isNotEmpty() || paths.isEmpty()) return Typed(null, missing)
+        return Typed(paths, emptySet())
     }
 
     /** Result of repairing a word: new main ink (page coordinates, pen-down paths) and which letters were remade. */

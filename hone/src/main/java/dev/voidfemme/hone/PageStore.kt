@@ -2,6 +2,8 @@ package dev.voidfemme.hone
 
 import dev.voidfemme.hone.core.Doc
 import dev.voidfemme.hone.core.DocBox
+import dev.voidfemme.hone.core.DocTable
+import dev.voidfemme.hone.core.TableGrid
 import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.WordStyle
 import dev.voidfemme.hone.core.DocItem
@@ -75,6 +77,8 @@ class PageStore(root: File) {
     private val wordsFile = File(root, "words.tsv")
     private val lookAlikesFile = File(root, "lookalikes.tsv")
     private val vocabFile = File(root, "vocab.tsv")
+    /** What the recognizer read and what you corrected it to, counted (see Misreads). */
+    private val misreadsFile = File(root, "misreads.tsv")
     /** Return marks you drew on the Samples page, as shapes (see Gestures.shape), one per line. */
     private val returnsFile = File(root, "returns.tsv")
     /** The last laid-out document of each page, so Doc view opens instantly. Safe to delete. */
@@ -140,6 +144,12 @@ class PageStore(root: File) {
     fun loadWords(): WordLibrary = if (wordsFile.isFile) WordLibrary.fromTsv(wordsFile.readText()) else WordLibrary()
     fun saveWords(w: WordLibrary) = atomicWrite(wordsFile, w.toTsv())
 
+    /** Adds one line to another file of the corpus folder (files/corpus/[name]). */
+    fun appendCorpusFile(name: String, line: String) {
+        val dir = File(base, "corpus").apply { mkdirs() }
+        File(dir, name).appendText(line.replace('\n', ' ') + "\n")
+    }
+
     /** Adds one line to the samples corpus (files/corpus/samples.jsonl). */
     fun appendCorpus(line: String) {
         val dir = File(base, "corpus").apply { mkdirs() }
@@ -149,6 +159,10 @@ class PageStore(root: File) {
     /** Your vocabulary (words and word pairs you write), or null before there is one. */
     fun loadVocabulary(): Vocabulary? = if (vocabFile.isFile) Vocabulary.fromTsv(vocabFile.readText()) else null
     fun saveVocabulary(v: Vocabulary) = atomicWrite(vocabFile, v.toTsv())
+
+    /** Your misreads (see [dev.voidfemme.hone.core.Misreads]), or null before there are any. */
+    fun loadMisreads(): dev.voidfemme.hone.core.Misreads? = if (misreadsFile.isFile) dev.voidfemme.hone.core.Misreads.fromTsv(misreadsFile.readText()) else null
+    fun saveMisreads(m: dev.voidfemme.hone.core.Misreads) = atomicWrite(misreadsFile, m.toTsv())
 
     fun loadReturns(): List<List<dev.voidfemme.hone.core.Vec>> = if (!returnsFile.isFile) emptyList() else
         returnsFile.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { line ->
@@ -190,7 +204,7 @@ class PageStore(root: File) {
         val boxes = root.optJSONArray("boxes") ?: JSONArray()
         return Doc(
             id, root.optLong("created", f.lastModified()),
-            (0 until paras.length()).map { i -> paras.getJSONObject(i).let { o -> Paragraph(items(o.getJSONArray("items")), o.optInt("blank", 0)) } }.filter { it.items.isNotEmpty() },
+            (0 until paras.length()).map { i -> paras.getJSONObject(i).let { o -> Paragraph(items(o.getJSONArray("items")), o.optInt("blank", 0), o.optInt("indent", 0)) } }.filter { it.items.isNotEmpty() },
             (0 until boxes.length()).map { i ->
                 val b = boxes.getJSONObject(i)
                 DocBox(b.getLong("id"), items(b.getJSONArray("items")), b.getDouble("x"), b.getDouble("y"), b.getDouble("width"), b.optBoolean("wrapText", true))
@@ -201,6 +215,7 @@ class PageStore(root: File) {
                     if (m.isNull("title")) null else m.optString("title"),
                     if (tags == null) emptyList() else (0 until tags.length()).map { tags.getString(it) },
                     m.optString("notes", ""),
+                    m.optJSONArray("head")?.let { items(it).filterIsInstance<DocWord>() } ?: emptyList(),
                 )
             } ?: DocMeta(),
         )
@@ -243,6 +258,7 @@ class PageStore(root: File) {
                 if (i > 0) sb.append(',')
                 sb.append("{\"items\":"); items(sb, p.items)
                 if (p.blank > 0) sb.append(",\"blank\":").append(p.blank)
+                if (p.indent > 0) sb.append(",\"indent\":").append(p.indent)
                 sb.append('}')
             }
             sb.append("],\"boxes\":[")
@@ -259,6 +275,8 @@ class PageStore(root: File) {
             sb.append(",\"tags\":[")
             m.tags.forEachIndexed { i, t -> if (i > 0) sb.append(','); str(sb, t) }
             sb.append("],\"notes\":"); str(sb, m.notes)
+            // the tags section: what you wrote in the drawer at the top
+            if (m.head.isNotEmpty()) { sb.append(",\"head\":"); items(sb, m.head) }
             sb.append("}}")
         }
         Perf.current()?.put("bytes", sb.length)
@@ -328,6 +346,16 @@ class PageStore(root: File) {
                     sb.append(",\"ink\":").append(inkJson(item.id, "figure", item.strokes))
                     sb.append(",\"wrap\":"); str(sb, item.wrap.tag)
                     sb.append(",\"scale\":").append(fin(item.scale)).append('}')
+                }
+                is DocTable -> {
+                    // a table: your lines, the grid they make, and each cell's words
+                    sb.append("{\"type\":\"table\",\"id\":").append(item.id)
+                    sb.append(",\"ink\":").append(inkJson(item.id, "table", item.lines))
+                    sb.append(",\"cols\":[").append(item.grid.cols.joinToString(",") { fin(it).toString() }).append(']')
+                    sb.append(",\"rows\":[").append(item.grid.rows.joinToString(",") { fin(it).toString() }).append(']')
+                    sb.append(",\"xHeight\":").append(fin(item.xHeight)).append(",\"cells\":[")
+                    item.cells.forEachIndexed { k, c -> if (k > 0) sb.append(','); items(sb, c) }
+                    sb.append("]}")
                 }
                 is DocBox -> Unit
             }
@@ -488,6 +516,14 @@ class PageStore(root: File) {
                 )
             }
             "figure" -> DocFigure(o.getLong("id"), strokes(o.opt("ink")), Wrap.of(o.optString("wrap")), o.optDouble("scale", 1.0))
+            "table" -> {
+                fun nums(a: JSONArray) = (0 until a.length()).map { a.getDouble(it) }
+                val grid = TableGrid(nums(o.getJSONArray("cols")), nums(o.getJSONArray("rows")))
+                val cs = o.optJSONArray("cells") ?: JSONArray()
+                val cells = (0 until grid.cellCount).map { k -> cs.optJSONArray(k)?.let { items(it) } ?: emptyList() }
+                if (grid.columns < 1 || grid.rowCount < 1) null
+                else DocTable(o.getLong("id"), strokes(o.opt("ink")), grid, cells, o.optDouble("xHeight", 30.0))
+            }
             else -> null
         }
     }

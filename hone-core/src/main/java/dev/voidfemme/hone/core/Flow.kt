@@ -21,6 +21,12 @@ data class FlowSettings(
     val indent: Double = 0.0,
     /** Room above the first line, on top of the margin (the toolbar is just above it). */
     val topExtra: Double = 1.5,
+    /**
+     * Grid mode: the width of a grid cell, in x-heights (null: off). Words start on the
+     * grid and take whole cells, so what's written lines up down the page; lines of
+     * numbers one after another (a sum) line up on the right.
+     */
+    val grid: Double? = null,
 ) {
     /** Where the writing area starts, px from the top. */
     val top get() = (margin + topExtra) * xHeight
@@ -89,6 +95,8 @@ object Deco {
     const val HIGHLIGHT = "highlight"
     const val LINK = "link"
     const val QUOTE = "quote"
+    /** One Tab's width, in x-heights. */
+    const val TAB_STOP = 2.6
     const val BAND = "band"
     /** On a [BAND]: the heading's level. */
     const val LEVEL = "level"
@@ -108,7 +116,9 @@ fun InkStroke.isDecor() = tags[Tags.KIND] == Tags.DECOR
 
 sealed class FlowItem {
     /** A word; [size] scales it (1 = the document's letter size); [look]: how it's set. */
-    class Word(val group: WordGroup, val size: Double = 1.0, val look: Look = Look.PLAIN) : FlowItem()
+    class Word(val group: WordGroup, val size: Double = 1.0, val look: Look = Look.PLAIN,
+               /** It reads as a number: lined up on the right in a table's cell, and in sums in grid mode. */
+               val number: Boolean = false) : FlowItem()
     /** A drawing floated to one side ([Wrap.LEFT], [Wrap.RIGHT]) or sitting in the line ([Wrap.INLINE]). */
     class Figure(val strokes: List<InkStroke>, val wrap: Wrap, val scale: Double) : FlowItem()
 }
@@ -126,12 +136,19 @@ sealed class FlowBlock {
                     /** A heading's level (1 is the top), 0 for ordinary text. */
                     val heading: Int = 0,
                     /** A block quote: set in, with a rule beside it. */
-                    val quote: Boolean = false) : FlowBlock() {
+                    val quote: Boolean = false,
+                    /** Tab levels in: the whole paragraph, every line, sits this far from the margin. */
+                    val indent: Int = 0) : FlowBlock() {
         val listItem get() = markerItems > 0
         val words: List<WordGroup> get() = items.filterIsInstance<FlowItem.Word>().map { it.group }
     }
     /** A drawing on its own line ([Wrap.BLOCK] or [Wrap.CENTER]). */
     class Figure(val strokes: List<InkStroke>, val wrap: Wrap = Wrap.BLOCK, val scale: Double = 1.0, val blankLines: Int = 0) : FlowBlock()
+    /**
+     * A table you drew, on its own lines: your [lines] (drawn where [grid] is), and the words
+     * in each cell, row by row from the top left. Each cell wraps its own words.
+     */
+    class Table(val id: Long, val lines: List<InkStroke>, val grid: TableGrid, val cells: List<List<FlowItem>>, val blankLines: Int = 0) : FlowBlock()
 }
 
 /**
@@ -158,7 +175,12 @@ class FlowResult(
     val lineHeight: Double = 0.0,
     /** Where every line of words sits (its baseline), on screen, top to bottom: for ruled paper. */
     val baselines: List<Double> = emptyList(),
-)
+    /** Where each table's grid landed (by its id), on screen. */
+    val tables: Map<Long, TableGrid> = emptyMap(),
+) {
+    /** The table key of [id] in [placed]. */
+    companion object { fun tableKey(id: Long) = "t:$id" }
+}
 
 /**
  * Strokes [Flow.place] already moved, kept for the next layout. A word whose ink and
@@ -292,7 +314,8 @@ object Flow {
         val s = X / sourceXHeight
         val left = settings.margin * X
         val right = maxOf(settings.width - settings.margin * X, left + 4 * X)
-        val gap = (settings.wordGap ?: wordGapXh) * X
+        val cell = (settings.grid ?: 0.0) * X
+        val gap = if (cell > 0) cell else (settings.wordGap ?: wordGapXh) * X
         val out = ArrayList<InkStroke>()
         val placed = ArrayList<Placed>()
         val clearance = 0.25 * X
@@ -390,6 +413,120 @@ object Flow {
             first = false
         }
 
+        /**
+         * A table on its own lines. Its columns keep the widths you drew (all narrowed
+         * together if that's wider than the page); each cell wraps its words within its
+         * column, a word too wide for its column shrinks to fit, and a row grows taller
+         * for whatever is written in it. Your lines stretch with the cells.
+         */
+        val tableGrids = HashMap<Long, TableGrid>()
+        fun placeTable(t: FlowBlock.Table) {
+            val g = t.grid
+            if (g.columns < 1 || g.rowCount < 1) return
+            val srcW = maxOf(g.cols.last() - g.cols.first(), 1e-6)
+            val k = minOf(s, (right - left) / srcW)
+            val shrink = k / s
+            val pad = 0.4 * X * shrink
+            val wordGap = gap * shrink
+            var top = cursor + (if (first) 0.0 else settings.paragraphGap * X) + t.blankLines * settings.lineSpacing * X
+            top = maxOf(top, floats.maxOfOrNull { it.maxY + 0.4 * X } ?: top)
+            val colX = g.cols.map { left + (it - g.cols.first()) * k }
+            val w = colX.last() - colX.first()
+            for (b in above) if (b.maxX > left && b.minX < left + w) top = maxOf(top, b.maxY + clearance)
+            repeat(fixed.size) { for (f in fixed) if (f.maxX > left && f.minX < left + w && f.maxY > top && f.minY < top + (g.rows.last() - g.rows.first()) * k) top = f.maxY + 0.4 * X }
+
+            // each cell's words in lines
+            class CellItem(val key: String, val strokes: List<InkStroke>, val box: Box, val baseY: Double, val k: Double, val look: Look, val number: Boolean) {
+                val width get() = box.width * k
+                val up get() = maxOf(0.0, (baseY - box.minY) * k)
+                val down get() = maxOf(0.0, (box.maxY - baseY) * k)
+            }
+            class CellLine(val items: List<CellItem>) {
+                val up get() = items.maxOfOrNull { it.up } ?: 0.0
+                val down get() = items.maxOfOrNull { it.down } ?: 0.0
+            }
+            val cellLines = t.cells.mapIndexed { i, items ->
+                val c = i % g.columns
+                val room = maxOf(colX[c + 1] - colX[c] - 2 * pad, 0.5 * X)
+                val lines = ArrayList<MutableList<CellItem>>()
+                var x = 0.0
+                for (item in items) {
+                    val ci = when (item) {
+                        is FlowItem.Word -> {
+                            val st = item.group.strokes.mapNotNull { shown[it.id] }
+                            val b = inkBox(st) ?: continue
+                            val fr = frames[item.group.key] ?: WordFrame(b.maxY - 0.3 * sourceXHeight, sourceXHeight)
+                            // a word wider than its column shrinks to fit it
+                            val kw = minOf(s * item.size * shrink, room / maxOf(b.width, 1e-6))
+                            CellItem(item.group.key, st, b, fr.baseline, kw, item.look, item.number)
+                        }
+                        is FlowItem.Figure -> {
+                            val st = item.strokes.mapNotNull { shown[it.id] }
+                            val b = inkBox(st) ?: continue
+                            val kf = minOf(s * item.scale * shrink, 2.6 * X * item.scale / maxOf(b.height, 1e-6), room / maxOf(b.width, 1e-6))
+                            CellItem(figureKey(item.strokes), st, b, b.maxY, kf, Look.PLAIN, false)
+                        }
+                    }
+                    if (lines.isEmpty() || (lines.last().isNotEmpty() && x + ci.width > room)) { lines.add(ArrayList()); x = 0.0 }
+                    lines.last().add(ci)
+                    x += ci.width + wordGap
+                }
+                lines.map { CellLine(it) }
+            }
+            // how tall each cell's writing is, its lines baseline to baseline
+            val step = 0.8 * settings.lineSpacing * X * shrink
+            fun baselines(lines: List<CellLine>): List<Double> {
+                val out = ArrayList<Double>()
+                var y = 0.0
+                for ((n, l) in lines.withIndex()) {
+                    y = if (n == 0) maxOf(l.up, 1.0 * X * shrink) else maxOf(y + step, y + lines[n - 1].down + l.up + 0.25 * X * shrink)
+                    out.add(y)
+                }
+                return out
+            }
+            val cellBase = cellLines.map { baselines(it) }
+            val cellHeight = cellLines.mapIndexed { i, ls -> if (ls.isEmpty()) 0.0 else cellBase[i].last() + maxOf(ls.last().down, 0.45 * X * shrink) }
+            val rowY = ArrayList<Double>()
+            rowY.add(top)
+            for (r in 0 until g.rowCount) {
+                val drawn = (g.rows[r + 1] - g.rows[r]) * k
+                val need = (0 until g.columns).maxOf { c -> cellHeight.getOrElse(r * g.columns + c) { 0.0 } } + 2 * pad
+                rowY.add(rowY.last() + maxOf(drawn, need))
+            }
+            val ty = rowY.map { it - scroll }
+            // your lines, stretched to the cells (left edge and first row edge at their new place)
+            val to = TableGrid(colX, ty)
+            val lines = t.lines.map { shown[it.id] ?: it }
+            val warped = Tables.warp(lines, g, to, k, band = 0.6 * sourceXHeight)
+            out.addAll(warped)
+            // what's written in each cell: in the middle of its row, numbers on the right
+            for ((i, ls) in cellLines.withIndex()) {
+                if (ls.isEmpty()) continue
+                val r = i / g.columns; val c = i % g.columns
+                val rowTop = rowY[r]; val rowH = rowY[r + 1] - rowY[r]
+                val offset = maxOf(pad, (rowH - cellHeight[i]) / 2)
+                val numeric = ls.all { l -> l.items.all { it.number } }
+                for ((n, l) in ls.withIndex()) {
+                    val bl = rowTop + offset + cellBase[i][n]
+                    val lineW = l.items.sumOf { it.width } + (l.items.size - 1) * wordGap
+                    var x = if (numeric) colX[c + 1] - pad - lineW else colX[c] + pad
+                    for (it in l.items) {
+                        placeStrokes(it.strokes, it.k, it.box.minX, it.baseY, x, bl, it.key, line, it.box, it.look)
+                        x += it.width + wordGap
+                    }
+                    line++
+                }
+            }
+            val box = Box(colX.first(), rowY.first(), colX.last(), rowY.last())
+            val shownBox = inkBox(warped)?.union(box.copy(minY = box.minY - scroll, maxY = box.maxY - scroll)) ?: box.copy(minY = box.minY - scroll, maxY = box.maxY - scroll)
+            placed.add(Placed(FlowResult.tableKey(t.id), -1, shownBox, shownBox.minY))
+            tableGrids[t.id] = to
+            above = listOf(shownBox.copy(minY = shownBox.minY + scroll, maxY = shownBox.maxY + scroll))
+            floats.clear()
+            cursor = maxOf(rowY.last(), shownBox.maxY + scroll) + 0.6 * X
+            first = false
+        }
+
         // free blocks first: they stay where you put them, and the flow goes around them
         val boxRects = HashMap<Long, Box>()
         for ((bi, fb) in boxes.withIndex()) {
@@ -470,9 +607,42 @@ object Flow {
             close()
         }
 
+        /** In grid mode: [v] moved on to the next grid line (counted from the left margin). */
+        fun snap(v: Double) = if (cell <= 0) v else left + kotlin.math.ceil((v - left) / cell - 1e-6) * cell
+        /** How wide [w] comes out in grid mode: whole cells. */
+        fun cells(w: Double) = if (cell <= 0) w else kotlin.math.ceil(w / cell - 1e-6) * cell
+        // grid mode: a sum (lines of nothing but numbers, one after another, a drawn line
+        // between them allowed) lines up on the right, so units sit under units
+        val sumRight = HashMap<Int, Double>()
+        val sumWidth = HashMap<Int, Double>()
+        if (cell > 0) {
+            val run = ArrayList<Int>()
+            fun close() {
+                if (run.size >= 2) {
+                    val right = run.maxOf { left + (blocks[it] as FlowBlock.Paragraph).indent.coerceIn(0, 8) * Deco.TAB_STOP * X + sumWidth.getValue(it) }
+                    for (i in run) sumRight[i] = snap(right)
+                }
+                run.clear()
+            }
+            blocks.forEachIndexed { i, b ->
+                when {
+                    b is FlowBlock.Paragraph && b.items.isNotEmpty() && b.items.all { it is FlowItem.Word && it.number } -> {
+                        val ws = b.items.map { widthOf(it, i) ?: 0.0 }
+                        val w = ws.sumOf { cells(it) } + (ws.size - 1) * cell
+                        if (w <= right - left) { sumWidth[i] = w; run.add(i) } else close()
+                    }
+                    // the line under a sum, drawn flat
+                    b is FlowBlock.Figure && run.isNotEmpty() && (inkBox(b.strokes)?.let { it.height < 0.8 * sourceXHeight } == true) -> Unit
+                    else -> close()
+                }
+            }
+            close()
+        }
+
         for ((blockNo, block) in blocks.withIndex()) {
             when (block) {
                 is FlowBlock.Figure -> placeBlock(block.strokes, block.wrap, block.scale, block.blankLines)
+                is FlowBlock.Table -> placeTable(block)
                 is FlowBlock.Paragraph -> {
                     // one line at a time: the room depends on which floats are beside it
                     class Item(val key: String, val strokes: List<InkStroke>, val box: Box, val baseY: Double, val k: Double, var x: Double = 0.0,
@@ -497,13 +667,16 @@ object Flow {
                     // list items: no first-line indent; every line after the marker hangs past it,
                     // as far as the list's widest marker
                     val listIndent = listHang[blockNo]
-                    var hang = if (block.hanging) listIndent ?: (2.2 * X) else 0.0
+                    val tabs = block.indent.coerceIn(0, 8) * Deco.TAB_STOP * X
+                    var hang = (if (block.hanging) listIndent ?: (2.2 * X) else 0.0) + tabs
                     var x = bounds.first + when {
-                        block.listItem -> (listIndent ?: 0.0) - (markerWidth[blockNo] ?: listIndent ?: 0.0)
+                        block.listItem -> (listIndent ?: 0.0) - (markerWidth[blockNo] ?: listIndent ?: 0.0) + tabs
                         block.hanging -> hang
-                        heading > 0 || block.quote -> 0.0
-                        else -> settings.indent * X
+                        heading > 0 || block.quote -> tabs
+                        else -> settings.indent * X + tabs
                     }.coerceAtLeast(0.0)
+                    // part of a sum in grid mode: in from the left so it ends where the others do
+                    sumRight[blockNo]?.let { r -> x = maxOf(x, r - sumWidth.getValue(blockNo)) }
                     val firstBaseline = baseline
                     // a heading's band: one, behind all its lines, added once they're placed
                     var bandKey: String? = null
@@ -628,13 +801,13 @@ object Flow {
                             }
                         }
                         val width = it.box.width * it.k
-                        if (row.isNotEmpty() && x + width > bounds.second) finishRow()
+                        if (row.isNotEmpty() && snap(x) + width > bounds.second) finishRow()
                         // too narrow beside a float even for one word: go below the float
-                        while (row.isEmpty() && x + width > bounds.second && skipPastFloat()) Unit
-                        it.x = x
+                        while (row.isEmpty() && snap(x) + width > bounds.second && skipPastFloat()) Unit
+                        it.x = if (it.look.todo == 3) x else snap(x)
                         row.add(it)
                         // a further piece of a to-do's marker is drawn with the first: no gap of its own
-                        x += width + if (it.look.todo == 3) 0.0 else gap
+                        x = it.x + (if (it.look.todo == 3) width else cells(width)) + if (it.look.todo == 3) 0.0 else gap
                         placedItems++
                         // after a list marker, the text (and every later line) starts at least 2 letters in
                         if (block.listItem && placedItems == block.markerItems) {
@@ -666,7 +839,7 @@ object Flow {
         cache?.let { it.last = it.next; it.next = HashMap() }
         val bottom = maxOf(cursor, (floats + fixed).maxOfOrNull { it.maxY } ?: cursor)
         val next = cursor + 2.0 * X + (if (first) 0.0 else settings.paragraphGap * X)
-        return FlowResult(out, placed, bottom + settings.margin * X, boxRects, next - scroll, left + settings.indent * X, settings.lineSpacing * X, lineBaselines)
+        return FlowResult(out, placed, bottom + settings.margin * X, boxRects, next - scroll, left + settings.indent * X, settings.lineSpacing * X, lineBaselines, tableGrids)
     }
 
     /**
