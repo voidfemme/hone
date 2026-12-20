@@ -164,6 +164,7 @@ class SamplesActivity : ComponentActivity() {
         engine = Engine.get(this)
         prefs = Prefs(this)
         Ui.theme = prefs.theme
+        Ui.prepare(this)
         val sp = getSharedPreferences("hone", MODE_PRIVATE)
         mode = sp.getInt("samplesMode", if (sp.getBoolean("symbolPrompts", false)) 1 else 0)
         sp.getString("sentencePrompt", null)?.let { sentences.add(it) }
@@ -197,7 +198,7 @@ class SamplesActivity : ComponentActivity() {
         }
         val bar = Ui.bar(this).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
-            addView(Ui.button(context, "‹ Done") { finish() })
+            addView(Icons.button(context, "back", "Done") { finish() })
             addView(Ui.divider(context))
             addView(Ui.button(context, "Check") { check() })
             addView(Ui.button(context, "Accept") { accept() })
@@ -243,6 +244,7 @@ class SamplesActivity : ComponentActivity() {
             addView(HorizontalScrollView(context).apply { addView(bar) })
             addView(prompt)
             addView(info)
+            addView(Ui.rule(context, heavy = true).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = Ui.dpi(context, 8f) })
             addView(host, LinearLayout.LayoutParams(-1, 0, 1f))
             setOnApplyWindowInsetsListener { v, insets ->
                 val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())

@@ -1,0 +1,19 @@
+title: Tags drawer and export
+# Tags drawer and export
+## Built
+- Pull the page down past its top and a tags drawer slides out. It stays open if you pull past a third. It is also in the menu.
+- Write one tag per word with the pen. It is read like your other writing.
+- Each tag becomes a chip. Tap a chip to change or remove it. Aa types tags instead.
+- The drawer is saved with the document but is not part of the page text.
+- Search finds both written and typed tags.
+- Export is back as a menu item on the open document: Markdown, plain text or an SVG of your handwriting. Markdown starts with front matter holding the title, tags and notes.
+## Left out
+- Whole wiki export, and tag lists or filters.
+- Tags of more than one word. Use a hyphen, or type them.
+## Questions
+1. Should tapping a tag search for documents with it? Default: no.
+2. Should a small pull tab always show? Default: hidden until pulled.
+3. Is one written word one tag right, or one line? Default: one word.
+4. Whole wiki export: a Markdown folder, a website, or both? Default: not built.
+5. Should notes be a second pull down section? Default: no.
+6. Should the Index drawer list every tag in the wiki? Default: no.

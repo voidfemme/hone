@@ -93,6 +93,12 @@ class OverlayView(context: Context) : View(context) {
         set(v) { field = v; invalidate() }
     /** The caret's drop dragged by a finger: where it is (the caret goes to the gap nearest), and when it's let go. */
     var onCaretDrag: ((x: Float, y: Float, done: Boolean) -> Unit)? = null
+    /**
+     * Whether this view draws (and lets you drag) the caret. Off when the apparatus is the
+     * cursor ([ApparatusLayer]): the caret's place is still kept here, in [caret].
+     */
+    var showCaret = true
+        set(v) { field = v; invalidate() }
     private var draggingCaret = false
     private var caretMoved = false
     /** A tap on the caret's drop (not a drag): for what can go in there (Paste, Type). */
@@ -105,6 +111,7 @@ class OverlayView(context: Context) : View(context) {
      */
     var ghost: android.graphics.PointF? = null
         set(v) {
+            if (v != null && !showCaret) return
             val was = field
             field = v
             if (v != null && landing != null) { landing = null; landAnim?.cancel(); landAnim = null }   // caught again as it lands
@@ -236,12 +243,13 @@ class OverlayView(context: Context) : View(context) {
         // Find's matches: a soft wash, the current one stronger with a ring
         if (found.isNotEmpty()) {
             val t = Ui.theme
-            val r = 8 * density
+            val r = Ui.radius(context) * 0.5f
+            // marked by the search: the selection's yellow; the current one framed in red
             found.forEachIndexed { i, b ->
-                foundPaint.color = HexColor.withAlpha(t.accent, if (i == foundCurrent) 0x55 else 0x26)
+                foundPaint.color = HexColor.withAlpha(t.selection, if (i == foundCurrent) 0x99 else 0x55)
                 canvas.drawRoundRect(b.left - 5 * density, b.top - 4 * density, b.right + 5 * density, b.bottom + 4 * density, r, r, foundPaint)
                 if (i == foundCurrent) {
-                    foundRing.color = HexColor.withAlpha(t.strong, 0xd0); foundRing.strokeWidth = 2 * density
+                    foundRing.color = t.signal; foundRing.strokeWidth = Ui.heavy(context).toFloat()
                     canvas.drawRoundRect(b.left - 5 * density, b.top - 4 * density, b.right + 5 * density, b.bottom + 4 * density, r, r, foundRing)
                 }
             }
@@ -267,7 +275,7 @@ class OverlayView(context: Context) : View(context) {
             pilcrowPaint.textSize = size
             canvas.drawText("¶", x, y, pilcrowPaint)
         }
-        ghost?.let { g ->
+        if (showCaret) ghost?.let { g ->
             // a held cursor: the caret's bar and drop, flat and crisp, where you hold it
             val d = density
             val h = caret?.height() ?: (30 * d)
@@ -279,7 +287,7 @@ class OverlayView(context: Context) : View(context) {
             canvas.drawCircle(g.x, g.y + 4 * d + r, r, caretPaint)
             caretPaint.alpha = pa
         }
-        caret?.let { c ->
+        if (showCaret) caret?.let { c ->
             // a rounded bar in the accent colour and a drop hanging under the line pointing
             // up at it, so it's easy to find among handwriting (no halo: crisp edges only)
             val x = c.left
@@ -445,7 +453,7 @@ class OverlayView(context: Context) : View(context) {
                 stopFling()
                 // a finger on the caret's drop: it moves with the finger
                 val c = caret
-                if (c != null && onCaretDrag != null && hypot(e.x - c.left, e.y - (c.bottom + 9.5f * density)) < 22 * density) {
+                if (c != null && showCaret && onCaretDrag != null && hypot(e.x - c.left, e.y - (c.bottom + 9.5f * density)) < 22 * density) {
                     draggingCaret = true; caretMoved = false; tracking = false
                     downX = e.x; downY = e.y
                     return true

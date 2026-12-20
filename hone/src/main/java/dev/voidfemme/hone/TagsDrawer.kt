@@ -47,7 +47,7 @@ class TagsDrawer(context: Context) : FrameLayout(context) {
             orientation = LinearLayout.VERTICAL
             setPadding(p, Ui.dpi(context, 8f), p, Ui.dpi(context, 6f))
             addView(Ui.row(context,
-                Ui.label(context, "Tags", 15f).apply { typeface = Ui.serif; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
+                Ui.title(context, "Tags", 20f).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
                 Ui.button(context, "Aa") { onType() }.apply { contentDescription = "Type a tag" },
                 Icons.button(context, "close", "Close the tags") { close() },
             ))

@@ -1,0 +1,25 @@
+title: The Bauhaus look
+# The Bauhaus look
+## Built
+- Five forms, five jobs. Square: a key. Circle: a handle. Triangle: a direction. Bar: a separator. Point: where you are.
+- Colour by job. Red is active only. Blue is a link. Yellow is selected material. Grey is secondary text.
+- Jost for all interface text. Lowercase labels. Both can be turned off.
+- Flat fields, heavy rules, 8 dp module, 48 dp keys, square corners, no shadows, gradients or paper grain.
+- Icons are built from the five forms. Menus show a square that fills red when on.
+- Two presets, Bauhaus and Bauhaus Night. Your old theme is saved once as theme.conf.before-bauhaus.
+## Left out
+- Confirmation dialogs still use Android's own.
+- Analysis graphs still use the old font and colours.
+- The table glow is still soft.
+## Questions
+1. Lowercase everywhere, only here, or off? Default: as built.
+2. Should any red come back in content? Default: no.
+3. Should the pivot stay red under every theme? Default: it follows the theme.
+4. Do you want a constructed display face for titles? Default: Jost only.
+5. Should your theme switch once, or only be offered? Default: switch once.
+6. Any paper texture? Default: none.
+7. Keep the soft table glow? Default: kept.
+8. Should delete and confirmations become Hone sheets? Default: not yet.
+9. Fold the eye and nib groups into the emblem? Default: not built.
+10. On a tablet, a vertical tool rail at the left? Default: top bar.
+11. Restyle the analysis graphs? Default: not yet.

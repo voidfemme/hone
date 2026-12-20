@@ -628,6 +628,23 @@ data class Doc(
         return remove(ids).copy(boxes = remove(ids).boxes + DocBox(newId(), moving, x, y, width, wrapText))
     }
 
+    /** Drawings still in the flow (not in a free block or a table's cell), by id. */
+    fun flowFigures(): List<DocFigure> = paragraphs.flatMap { p -> p.items.filterIsInstance<DocFigure>() }
+
+    /**
+     * Pins every drawing in the flow at the spot [spots] gives for it (a free block there,
+     * text still flowing around it), so it keeps that place and size from now on. Drawings
+     * without a spot stay in the flow.
+     */
+    fun pinFigures(spots: Map<Long, FigureSpot>): Doc {
+        var d = this
+        for (f in flowFigures()) {
+            val s = spots[f.id] ?: continue
+            d = d.place(setOf(f.id), s.x, s.y, s.width)
+        }
+        return d
+    }
+
     /** Moves a free block. */
     fun moveBox(id: Long, x: Double, y: Double): Doc =
         copy(boxes = boxes.map { if (it.id == id) it.copy(x = x, y = y) else it })
@@ -830,6 +847,14 @@ fun DocWord.splitAt(breaks: Collection<InkStroke>): List<DocWord> {
  * relative to the words on screen ([placed], in screen coordinates).
  */
 object DocWrite {
+    /**
+     * Where a drawing whose ink fills [ink] on the page (document coordinates) sits as a free
+     * block: from the left margin and from the top ([top]), in x-heights ([xh]) of the
+     * document's letters, so its bottom edge lands exactly where it is now.
+     */
+    fun figureSpot(ink: Box, left: Double, top: Double, xh: Double) =
+        FigureSpot((ink.minX - left) / xh, (ink.maxY - top - 2.0 * xh) / xh, ink.width / xh + 1.0)
+
 
     /**
      * The insertion point for ink at [ink]: after the word to its left on the line it
@@ -1504,3 +1529,6 @@ object Steady {
         return m.copy(baseline = Line(m.baseline.slope, m.baseline.intercept - shift))
     }
 }
+
+/** Where a drawing is pinned: a free block's x, y and width, in x-heights. */
+data class FigureSpot(val x: Double, val y: Double, val width: Double)

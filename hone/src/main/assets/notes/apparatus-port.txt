@@ -1,0 +1,27 @@
+title: The apparatus in the app
+# The apparatus in the app
+## Built
+- The tray, the instrument on the page and the text cursor are one object, drawn by one layer over the screen.
+- Your proportions, unchanged. The tray is 14 percent of the short side, between 72 and 104 dp.
+- Press the red pivot in the tray and pull. It unfolds and follows your finger or pen. Carry it back and it folds.
+- Bars anchor to the page edges. States B, B.1, C and D work as on the desktop.
+- A stylus on the triangle or carriage draws a line that joins the document as a drawing.
+- Tap the red dot and it becomes the cursor: a bar the height of a line of text. Drag to move the caret. Hold for the caret menu. Tap to turn it back into the apparatus. Drag it to the tray to put it away.
+- Cursor mode has no lift, shadow, halo or bounce.
+## Prototype bugs not carried over
+- Fixed pixel sizes, a hinge that left its circle, ink drawn at the target not the tool, and a jump when the state changed.
+## Left out
+- The instrument floats over the page and does not scroll with it.
+- Settings and outline panels are not walls.
+- Palm rejection does not cover the apparatus.
+- Pen pressure and tilt are not used.
+## Questions
+1. Tray size 14 percent, 72 to 104 dp. Bigger, smaller, or a setting? Default: as is.
+2. Red is #B8382A in every theme. OK? Default: yes.
+3. The circle grows from 12 to 14 when out. Keep? Default: yes.
+4. Cursor height is the line height, at least 2.2 x heights. Should the tip sit on the baseline? Default: no.
+5. Tapping the cursor turns it into the apparatus. Or another gesture? Default: tap.
+6. The caret menu is on hold. OK? Default: yes.
+7. Fixed on the glass or pinned to the page when scrolling? Default: on the glass.
+8. Feel of the follower: tighter for a finger? Default: same as the desktop.
+9. Only the red pivot drags it out. Should the bars too? Default: pivot only.

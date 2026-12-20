@@ -1,0 +1,21 @@
+title: Letter and word samples
+# Letter and word samples
+## Built
+- Bigger word thumbnails and a size button.
+- A search box on the Letters and Words pages.
+- Size guides on the Samples page: baseline, x height, capital and descender lines.
+- Word forms kept only for words on a list: English and Russian, plus your own. A Word list button adds words.
+- A Word form button in the selection menu.
+- Varied typing in your hand. Rebuild averages, Move selected to, Rename selected.
+- Every correction is logged for later study.
+## Left out
+- Moving and scaling letters by hand.
+- Splitting connected words with no pen lift.
+- Context previews of the line round a word.
+## Questions
+1. Should the word list gate be on by default? Default: on. You chose this.
+2. Is the bundled list licence fine? Default: yes.
+3. Is the variation strength right? Default: about 5 percent size and 6 percent slant.
+4. Should Rebuild also vary? Default: no.
+5. Should the Samples page have its own guide size? Default: no.
+6. Move and scale editor: drag handles, or auto fit to the guides first? Default: not built.

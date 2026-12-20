@@ -99,6 +99,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     private lateinit var root: LinearLayout
     private lateinit var cover: BusyOverlay
     private lateinit var wordLayer: OverlayView
+    /** The Hone apparatus over the whole screen: folded in the tray, the instrument on the page, or the cursor. */
+    private lateinit var apparatus: ApparatusLayer
     private lateinit var panel: SettingsPanel
     private lateinit var status: TextView
     private lateinit var pageLabel: TextView
@@ -208,9 +210,22 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         Perf.firstFrame(this, "doc")
         val startup = Perf.begin("startup", cause = null)
         engine = Engine.get(this)
+        // the Hone notes are made the first time (a moment, in a typeface), then the screen starts again
+        if (HoneNotes.pending(prefs, engine.store)) {
+            Ui.theme = prefs.theme
+            Ui.prepare(this)
+            setContentView(TextView(this).apply {
+                text = "setting up the Hone notes…"; gravity = Gravity.CENTER; textSize = 18f
+                setTextColor(Ui.theme.text); setBackgroundColor(Ui.theme.page)
+            })
+            makingNotes = true
+            HoneNotes.seed(this, engine, prefs) { if (!isFinishing) recreate() }
+            return
+        }
         // the return marks you drew on the Samples page, for telling your returns apart
         engine.run({ engine.loadReturns() }, name = "engine.returns") {}
         Ui.theme = prefs.theme
+        Ui.prepare(this)
         val converted = Perf.part("convert_pages") { engine.store.convertPages() }
         val ids = DocIo.ids(engine.store)
         val asked = intent?.getStringExtra(DOC)
@@ -254,7 +269,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             setPadding(p, p, p, p)
             visibility = View.GONE
             addView(Ui.row(context,
-                Ui.label(context, "Outline", 21f).apply { typeface = Ui.serif; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
+                Ui.title(context, "Outline", 24f).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
                 Icons.button(context, "close", "Close the outline") { toggleOutline() },
             ))
             addView(android.widget.ScrollView(context).apply { addView(outlineList) }, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -300,12 +315,14 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         root = Ui.bar(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, 0)
-            addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(tools) })
+            // fills the width, so the last group can sit at the far end; scrolls when the screen is narrow
+            addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(tools) })
             statusRow = Ui.row(context, bgSpinner, status).apply { setPadding(Ui.dpi(context, 16f), 0, Ui.dpi(context, 16f), Ui.dpi(context, 6f)); visibility = View.GONE }
             addView(statusRow)
-            addView(View(context).apply { tag = Ui.Role(Ui.Kind.DIVIDER); Ui.style(this) }, LinearLayout.LayoutParams(-1, maxOf(1, Ui.dpi(context, 1f) / 2)))
+            // heavy rules: the bars are ruled off the page, like the margins of a printed sheet
+            addView(Ui.rule(context, heavy = true))
             addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(View(context).apply { tag = Ui.Role(Ui.Kind.DIVIDER); Ui.style(this) }, LinearLayout.LayoutParams(-1, maxOf(1, Ui.dpi(context, 1f) / 2)))
+            addView(Ui.rule(context, heavy = true))
             addView(editBar())
             setOnApplyWindowInsetsListener { v, insets ->
                 val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -314,7 +331,12 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
                 WindowInsets.CONSUMED
             }
         }
-        setContentView(root)
+        apparatus = apparatusLayer()
+        // the apparatus lies over everything (page and bars), so it can be carried from the tray onto the page
+        setContentView(FrameLayout(this).apply {
+            addView(root, FrameLayout.LayoutParams(-1, -1))
+            addView(apparatus, FrameLayout.LayoutParams(-1, -1))
+        })
 
         makeCanvas(prefs.backend)
         setMode(Mode.PEN)
@@ -326,19 +348,28 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         Perf.end(startup)
     }
 
+    /**
+     * The bar over the page, in four groups told apart by heavy bars, each a job:
+     * where you are (the index, search, the documents before and after, a new one);
+     * how the pen writes (write, draw, select, type: the nib's group); what you see
+     * (cleanup, raw ink, recognised words, outline: the eye's group); and acting on
+     * the document (read, find, undo). More and settings sit apart at the far end.
+     */
     private fun toolbar() = Ui.bar(this).apply {
-        setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 6f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
+        setPadding(Ui.dpi(context, 8f), Ui.dpi(context, 4f), Ui.dpi(context, 8f), Ui.dpi(context, 4f))
         addView(Ui.segment(context,
             Icons.button(context, "home", "Index (the root document)") { goHome() },
-            Icons.button(context, "find", "Search documents") { searchDocs() },
+            Icons.button(context, "search", "Search documents") { searchDocs() },
             Icons.button(context, "prev", "Previous document") { switchDoc(-1) },
-            Ui.label(context, "", 15f).also { pageLabel = it; it.typeface = Ui.serif },
+            Ui.label(context, "", 15f).also { pageLabel = it; it.typeface = Ui.serif; it.minWidth = Ui.dpi(context, 56f); it.gravity = Gravity.CENTER },
             Icons.button(context, "next", "Next document") { switchDoc(+1) },
             Icons.button(context, "add", "New document") { newDoc() },
         ))
         addView(Ui.dot(context))
-        addView(Ui.segment(context, *listOf(Mode.PEN to ("pen" to "Write"), Mode.DOODLE to ("doodle" to "Draw"), Mode.SELECT to ("select" to "Select with the pen"))
-            .map { (m, ic) -> Icons.button(context, ic.first, ic.second) { setMode(m) }.also { modeButtons[m] = it } }.toTypedArray()))
+        addView(Ui.segment(context, *(listOf(Mode.PEN to ("pen" to "Write"), Mode.DOODLE to ("doodle" to "Draw"), Mode.SELECT to ("select" to "Select with the pen"))
+            .map { (m, ic) -> Icons.button(context, ic.first, ic.second) { setMode(m) }.also { modeButtons[m] = it } } +
+            // while rewriting a selection, typed words replace it (rather than going in at the end)
+            Icons.button(context, "type", "Type, written in your hand") { typeButton() }).toTypedArray()))
         addView(Ui.dot(context))
         viewButton = Icons.button(context, "clean", "Cleanup on/off") { toggleClean() }.also { Ui.setActive(it, true) }
         val peek = Icons.button(context, "peek", "Peek at the raw ink (hold)") {}.apply {
@@ -357,10 +388,11 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         addView(Ui.dot(context))
         addView(Ui.segment(context,
             Icons.button(context, "read", "Read the document now") { requestRead(manual = true) },
-            // while rewriting a selection, typed words replace it (rather than going in at the end)
-            Icons.button(context, "type", "Type, written in your hand") { typeButton() },
             Icons.button(context, "find", "Find and replace") { openFind() },
             Icons.button(context, "undo", "Undo") { undoLast() },
+        ))
+        addView(Ui.fill(context))
+        addView(Ui.segment(context,
             Icons.button(context, "more", "More") { more(it) },
             Icons.button(context, "settings", "Settings") { togglePanel() },
         ))
@@ -368,55 +400,105 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
 
     // ---------- the bottom bar: the cursor's tray, Tab, delete and return ----------
 
-    private var trayHandle: View? = null
-    private var trayShowsCaret = false
+    private var traySlot: View? = null
 
     /**
-     * The bar under the page: a tray the cursor sits in (pull it out into the text; when it
-     * comes home it folds back up), then Tab out / Tab in, delete behind
-     * and ahead of the cursor, and return.
+     * The bar under the page: a tray the apparatus lies folded in (pull it out by its red
+     * pivot onto the page; tap the red dot for the cursor), then Tab out / Tab in, delete
+     * behind and ahead of the cursor, and return.
      */
     private fun editBar(): View {
         val c = this
-        val handle = cursorHandle(c).also { trayHandle = it }
-        // a recessed slot, like a cut in the frame: the cursor lies in it when it's not in the text
+        val size = ApparatusLayer.traySizeDp(c)
+        // a recessed slot, like a cut in the frame: the apparatus lies in it, drawn by [apparatus] over the top
+        // the storage square: a square ruled on the bar, which is what a square means here
         val tray = FrameLayout(c).apply {
-            val r = Ui.dp(c, 10f)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = r
-                setColor(0x22000000)
-                setStroke(Ui.dpi(c, 1f), 0x33000000)
+            background = Ui.rounded(c, android.graphics.Color.TRANSPARENT, border = Ui.theme.text)
+            val slot = View(c).also { traySlot = it }
+            addView(slot, FrameLayout.LayoutParams(Ui.dpi(c, size), Ui.dpi(c, size), Gravity.CENTER))
+            contentDescription = "Apparatus tray: pull the red pivot out onto the page, or tap it for the cursor"
+            // a tap on the tray away from the red dot does what a tap on the dot does
+            setOnClickListener {
+                Perf.input("tap", "button" to "tray")
+                if (caret != null) { caret = null; returns = 0; status(""); updateBack(); display() } else caretAtEnd()
             }
-            setPadding(Ui.dpi(c, 10f), Ui.dpi(c, 2f), Ui.dpi(c, 10f), Ui.dpi(c, 2f))
-            addView(handle)
-            contentDescription = "Cursor tray"
         }
-        trayShowsCaret = caret != null
-        fun key(label: String, desc: String, onTap: () -> Unit) = Ui.button(c, label) { onTap() }.apply { contentDescription = desc; minWidth = Ui.dpi(c, 52f) }
+        fun key(icon: String, desc: String, onTap: () -> Unit) = Icons.button(c, icon, desc) { onTap() }
         return Ui.bar(c).apply {
-            setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 2f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
-            addView(tray, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, Ui.dpi(c, 2f), Ui.dpi(c, 8f), Ui.dpi(c, 2f)) })
+            setPadding(Ui.dpi(context, 8f), Ui.dpi(context, 8f), Ui.dpi(context, 8f), Ui.dpi(context, 8f))
+            addView(tray, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, 0, Ui.dpi(c, 16f), 0) })
             addView(Ui.segment(c,
-                key("⇤", "Tab out: one level less") { tab(-1) },
-                key("⇥", "Tab in: one level more") { tab(+1) },
+                key("tabout", "Tab out: one level less") { tab(-1) },
+                key("tabin", "Tab in: one level more") { tab(+1) },
             ))
             addView(Ui.dot(c))
             addView(Ui.segment(c,
-                key("⌫", "Delete behind the cursor") { deleteAtCaret(behind = true) },
-                key("⌦", "Delete ahead of the cursor") { deleteAtCaret(behind = false) },
-                key("↵", "Return: new line") { paragraphBreak() },
+                key("delback", "Delete behind the cursor") { deleteAtCaret(behind = true) },
+                key("delfwd", "Delete ahead of the cursor") { deleteAtCaret(behind = false) },
+                key("return", "Return: new line") { paragraphBreak() },
             ))
         }
     }
 
-    /** The tray's cursor: open while the cursor is out in the text, folded up when it comes home. */
-    private fun syncTray(force: Boolean = false) {
-        val h = trayHandle as? CursorEmblem ?: return
-        val out = caret != null
-        if (out == trayShowsCaret && !force) return
-        trayShowsCaret = out
-        // out in the text: open, ready to pull on; home: folded up in the tray
-        if (out) h.unfold() else h.fold()
+    /** The apparatus follows the caret: when there is one it's the cursor, when it goes the apparatus goes home. */
+    private fun syncTray() {
+        if (::apparatus.isInitialized) apparatus.caretChanged(caret != null)
+    }
+
+    /** Where [v] is inside the apparatus layer, px. */
+    private fun rectIn(v: View): RectF {
+        val a = IntArray(2); v.getLocationInWindow(a)
+        val b = IntArray(2); apparatus.getLocationInWindow(b)
+        val l = (a[0] - b[0]).toFloat(); val t = (a[1] - b[1]).toFloat()
+        return RectF(l, t, l + v.width, t + v.height)
+    }
+
+    /** From the apparatus layer's px to the page's (the word layer's). */
+    private fun toPage(p: android.graphics.PointF): android.graphics.PointF {
+        val r = rectIn(wordLayer)
+        return android.graphics.PointF(p.x - r.left, p.y - r.top)
+    }
+
+    private fun apparatusLayer() = ApparatusLayer(this).apply {
+        wordLayer.showCaret = false
+        pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
+        trayRect = { traySlot?.takeIf { it.width > 0 }?.let { rectIn(it) } }
+        caretRect = {
+            wordLayer.caret?.let { c ->
+                val r = rectIn(wordLayer)
+                // never shorter than a line of the page's writing
+                val min = 2.2f * Ui.dp(this@DocActivity, prefs.docXhDp)
+                val h = maxOf(c.height(), min)
+                val top = c.centerY() - h / 2f
+                RectF(c.left + r.left, top + r.top, c.left + r.left, top + h + r.top)
+            }
+        }
+        onCursorOn = { at ->
+            Perf.input("tap", "button" to "apparatus_cursor")
+            val p = toPage(at)
+            if (caret == null) {
+                if (p.y >= 0 && p.y <= wordLayer.height) dropCaret(p.x, p.y, true) else caretAtEnd()
+            }
+            if (caret == null) status("Nothing to put the cursor in yet: write something first")
+        }
+        onCursorOff = {
+            Perf.input("tap", "button" to "apparatus_back")
+            caret = null; returns = 0; status(""); updateBack(); display()
+        }
+        onCursorHome = { caret = null; returns = 0; status(""); updateBack(); display() }
+        onCursorDrag = { at, done -> val p = toPage(at); if (p.y >= 0 || done) dropCaret(p.x, p.y, done) }
+        onCursorHold = { at -> val p = toPage(at); caretMenu(p.x, p.y) }
+        onInk = { pts -> apparatusStroke(pts) }
+        inkColour = penColour(Mode.DOODLE)
+        inkWidth = Ui.dp(this@DocActivity, prefs.strokeWidthDp)
+    }
+
+    /** A line drawn with the apparatus: it joins the document as a drawing, like a line drawn in Draw. */
+    private fun apparatusStroke(pts: List<android.graphics.PointF>) {
+        val r = rectIn(penFrame)
+        val times = apparatus.stampsFor(pts.size)
+        val points = pts.mapIndexed { i, p -> dev.voidfemme.ink.InkPoint(p.x - r.left, p.y - r.top, 0.6f, 0f, 0f, times[i]) }
+        onStroke(InkStroke(points, penColour(Mode.DOODLE), Ui.dp(this, prefs.strokeWidthDp)), forceDoodle = true)
     }
 
     /** The paragraph the cursor is in (or the last one), or null for an empty document. */
@@ -529,50 +611,85 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         }
     }
 
-    /** The less-used actions, tucked away so the toolbar stays calm. */
+    /**
+     * The less-used actions, tucked away so the toolbar stays calm: two columns on the
+     * grid, the document's own actions on the left, how you see it and your hand on the
+     * right. Settings that stay on show a square, filled red while on.
+     */
     private fun more(anchor: View) {
-        val list = LinearLayout(this).apply {
+        fun column() = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val p = Ui.dpi(context, 6f)
-            setPadding(p, p, p, p)
+            setPadding(Ui.dpi(context, 8f), Ui.dpi(context, 8f), Ui.dpi(context, 8f), Ui.dpi(context, 8f))
         }
+        val left = column()
+        val right = column()
+        var list = left
         var close: () -> Unit = {}
+        val box = Ui.dpi(this, 14f)
+        fun mark(on: Boolean?): android.graphics.drawable.Drawable = android.graphics.drawable.GradientDrawable().apply {
+            setSize(box, box)
+            when (on) {
+                null -> setColor(android.graphics.Color.TRANSPARENT)
+                true -> setColor(Ui.theme.signal)
+                false -> { setColor(android.graphics.Color.TRANSPARENT); setStroke(Ui.rule(this@DocActivity), Ui.theme.text) }
+            }
+        }
         fun item(label: String, checked: Boolean? = null, action: () -> Unit) = list.addView(
-            Ui.button(this, (if (checked == true) "✓  " else if (checked == false) "     " else "") + label) { close(); action() }
-                .apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(-1, -2) })
-        // The dot sits in a full-width holder: a column sized to its content takes its width
-        // from its fixed-width children only, unless every child is full width, so a bare
-        // 4 dp dot squeezed the whole menu (and every item in it) down to nothing.
-        fun gap() = list.addView(FrameLayout(this).apply {
-            addView(Ui.dot(context).apply { layoutParams = FrameLayout.LayoutParams(Ui.dpi(context, 4f), Ui.dpi(context, 4f), Gravity.CENTER) })
-        }, LinearLayout.LayoutParams(-1, Ui.dpi(this, 16f)))
+            Ui.button(this, label) { close(); action() }.apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2)
+                minHeight = Ui.dpi(context, 44f)
+                setPadding(Ui.dpi(context, 10f), 0, Ui.dpi(context, 14f), 0)
+                compoundDrawablePadding = Ui.dpi(context, 12f)
+                setCompoundDrawablesRelativeWithIntrinsicBounds(mark(checked), null, null, null)
+            })
+        // the panel's own bar heads each column; later groups get a bar of their own
+        fun group(name: String) = list.addView((if (list.childCount == 0) Ui.title(this, name, 13f) else Ui.header(this, name)).apply {
+            textSize = 13f
+            setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 6f), 0, Ui.dpi(context, 4f))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (list.childCount == 0) 0 else Ui.dpi(context, 16f) }
+        })
+        group("This document")
         if (inkClip != null) item("Paste ${inkClip!!.words} word${if (inkClip!!.words == 1) "" else "s"} here") { pasteInk() }
         item(if (strip == null) "Write a few words at a time (strip)" else "Stop writing in the strip") { toggleStrip() }
         item("Insert a picture…") { pickPicture() }
-        item("History: checkpoints…") { showHistory() }
-        item("Tags (or pull the page down)", tagsDrawer.openness > 0.5f) { scroll = 0f; display(); tagsDrawer.toggle() }
         item("Title, tags, notes…") { showDetails() }
+        item("Tags (or pull the page down)", tagsDrawer.openness > 0.5f) { scroll = 0f; display(); tagsDrawer.toggle() }
+        item("Links to this document…") { showBacklinks() }
+        item("History: checkpoints…") { showHistory() }
         item("Export this document…") { exportDoc() }
         item("Pin to the top of search", checked = doc.id in prefs.pinned) { prefs.pinned = if (doc.id in prefs.pinned) prefs.pinned - doc.id else prefs.pinned + doc.id }
+        item("Hone notes: what changed, questions") { openNotes() }
         item("Make this the index (the page the app opens on)", checked = prefs.rootDoc == doc.id) { prefs.rootDoc = doc.id; toast("The app now opens on this document") }
-        item("Links to this document…") { showBacklinks() }
-        item("Zoom…") { askZoom() }
         item("Tidy stray dots and crosses") { tidyMarks() }
-        item("Mark: that was slow") { Perf.mark(); toast("Marked in the timing log") }
-        gap()
-        item("Letter segments", wordLayer.showLetters) { toggleLetters() }
-        item(if (replay == null) "Replay your writing" else "Stop the replay") { toggleReplay() }
-        gap()
-        item("Write samples") { openSamples() }
-        item("Your letters") { openLibrary() }
-        item("Ink analysis") { openGestures() }
-        gap()
         item("Delete this document…") {
             confirm("Delete this document?", "It goes for good once you leave it; Undo can't bring it back after that.", "Delete") { deleteDoc() }
         }
+        list = right
+        group("View")
+        item("Zoom…") { askZoom() }
+        item("Letter segments", wordLayer.showLetters) { toggleLetters() }
+        item(if (replay == null) "Replay your writing" else "Stop the replay") { toggleReplay() }
+        group("Your hand")
+        item("Write samples") { openSamples() }
+        item("Your letters") { openLibrary() }
+        item("Ink analysis") { openGestures() }
+        group("Timing log")
+        item("Mark: that was slow") { Perf.mark(); toast("Marked in the timing log") }
+        val card = android.widget.ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, Ui.heavy(context) * 2, 0, 0)
+                addView(left, LinearLayout.LayoutParams(-2, -2))
+                addView(Ui.divider(context).apply { layoutParams = LinearLayout.LayoutParams(Ui.rule(context), -1) })
+                addView(right, LinearLayout.LayoutParams(-2, -2))
+            })
+        }
         val at = IntArray(2); anchor.getLocationInWindow(at)
         val me = IntArray(2); cards.getLocationInWindow(me)
-        close = cards.popup(list, (at[0] - me[0]).toFloat() - Ui.dp(this, 180f), Ui.dp(this, 6f))
+        // pinned under its key at the right; kept on screen
+        close = cards.popup(card, (at[0] - me[0] + anchor.width).toFloat(), 0f)
     }
 
     private fun makeCanvas(index: Int) {
@@ -692,8 +809,13 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     /** A selection being dragged, drawn on the canvas where the finger has it. */
     private var dragging: List<InkStroke> = emptyList()
     private var displayPosted = false
+    /** The scroll the apparatus last saw, so the cursor jumps (not slides) when the page scrolls. */
+    private var apparatusScroll = 0f
 
     /** Redraws at the next frame; asking again before then costs nothing. */
+    /** The document whose old drawings have been pinned in place. */
+    private var pinnedFor: String? = null
+
     private fun display() {
         if (displayPosted) return
         displayPosted = true
@@ -721,6 +843,19 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             l = Perf.part("layout") { layOut(settings, r, useClean, faded) }
             laid = l
             span?.put("relayout", 1)
+        }
+        // drawings made before they stayed put: pinned once, where they are shown now, so nothing jumps
+        if (pinnedFor != doc.id && loading == null && l.doc === doc) {
+            pinnedFor = doc.id
+            val figs = doc.flowFigures()
+            if (figs.isNotEmpty()) {
+                val X = l.settings.xHeight
+                val spots = HashMap<Long, dev.voidfemme.hone.core.FigureSpot>()
+                for (f in figs) l.flow.placed.firstOrNull { it.key == Flow.figureKey(f.strokes) }?.let { p ->
+                    spots[f.id] = DocWrite.figureSpot(p.box, l.settings.margin * X, l.settings.top, X)
+                }
+                if (spots.isNotEmpty()) { doc = doc.pinFigures(spots); changed(); display(); return }
+            }
         }
         docHeight = l.flow.height.toFloat()
         val h = c.view.height.toFloat()
@@ -780,6 +915,10 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         rail.update(docHeight, h, scroll, l.headings)
         if (outline.visibility == View.VISIBLE && outlineFor !== l) fillOutline()
         wordLayer.caret = lastFlow?.let { caretRect(it) }
+        if (::apparatus.isInitialized) {
+            apparatus.caretChanged(caret != null)   // however the caret came or went
+            if (scroll != apparatusScroll) { apparatusScroll = scroll; apparatus.pageScrolled() }
+        }
         wordLayer.pilcrow = lastFlow?.let { pilcrowAt(it) }
         // to-do boxes, ticked or not, and the words of ticked items
         lastFlow?.let { f ->
@@ -866,8 +1005,8 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     // writing: ink waits where you wrote it, then joins the document
     // ======================================================================
 
-    private fun onStroke(s: InkStroke) {
-        val doodle = mode == Mode.DOODLE || (prefs.buttonDoodles && penFrame.buttonAtDown)
+    private fun onStroke(s: InkStroke, forceDoodle: Boolean = false) {
+        val doodle = forceDoodle || mode == Mode.DOODLE || (prefs.buttonDoodles && penFrame.buttonAtDown)
         Perf.input("stroke", "mode" to if (rewriting != null) "rewrite" else if (doodle) "draw" else "write",
             "pts" to s.points.size, "dur_ms" to s.durationMs, "waiting" to pending.size)
         // a drawing keeps the colour it was drawn in (unless that's the theme's, which follows the theme)
@@ -1388,16 +1527,11 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
                 if (c != null) caret = Where.After(items.last().id)   // keep writing on from there
             }
         } else {
-            // a drawing goes where you drew it
-            val (key, before) = Perf.part("where") { DocWrite.where(placed, box, prefs.docLineSpacing * X) }
-            val anchor = key?.let { k -> doc.wordByKey(k)?.id }
-            val where = when {
-                anchor == null && before -> Where.EndNewParagraph
-                anchor == null -> Where.End
-                before -> Where.Before(anchor)
-                else -> Where.After(anchor)
-            }
-            edit { doc = doc.insert(where, items) }
+            // a drawing goes where you drew it, and stays there: a free block at that spot (text goes around it)
+            val s = flowSettings(0.0)
+            val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), s.margin * X, s.top, X)
+            val ids = items.mapTo(HashSet()) { it.id }
+            edit { doc = doc.insert(Where.End, items).place(ids, spot.x, spot.y, spot.width, wrapText = true) }
         }
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
     }
@@ -1700,55 +1834,6 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         updateBack(); display()
     }
 
-    /**
-     * A caret in the toolbar to pull down into the text: drop it between words and what
-     * you write goes in there. A tap puts it after the last word, or takes it away.
-     */
-    /**
-     * The cursor in its tray: the Hone emblem. Tap it to put the cursor at the end of the
-     * text (or take it back out of the text); pull it out to drop the cursor anywhere. It
-     * relaxes open as it leaves, and folds up again when the cursor comes home ([syncTray]).
-     * It's carried flat: no lift, no shadow.
-     */
-    private fun cursorHandle(context: android.content.Context): View = CursorEmblem(context).apply {
-        contentDescription = "Cursor: drag it into the text"
-        tooltipText = "Cursor: drag it into the text"
-        val p = Ui.dpi(context, 4f)
-        setPadding(p, p, p, p)
-        layoutParams = FrameLayout.LayoutParams(Ui.dpi(context, 44f), Ui.dpi(context, 44f), Gravity.CENTER)
-        if (caret != null) unfold(animate = false)
-        setOnClickListener {
-            Perf.input("tap", "button" to "cursor")
-            if (caret != null) { caret = null; returns = 0; status(""); updateBack(); display() } else caretAtEnd()
-        }
-        var moved = false
-        var downX = 0f; var downY = 0f
-        setOnTouchListener { v, e ->
-            val at = IntArray(2); wordLayer.getLocationOnScreen(at)
-            val x = e.rawX - at[0]; val y = e.rawY - at[1] - Ui.dp(context, 28f)
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { moved = false; downX = e.rawX; downY = e.rawY }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!moved && kotlin.math.hypot(e.rawX - downX, e.rawY - downY) > Ui.dp(context, 10f)) {
-                        moved = true
-                        unfold()   // leaving the tray: it relaxes open
-                    }
-                    // carried in the finger, over the page; the caret shows where it'll land
-                    if (moved) wordLayer.ghost = android.graphics.PointF(x, y)
-                    if (moved && y >= 0) dropCaret(x, y, false)
-                }
-                MotionEvent.ACTION_UP -> {
-                    // let go over the page: it slides into the caret; anywhere else it goes back home
-                    if (moved && y >= 0) { dropCaret(x, y, true); wordLayer.dropGhost() }
-                    else { wordLayer.ghost = null; if (!moved) v.performClick() }
-                    syncTray(force = true)
-                }
-                MotionEvent.ACTION_CANCEL -> { wordLayer.ghost = null; syncTray(force = true) }
-            }
-            true
-        }
-    }
-
     /** Puts the caret in the gap nearest a tap in the text; a tap away from the text removes it. */
     private fun placeCaret(x: Float, y: Float) {
         val rows = lastFlow?.placed.orEmpty().filter { it.line >= 0 && itemIdForKey(it.key) != null }.groupBy { it.line }.values
@@ -1857,6 +1942,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         wordLayer.penSelects = m == Mode.SELECT
         modeButtons.forEach { (k, b) -> Ui.setActive(b, k == m) }
         canvas?.color = penColour(m)
+        if (::apparatus.isInitialized) apparatus.inkColour = penColour(Mode.DOODLE)
     }
 
     /** What the pen draws in: your chosen drawing colour (or the theme's) for drawings, the theme's ink for writing. */
@@ -2152,7 +2238,10 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
             else {
                 // a block's first baseline sits 2 x-heights below its y; tall letters reach ~1.6 above it
                 val x = ((rect.left + dx) - left) / X
-                val y = ((rect.top + dy + scroll) + 1.6 * X - flowSettings(0.0).top - 2.0 * X) / X
+                // a drawing sits on its bottom edge, words on their baseline (tall letters reach ~1.6 above it)
+                val onlyDrawings = items.all { it is DocFigure }
+                val y = if (onlyDrawings) ((rect.bottom + dy + scroll) - flowSettings(0.0).top - 2.0 * X) / X
+                else ((rect.top + dy + scroll) + 1.6 * X - flowSettings(0.0).top - 2.0 * X) / X
                 doc.place(ids, x, y, rect.width() / X + 1.0)
             }
         }
@@ -3395,6 +3484,15 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         return id
     }
 
+    /** The Hone notes' first page, Back returns here. */
+    private fun openNotes() {
+        val id = HoneNotes.id(HoneNotes.HUB)
+        if (id !in docIds()) return toast("The Hone notes were deleted")
+        if (id == doc.id) return
+        trail.add(doc.id to scroll); updateBack()
+        openDoc(id)
+    }
+
     /** To the root document, remembering where you were so Back returns. */
     private fun goHome() {
         val root = rootId(docIds())
@@ -3865,6 +3963,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
         wordLayer.applyTheme(t)
         cover.applyTheme()
         Ui.restyle(root)
+        (traySlot?.parent as? View)?.background = Ui.rounded(this, Color.TRANSPARENT, border = t.text)
         canvas?.color = penColour(mode)
         display()
     }
@@ -3964,14 +4063,19 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
 
     override fun palmGuardChanged(on: Boolean) { pageGuard.guarding = on }
 
+    /** The screen is only the "setting up the Hone notes" message; the rest isn't built yet. */
+    private var makingNotes = false
+
     override fun onResume() {
         super.onResume()
+        if (makingNotes) return
         Perf.resumed()
         refreshLibrary()
     }
 
     override fun onPause() {
         super.onPause()
+        if (makingNotes) return
         commitPending()
         handler.removeCallbacks(saveTask)
         if (doc.id.isNotEmpty()) save()
@@ -3981,6 +4085,7 @@ class DocActivity : ComponentActivity(), SettingsPanel.Host {
     }
 
     override fun onDestroy() {
+        if (makingNotes) return super.onDestroy()
         if (DocIo.open == doc.id) DocIo.open = null
         replay?.let { handler.removeCallbacks(it) }
         docInk.release()

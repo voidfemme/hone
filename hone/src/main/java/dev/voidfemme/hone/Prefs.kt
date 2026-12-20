@@ -129,6 +129,17 @@ class Prefs(context: Context) {
         get() = sp.getString("rootDoc", null)
         set(v) = sp.edit().putString("rootDoc", v).apply()
 
+    /** The Hone notes pages already made (see HoneNotes), how many times making them was tried, and whether the Index was dealt with. */
+    var notesMade: Set<String>
+        get() = sp.getStringSet("notesMade", emptySet()) ?: emptySet()
+        set(v) = sp.edit().putStringSet("notesMade", v.toSet()).apply()
+    var notesTries: Int
+        get() = sp.getInt("notesTries", 0)
+        set(v) = sp.edit().putInt("notesTries", v).apply()
+    var notesIndexDone: Boolean
+        get() = sp.getBoolean("notesIndexDone", false)
+        set(v) = sp.edit().putBoolean("notesIndexDone", v).apply()
+
     /** Documents pinned to the top of the document search. */
     var pinned: Set<String>
         get() = sp.getStringSet("pinnedDocs", emptySet()) ?: emptySet()

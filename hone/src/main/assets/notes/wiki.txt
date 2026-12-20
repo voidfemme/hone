@@ -1,0 +1,19 @@
+title: The Index and search
+# The Index and search
+## Built
+- The home page is gone. The app opens on the root document, called Index.
+- The Index is an ordinary document. Write links in it. Any document can become the Index from the menu.
+- The grid button goes to the Index. A magnifier opens search.
+- Search looks at titles, tags, notes and words. Titles count most. Pinned documents come first.
+- If nothing matches the title you typed, the first row makes a document with that title.
+- In the link sheet, New document makes an empty page and links to it.
+## Left out
+- Whole wiki export, duplicate and the picture grid went with the home page.
+- Editing a link's handwriting, linking from a drawing, speed and web display are not started.
+## Questions
+1. Should export come back as a menu item on the document, or as export the whole wiki? Default: on the document only.
+2. Should search be an always visible field? Default: a button that opens a sheet.
+3. Should the Index open on every launch, or the last document? Default: the Index.
+4. Should the Index list documents by itself? Default: only your own links.
+5. A new link is named from the linked words. If they are unread it is Untitled. OK? Default: yes.
+6. Should deleting warn when other documents link to it? Default: no warning yet.

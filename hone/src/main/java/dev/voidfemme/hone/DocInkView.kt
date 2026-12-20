@@ -325,14 +325,14 @@ class DocInkView(context: Context) : View(context) {
             // a faint wash over the margin, a dotted line at its edge
             shapePaint.pathEffect = null
             shapePaint.style = Paint.Style.FILL
-            shapePaint.color = HexColor.withAlpha(t.accent, 0x0c)
+            shapePaint.color = HexColor.withAlpha(t.text, 0x08)
             if (right) canvas.drawRect(edge, 0f, width.toFloat(), height.toFloat(), shapePaint)
             else canvas.drawRect(0f, 0f, edge, height.toFloat(), shapePaint)
             shapePaint.style = Paint.Style.STROKE
             shapePaint.pathEffect = marginDash
             shapePaint.strokeCap = Paint.Cap.ROUND
             shapePaint.strokeWidth = Ui.dp(context, 1.2f)
-            shapePaint.color = HexColor.withAlpha(t.accent, 0x55)
+            shapePaint.color = HexColor.withAlpha(t.text, 0x40)
             canvas.drawLine(edge, 0f, edge, height.toFloat(), shapePaint)
             shapePaint.pathEffect = null
         }
@@ -371,13 +371,13 @@ class DocInkView(context: Context) : View(context) {
             while (k + 1 < p.size) { path.lineTo(p[k], p[k + 1] - scroll); k += 2 }
             canvas.drawPath(path, shapePaint)
         }
-        // links: a fine dashed line in the accent colour
+        // links: a fine dashed line in the link colour (blue: a way to somewhere else)
         if (c != null) for (s in c.shapes) {
             if (s.kind != Deco.LINK || s.id in c.hidden) continue
             shapePaint.pathEffect = dash
             shapePaint.strokeCap = Paint.Cap.BUTT
             shapePaint.strokeWidth = maxOf(Ui.dp(context, 1f), s.w)
-            shapePaint.color = HexColor.withAlpha(t.accent, 0xff)
+            shapePaint.color = HexColor.withAlpha(t.link, 0xff)
             canvas.drawLine(s.x0, s.y0 - scroll, s.x1, s.y1 - scroll, shapePaint)
         }
         shapePaint.pathEffect = null

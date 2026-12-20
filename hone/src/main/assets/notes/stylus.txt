@@ -1,0 +1,16 @@
+title: Stylus and palm
+# Stylus and palm
+## Built
+- A palm guard round the page: fingers are ignored while the pen hovers, touches, or left under 600 ms ago. Toolbars still work. Settings, App can turn it off.
+- Loose dots and dashes far from any word become their own words.
+- Writing waits 700 ms longer when the pen made a spike that looks like an i or a t.
+- Tap Draw again to pick a drawing colour. Selecting a drawing recolours all of it.
+- The cursor no longer lifts or casts a shadow.
+## System wide palm rejection
+- Android has its own rejector, off by default. A device config flag turns it on, then a reboot. The rule used depends on the Android version.
+## Left out
+- Typed text in a typeface was done later, in the typed text page.
+## Questions
+1. Is 600 ms the right guard time? Default: yes.
+2. Should the extra wait for i and t be shorter or off? Default: 700 ms, on.
+3. Do you want the system wide fix on the tablet as its own project? Default: not started.

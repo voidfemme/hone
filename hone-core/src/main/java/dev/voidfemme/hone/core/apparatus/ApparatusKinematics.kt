@@ -1,0 +1,162 @@
+package dev.voidfemme.hone.core.apparatus
+
+
+/**
+ * A snapshot of everything that positions the apparatus. The engine builds one from its
+ * targets (to test a move before accepting it) and one from its current values (to draw).
+ *
+ * [angle] is the bar axis direction (0 = bars left/right). [triAngle] is the triangle's
+ * world direction (PI/2 = pointing down). [unfold] is 0 when compact, 1 when unfolded.
+ */
+data class Pose(
+    val pivot: Vec2,
+    val angle: Float,
+    val triAngle: Float,
+    val triExt: Float,
+    val ext0: Float,
+    val ext1: Float,
+    val unfold: Float,
+    /** 0 = bars apart, 1 = bars closed together behind the red dot (cursor mode). */
+    val close: Float = 0f,
+    /** Uniform size of the whole apparatus around the pivot. 1 = normal, smaller in cursor mode. */
+    val size: Float = 1f,
+    /**
+     * Which way [unfold] is heading. The parts don't move together: opening, the bars part
+     * first, then the red circle grows, then the triangle slides down; folding, the triangle
+     * comes up first, then the bars and circle close round it (the tray emblem's timing).
+     */
+    val opening: Boolean = true,
+) {
+    /** How far the bars have parted, 0..1. */
+    val barUnfold: Float get() = stagger(unfold, opening, Stagger.BARS)
+    /** How far the triangle has dropped, 0..1. */
+    val triUnfold: Float get() = stagger(unfold, opening, Stagger.TRIANGLE)
+    /** How far the red circle has grown, 0..1. */
+    val ringUnfold: Float get() = stagger(unfold, opening, Stagger.RING)
+
+    fun ext(i: Int) = if (i == 0) ext0 else ext1
+    fun withExt(i: Int, v: Float) = if (i == 0) copy(ext0 = v) else copy(ext1 = v)
+}
+
+enum class Stagger(val openFrom: Float, val openTo: Float, val foldFrom: Float, val foldTo: Float) {
+    // Windows of the overall unfold value (0 folded .. 1 open) in which each part moves.
+    // Folding runs the value from 1 down to 0, so a window near 1 moves first.
+    BARS(0.0f, 0.65f, 0.0f, 0.75f),
+    RING(0.15f, 0.8f, 0.0f, 0.7f),
+    TRIANGLE(0.35f, 1.0f, 0.3f, 1.0f),
+}
+
+fun stagger(t: Float, opening: Boolean, part: Stagger): Float {
+    val (a, b) = if (opening) part.openFrom to part.openTo else part.foldFrom to part.foldTo
+    return ((t - a) / (b - a)).coerceIn(0f, 1f)
+}
+
+/** Bar 0 sits on the negative side of the axis, bar 1 on the positive side. */
+fun barDir(i: Int): Float = if (i == 0) -1f else 1f
+
+/**
+ * Kinematics: where every part is, given a Pose. Pure geometry, no state, no time.
+ * Works in apparatus-local terms (pivot at the origin) and converts to workspace at the end.
+ */
+class ApparatusKinematics(val dims: ApparatusDims) {
+
+    fun halfSep(unfold: Float) = lerp(dims.compactHalfSep, dims.openHalfSep, unfold)
+
+    /** Bar centre distance from the pivot, including cursor mode's closing: at 1 the bars touch at the pivot line. */
+    fun halfSep(pose: Pose) = lerp(halfSep(pose.barUnfold), dims.barHalfWidth, pose.close)
+    fun triBase(unfold: Float) = lerp(dims.triCompactBase, dims.triOpenBase, unfold)
+
+    /** The red circle's radius: voidfemme's 12 units folded, a little bigger open (still clear of the bars). */
+    fun pivotRadius(pose: Pose) =
+        // as the bars close behind it into the cursor, it settles back to 12, the closed bars' half width
+        lerp(lerp(dims.pivotRadius, dims.openPivotRadius, pose.ringUnfold), dims.pivotRadius, pose.close) * pose.size
+
+    /** Distance along the axis from the pivot to a bar's outer face (its contact edge). */
+    fun contactDistance(pose: Pose, i: Int) = (halfSep(pose) + pose.ext(i) + dims.barHalfWidth) * pose.size
+
+    /** A free bar's outer face, on the axis line. This is the point that anchors on a wall. */
+    fun freeContact(pose: Pose, i: Int): Vec2 =
+        pose.pivot + Vec2.fromAngle(pose.angle) * (barDir(i) * contactDistance(pose, i))
+
+    /** Local (along-axis, down-the-bars) to workspace. */
+    fun localToWorkspace(pose: Pose, local: Vec2): Vec2 {
+        val axis = Vec2.fromAngle(pose.angle)
+        return pose.pivot + (axis * local.x + axis.perpendicular() * local.y) * pose.size
+    }
+
+    fun freeBarCorners(pose: Pose, i: Int): List<Vec2> {
+        val d = barDir(i)
+        val center = halfSep(pose) + pose.ext(i)
+        val near = d * (center - dims.barHalfWidth)
+        val far = d * (center + dims.barHalfWidth)
+        return listOf(
+            Vec2(near, dims.barTop), Vec2(far, dims.barTop),
+            Vec2(far, dims.barBottom), Vec2(near, dims.barBottom),
+        ).map { localToWorkspace(pose, it) }
+    }
+
+    /** An anchored bar lies flat against its wall, outer face on the hinge. */
+    fun anchoredBarCorners(hinge: Vec2, side: Side, tangentOffset: Vec2): List<Vec2> {
+        val center = hinge + side.inward * dims.barHalfWidth + tangentOffset
+        val across = side.inward * dims.barHalfWidth
+        val along = side.tangent * ((dims.barBottom - dims.barTop) / 2f)
+        return listOf(center - across - along, center + across - along, center + across + along, center - across + along)
+    }
+
+    /** Base corners first, tip last. */
+    fun triangleVertices(pose: Pose): List<Vec2> {
+        val u = Vec2.fromAngle(pose.triAngle)
+        val n = u.perpendicular()
+        val base = triBase(pose.triUnfold) + pose.triExt
+        val halfBase = dims.triHalfBase * pose.size
+        return listOf(
+            pose.pivot + u * (base * pose.size) + n * halfBase,
+            pose.pivot + u * (base * pose.size) - n * halfBase,
+            pose.pivot + u * ((base + dims.triHeight) * pose.size),
+        )
+    }
+
+    fun tipDistance(pose: Pose) = (triBase(pose.triUnfold) + pose.triExt + dims.triHeight) * pose.size
+    fun tip(pose: Pose): Vec2 = pose.pivot + Vec2.fromAngle(pose.triAngle) * tipDistance(pose)
+
+    /** Points that must stay inside the workspace. Anchored bars are already on the wall, so they're skipped. */
+    fun extentPoints(pose: Pose, includeBar: (Int) -> Boolean): List<Vec2> {
+        val r = pivotRadius(pose)
+        val pts = mutableListOf(
+            pose.pivot + Vec2(r, 0f), pose.pivot + Vec2(-r, 0f),
+            pose.pivot + Vec2(0f, r), pose.pivot + Vec2(0f, -r),
+        )
+        pts += triangleVertices(pose)
+        for (i in 0..1) if (includeBar(i)) pts += freeBarCorners(pose, i)
+        return pts
+    }
+}
+
+/** Point-in-convex-polygon (any winding). */
+fun polygonContains(poly: List<Vec2>, p: Vec2): Boolean {
+    var sign = 0
+    for (k in poly.indices) {
+        val a = poly[k]
+        val b = poly[(k + 1) % poly.size]
+        val cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+        val s = if (cross > 0f) 1 else if (cross < 0f) -1 else 0
+        if (s != 0) {
+            if (sign == 0) sign = s else if (s != sign) return false
+        }
+    }
+    return true
+}
+
+/** Distance from [p] to segment [a]-[b]. */
+fun distanceToSegment(p: Vec2, a: Vec2, b: Vec2): Float {
+    val ab = b - a
+    val lenSq = ab.dot(ab)
+    if (lenSq < 1e-9f) return p.distanceTo(a)
+    val t = ((p - a).dot(ab) / lenSq).coerceIn(0f, 1f)
+    return p.distanceTo(a + ab * t)
+}
+
+fun distanceToPolygon(poly: List<Vec2>, p: Vec2): Float {
+    if (polygonContains(poly, p)) return 0f
+    return poly.indices.minOf { distanceToSegment(p, poly[it], poly[(it + 1) % poly.size]) }
+}

@@ -1,0 +1,831 @@
+package dev.voidfemme.hone.core.apparatus
+
+import dev.voidfemme.hone.core.apparatus.ApparatusConfig as Cfg
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+enum class Mode(val title: String, val hint: String) {
+    A("STATE A", "Compact storage · drag the red pivot out"),
+    B("STATE B", "Free, closed · pull a bar or drag the triangle"),
+    B1("STATE B.1", "Deployed caliper · push a bar to the border to anchor"),
+    C("STATE C", "One anchor · swing the pivot; pull the anchored bar in to release"),
+    D("STATE D", "Two anchors · slide the carriage between the hinges"),
+    CURSOR("CURSOR", "Text cursor · drag to place it, tap it to bring the apparatus back"),
+}
+
+enum class DragTarget { PIVOT, BAR0, BAR1, TRIANGLE }
+
+enum class TriangleGesture {
+    /** Touch/mouse, still under the 10 dp threshold. */
+    UNDECIDED,
+    RADIAL,
+    ROTATIONAL,
+    /** State B.1, touch/mouse: the whole assembly rotates around the pivot. */
+    ASSEMBLY,
+    /** Stylus: radius locked, rotates around the pivot. */
+    STYLUS,
+}
+
+class Bar(val index: Int) {
+    val ext = Follower()
+    var anchored = false
+        internal set
+    var hinge = Vec2.Zero
+        internal set
+    var side: Side? = null
+        internal set
+    /** Keeps the anchored bar at the same height along the wall as it was when it landed. */
+    var tangentOffset = Vec2.Zero
+        internal set
+}
+
+/**
+ * Classifies a touch/mouse triangle drag (§9). Returns UNDECIDED until the drag passes [threshold].
+ * [radialDir] is the unit vector from the red pivot outward.
+ */
+fun classifyTriangleGesture(
+    delta: Vec2,
+    radialDir: Vec2,
+    threshold: Float = Cfg.GESTURE_THRESHOLD,
+    ratio: Float = Cfg.TANGENT_RATIO,
+): TriangleGesture {
+    if (delta.length() < threshold) return TriangleGesture.UNDECIDED
+    val radial = abs(delta.dot(radialDir))
+    val tangential = abs(delta.dot(radialDir.perpendicular()))
+    return if (radial < 1e-3f || tangential > ratio * radial) TriangleGesture.ROTATIONAL else TriangleGesture.RADIAL
+}
+
+/**
+ * The mechanical engine. Input sets targets; [step] moves the real values toward them and records ink.
+ * No Compose in here, so it can be unit tested and reused on another platform.
+ */
+class ApparatusEngine {
+    var bounds: WorkspaceBounds? = null
+        private set
+    var kin = ApparatusKinematics(ApparatusDims(1f))
+        private set
+    val dims get() = kin.dims
+
+    var mode = Mode.A
+        private set
+
+    val pivot = Vec2Follower()
+    val angle = AngleFollower(0f)
+    val bars = listOf(Bar(0), Bar(1))
+    val triExt = Follower()
+    val triAngle = AngleFollower(HALF_PI_F)
+    val unfold = Follower()
+
+    /** State C: the fixed distance from the hinge to the pivot. */
+    var swingRadius = 0f
+        private set
+
+    val ink = InkModel()
+
+    private var drag: DragSession? = null
+    private var inkSource: InkSource? = null
+
+    val dragTarget: DragTarget? get() = drag?.target
+    val dragDevice: InputDevice? get() = drag?.device
+    val gesture: TriangleGesture? get() = drag?.gesture
+
+    private enum class InkSource { PIVOT, TIP }
+
+    private class DragSession(
+        val target: DragTarget,
+        val device: InputDevice,
+        var mode: Mode,
+        var startPointer: Vec2,
+        var grabOffset: Vec2,
+        var startPivot: Vec2,
+        var startAngle: Float,
+        var startTriAngle: Float,
+        var startTriExt: Float,
+        var startExt0: Float,
+        var startExt1: Float,
+        var gesture: TriangleGesture?,
+    ) {
+        /** Furthest the pointer has been from where it went down. Under TAP_SLOP at release = a tap. */
+        var travel = 0f
+
+        fun startExt(i: Int) = if (i == 0) startExt0 else startExt1
+    }
+
+    // ------------------------------------------------------------------
+    // Poses
+    // ------------------------------------------------------------------
+
+    fun targetPose() = withCursor(Pose(
+        pivot.target, angle.target, triAngle.target, triExt.target,
+        bars[0].ext.target, bars[1].ext.target, unfold.target,
+    ))
+
+    fun currentPose() = withCursor(Pose(
+        pivot.value, angle.value, triAngle.value, triExt.value,
+        bars[0].ext.value, bars[1].ext.value, unfold.value, opening = unfold.target >= 0.5f,
+    ))
+
+    val anchoredCount get() = bars.count { it.anchored }
+
+    val ringHollow: Boolean
+        get() = when (visualMode) {
+            Mode.C, Mode.D -> cursorT < 0.4f
+            Mode.B1 -> drag?.device == InputDevice.STYLUS
+            else -> false
+        }
+
+    /** The mode to draw as: while cursor mode is animating, the state it came from, so lines and rings fade instead of popping. */
+    val visualMode: Mode get() = if (mode == Mode.CURSOR) cursorFrom else mode
+
+    /** Technical lines and labels fade out over the first quarter of the cursor animation. */
+    val techFade: Float get() = unfold.value.coerceIn(0f, 1f) * (1f - cursorT * 4f).coerceIn(0f, 1f)
+
+    val detentCount get() = Cfg.detentCount(triExt.target)
+
+    // ------------------------------------------------------------------
+    // Cursor mode
+    // ------------------------------------------------------------------
+    //
+    // Entering freezes the apparatus pose as a snapshot, then a single progress value
+    // [cursorT] (0 = apparatus, 1 = cursor) drives four overlapping phases:
+    //   straighten (bars upright, triangle down) -> triangle drops out below the bars ->
+    //   bars close behind the red dot -> everything scales to the text height.
+    // Leaving runs the same value backwards, so the exit is the exact reverse.
+    // The real followers do not move while in cursor mode (except the pivot, which is the
+    // cursor's position), so leaving restores the snapshot with no bookkeeping.
+
+    /** 0 = full apparatus, 1 = text cursor. */
+    var cursorT = 0f
+        private set
+    private var cursorDir = 0           // +1 entering, -1 leaving, 0 resting
+    private var cursorFrom = Mode.B
+    private var entry: Pose? = null
+
+    /** Line height of the page text, in dp. The cursor (bar plus triangle) is scaled to this tall. */
+    var textHeight = Cfg.CURSOR_TEXT_HEIGHT
+        private set
+
+    fun setTextHeight(dp: Float) { textHeight = dp.coerceAtLeast(4f) }
+
+    /** Tap on the cursor: into cursor mode, or (reversing) back out. Mid-animation it reverses where it is. */
+    fun toggleCursorMode() {
+        if (bounds == null) return
+        if (mode == Mode.CURSOR) {
+            if (cursorDir >= 0) leaveCursor() else cursorDir = 1
+        } else {
+            enterCursor()
+        }
+    }
+
+    private fun enterCursor() {
+        val snap = currentPose()
+        cursorFrom = mode
+        // Anchors let go; the bars keep exactly the length they had.
+        for ((i, bar) in bars.withIndex()) {
+            bar.anchored = false
+            bar.side = null
+            bar.ext.snap(snap.ext(i))
+        }
+        angle.snap(snap.angle)
+        triAngle.snap(snap.triAngle)
+        triExt.snap(snap.triExt)
+        unfold.target = 1f
+        entry = snap.copy(unfold = 1f)
+        mode = Mode.CURSOR
+        cursorDir = 1
+    }
+
+    private fun leaveCursor() {
+        val s = entry ?: return
+        // Bring the full-size apparatus back inside the border before it grows.
+        pivot.target = clampTranslation(pivot.target, s.copy(pivot = pivot.target))
+        cursorDir = -1
+    }
+
+    /** The animation has run all the way back: hand control to the normal state machine. */
+    private fun finishLeavingCursor() {
+        entry = null
+        mode = Mode.B
+        evaluateState()      // storage square -> fold to A, otherwise B or B.1 by bar length
+    }
+
+    private fun stepCursor(dt: Float) {
+        if (cursorDir == 0) return
+        cursorT += cursorDir * dt / Cfg.CURSOR_SECONDS
+        if (cursorT >= 1f) { cursorT = 1f; cursorDir = 0 }
+        else if (cursorT <= 0f) { cursorT = 0f; cursorDir = 0; finishLeavingCursor() }
+    }
+
+    private fun phase(a: Float, b: Float): Float {
+        val x = ((cursorT - a) / (b - a)).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+
+    /** Overrides the follower pose with the cursor morph. Does nothing outside cursor mode. */
+    private fun withCursor(base: Pose): Pose {
+        val s = entry ?: return base
+        if (mode != Mode.CURSOR) return base
+        val straighten = phase(0f, 0.2f)
+        val drop = phase(0.15f, 0.45f)
+        val close = phase(0.4f, 0.7f)
+        val shrink = phase(0.65f, 1f)
+        // The triangle's base ends flush with the bottom of the bars.
+        val droppedExt = dims.barBottom - kin.triBase(1f)
+        val fullSize = cursorSize()
+        return base.copy(
+            angle = s.angle + angleDelta(s.angle, 0f) * straighten,
+            triAngle = s.triAngle + angleDelta(s.triAngle, HALF_PI_F) * straighten,
+            triExt = lerp(s.triExt, droppedExt, drop),
+            ext0 = lerp(s.ext0, 0f, close),
+            ext1 = lerp(s.ext1, 0f, close),
+            close = close,
+            size = lerp(1f, fullSize, shrink),
+        )
+    }
+
+    /** Size factor that makes the cursor, from the top of the bars to the triangle tip, [textHeight] tall. */
+    private fun cursorSize(): Float {
+        val total = (dims.barBottom + dims.triHeight) - dims.barTop
+        return textHeight / total
+    }
+
+    // ------------------------------------------------------------------
+    // For a host app that has real text (Hone's pages)
+    // ------------------------------------------------------------------
+
+    /** True while the cursor animation is running toward the cursor, or resting as the cursor. */
+    val cursorEntering: Boolean get() = mode == Mode.CURSOR && cursorDir >= 0
+    /** True while the cursor is growing back into the apparatus. */
+    val cursorLeaving: Boolean get() = mode == Mode.CURSOR && cursorDir < 0
+
+    /** Where the pivot sits when the finished cursor's top (the top of its bar) is at [top]. */
+    fun cursorPivotFor(top: Vec2): Vec2 = Vec2(top.x, top.y - dims.barTop * cursorSize())
+
+    /**
+     * Moves the cursor to [p] (a pivot position) without a pointer: the host's caret moved.
+     * [snap] jumps there (the page scrolled); otherwise it slides. Ignored outside cursor mode
+     * and while someone holds the cursor.
+     */
+    fun moveCursorTo(p: Vec2, snap: Boolean) {
+        if (mode != Mode.CURSOR || drag != null) return
+        if (snap) pivot.snap(p) else pivot.target = p
+    }
+
+    /** Into cursor mode, if it isn't there (or on its way) already. */
+    fun enterCursorMode() {
+        if (bounds == null) return
+        if (mode != Mode.CURSOR) enterCursor() else if (cursorDir < 0) cursorDir = 1
+    }
+
+    /** Out of cursor mode, if it's in it: it grows back into the apparatus where it is. */
+    fun leaveCursorMode() {
+        if (mode == Mode.CURSOR && cursorDir >= 0) leaveCursor()
+    }
+
+    /**
+     * Back into storage from wherever it is: out of cursor mode if need be, anchors let go,
+     * and it folds up as it arrives.
+     */
+    fun goHome() {
+        val b = bounds ?: return
+        drag = null
+        if (mode == Mode.CURSOR) {
+            leaveCursor()
+            pivot.target = homePosition(b)
+            return       // finishLeavingCursor folds it, because the pivot is in storage by then
+        }
+        for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
+        pivot.target = homePosition(b)
+        evaluateState()
+    }
+
+    val home: Vec2? get() = bounds?.let { homePosition(it) }
+
+    /** Lets go of the current press without it counting as a tap (a long press the host handled). */
+    fun cancelPointer() {
+        drag = null
+        evaluateState()
+    }
+
+    val isHeld: Boolean get() = drag != null
+
+    /** Nothing moving and nothing to animate: a host can stop asking for frames. */
+    fun atRest(eps: Float = 0.02f): Boolean {
+        if (drag != null || cursorDir != 0) return false
+        fun still(f: Follower) = abs(f.target - f.value) < eps && abs(f.velocity) < eps
+        fun stillA(f: AngleFollower) = abs(angleDelta(f.value, f.target)) < 0.001f && abs(f.velocity) < eps
+        return pivot.target.distanceTo(pivot.value) < eps && pivot.velocity.length() < eps &&
+            stillA(angle) && stillA(triAngle) && still(triExt) && still(unfold) &&
+            bars.all { it.anchored || still(it.ext) }
+    }
+
+    private fun hitCursor(p: Vec2): Boolean {
+        val pose = currentPose()
+        val slop = Cfg.CURSOR_HIT_SLOP
+        if (p.distanceTo(pose.pivot) <= kin.pivotRadius(pose) + slop) return true
+        if (distanceToPolygon(kin.triangleVertices(pose), p) <= slop) return true
+        return (0..1).any { distanceToPolygon(barPolygon(it, pose), p) <= slop }
+    }
+
+    // ------------------------------------------------------------------
+    // Workspace
+    // ------------------------------------------------------------------
+
+    fun setWorkspace(newBounds: WorkspaceBounds) {
+        val first = bounds == null
+        if (newBounds == bounds) return
+        val oldScale = kin.dims.scale
+        bounds = newBounds
+        kin = ApparatusKinematics(ApparatusDims(newBounds.apparatusScale))
+        // The saved pose is in dp: rescale its lengths so leaving cursor mode after a resize still fits.
+        entry?.let { val r = newBounds.apparatusScale / oldScale; entry = it.copy(triExt = it.triExt * r, ext0 = it.ext0 * r, ext1 = it.ext1 * r) }
+
+        if (first || mode == Mode.A) {
+            pivot.snap(homePosition(newBounds))
+            if (first) { mode = Mode.A; unfold.snap(0f) }
+            return
+        }
+        // Resized while deployed: walls moved, so let go of anchors and keep everything inside.
+        for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
+        pivot.target = clampTranslation(pivot.target, targetPose())
+        pivot.snap(pivot.target)
+        evaluateState()
+    }
+
+    private fun homePosition(b: WorkspaceBounds) = Vec2(b.storageLeft + dims.homeX, b.storageTop + dims.homeY)
+
+    // ------------------------------------------------------------------
+    // Input
+    // ------------------------------------------------------------------
+
+    /** Returns true if the press grabbed a part of the apparatus. */
+    fun pointerDown(p: Vec2, device: InputDevice): Boolean {
+        if (bounds == null) return false
+        val target = hitTest(p) ?: return false
+        if (mode == Mode.A && target != DragTarget.PIVOT) return false
+        if (mode == Mode.C && target == DragTarget.TRIANGLE) return false      // locked in C
+        if (mode == Mode.B1 && target == DragTarget.TRIANGLE && device == InputDevice.STYLUS) return false
+
+        val gesture = if (target != DragTarget.TRIANGLE) null else when {
+            device == InputDevice.STYLUS -> TriangleGesture.STYLUS
+            mode == Mode.B1 -> TriangleGesture.ASSEMBLY
+            else -> TriangleGesture.UNDECIDED
+        }
+        drag = DragSession(
+            target, device, mode, p, pivot.target - p, pivot.target,
+            angle.target, triAngle.target, triExt.target,
+            bars[0].ext.target, bars[1].ext.target, gesture,
+        )
+        return true
+    }
+
+    fun pointerMove(p: Vec2) {
+        val d = drag ?: return
+        d.travel = max(d.travel, p.distanceTo(d.startPointer))
+        // A press on the pivot that hasn't moved TAP_SLOP yet might be a tap, so don't nudge the apparatus.
+        if (d.target == DragTarget.PIVOT && d.travel < Cfg.tapSlop(d.device) && pivotPressCanTap(d)) return
+        if (d.mode != mode) rebaseline(d, p)
+        when (d.target) {
+            DragTarget.PIVOT -> movePivot(d, p)
+            DragTarget.BAR0 -> moveBar(d, 0, p)
+            DragTarget.BAR1 -> moveBar(d, 1, p)
+            DragTarget.TRIANGLE -> moveTriangle(d, p)
+        }
+        evaluateState()
+        if (d.mode != mode) rebaseline(d, p)
+    }
+
+    fun pointerUp() {
+        val d = drag
+        drag = null
+        if (d != null && d.target == DragTarget.PIVOT && d.travel < Cfg.tapSlop(d.device) && pivotPressCanTap(d)) {
+            toggleCursorMode()
+            return
+        }
+        evaluateState()
+    }
+
+    /** A stylus pressed on the pivot in C or D is drawing, so a tap there is a dot of ink, not a mode change. */
+    private fun pivotPressCanTap(d: DragSession): Boolean =
+        !(d.device == InputDevice.STYLUS && (d.mode == Mode.C || d.mode == Mode.D || (d.mode == Mode.B1 && Cfg.B1_STYLUS_DRAWS)))
+
+    /** When the state changes mid-drag, the new rules start from where things are now, so nothing jumps. */
+    private fun rebaseline(d: DragSession, p: Vec2) {
+        d.mode = mode
+        d.startPointer = p
+        // A carried apparatus keeps the spot you grabbed: if a wall held it back for a moment
+        // (leaving the tray, say), it catches up with the finger instead of trailing behind for good.
+        if (d.target != DragTarget.PIVOT) d.grabOffset = pivot.target - p
+        d.startPivot = pivot.target
+        d.startAngle = angle.target
+        d.startTriAngle = triAngle.target
+        d.startTriExt = triExt.target
+        d.startExt0 = bars[0].ext.target
+        d.startExt1 = bars[1].ext.target
+    }
+
+    fun hitTest(p: Vec2): DragTarget? {
+        if (mode == Mode.CURSOR) return if (hitCursor(p)) DragTarget.PIVOT else null
+        val pose = currentPose()
+        val slop = Cfg.HIT_SLOP
+        if (p.distanceTo(pose.pivot) <= kin.pivotRadius(pose) + slop) return DragTarget.PIVOT
+        if (mode == Mode.A) return null
+        // The triangle is locked in C, so it must not block grabbing the free bar it may lie across.
+        if (mode != Mode.C && distanceToPolygon(kin.triangleVertices(pose), p) <= slop) return DragTarget.TRIANGLE
+        for (i in 0..1) {
+            if (distanceToPolygon(barPolygon(i, pose), p) <= slop) return if (i == 0) DragTarget.BAR0 else DragTarget.BAR1
+        }
+        return null
+    }
+
+    // ------------------------------------------------------------------
+    // Pivot
+    // ------------------------------------------------------------------
+
+    private fun movePivot(d: DragSession, p: Vec2) {
+        when (mode) {
+            Mode.A, Mode.B, Mode.CURSOR -> translate(d, p)
+            Mode.B1 -> if (d.device == InputDevice.STYLUS) slideAlongBars(d, p) else translate(d, p)
+            Mode.C -> swing(p)
+            Mode.D -> slideBetweenHinges(p)
+        }
+    }
+
+    private fun translate(d: DragSession, p: Vec2) {
+        val pose = targetPose()
+        pivot.target = clampTranslation(p + d.grabOffset, pose)
+    }
+
+    /**
+     * Keeps every free part inside the border: the apparatus stops at the wall (default for Q2).
+     * When the storage square lies outside the workspace (the app's tray, under the page), the
+     * apparatus may also be anywhere in the corridor between the page and the tray, so it can be
+     * carried home; whichever place is nearer to where the pointer wants it wins.
+     */
+    private fun clampTranslation(desired: Vec2, pose: Pose): Vec2 {
+        val b = bounds ?: return desired
+        val local = kin.extentPoints(pose.copy(pivot = Vec2.Zero)) { !bars[it].anchored }
+        val minX = local.minOf { it.x }; val maxX = local.maxOf { it.x }
+        val minY = local.minOf { it.y }; val maxY = local.maxOf { it.y }
+        fun clampAxis(v: Float, lo: Float, hi: Float) = if (lo <= hi) v.coerceIn(lo, hi) else (lo + hi) / 2f
+        fun clampInto(r: Box) = Vec2(
+            clampAxis(desired.x, r.left - minX, r.right - maxX),
+            clampAxis(desired.y, r.top - minY, r.bottom - maxY),
+        )
+        val inside = clampInto(b.frame)
+        if (b.storageInside) return inside
+        // Anchored bars pin the apparatus to the page, so it can't leave through the corridor.
+        if (bars.any { it.anchored }) return inside
+        val corridor = clampInto(b.corridor)
+        return if (corridor.distanceTo(desired) < inside.distanceTo(desired)) corridor else inside
+    }
+
+    /** State B.1 stylus: the pivot and triangle slide along the axis; the bars stay where they are. */
+    private fun slideAlongBars(d: DragSession, p: Vec2) {
+        val axis = Vec2.fromAngle(angle.target)
+        val s = (p - d.startPointer).dot(axis).coerceIn(-d.startExt0, d.startExt1)
+        pivot.target = d.startPivot + axis * s
+        bars[0].ext.target = d.startExt0 + s
+        bars[1].ext.target = d.startExt1 - s
+    }
+
+    /** State C: swing on a fixed radius around the hinge, so the pivot traces an arc. */
+    private fun swing(p: Vec2) {
+        val ai = bars.indexOfFirst { it.anchored }
+        if (ai < 0) return
+        val h = bars[ai].hinge
+        if ((p - h).length() < 1f) return
+        val current = (pivot.target - h).angle()
+        val desired = (p - h).angle()
+        val theta = approachAngle(current, desired) { fits(swingPose(ai, it)) } ?: return
+        val pose = swingPose(ai, theta)
+        pivot.target = pose.pivot
+        angle.target = pose.angle
+        triAngle.target = pose.triAngle
+    }
+
+    private fun swingPose(ai: Int, theta: Float): Pose {
+        val h = bars[ai].hinge
+        val pos = h + Vec2.fromAngle(theta) * swingRadius
+        // Bar 0 anchored: the axis points from the hinge toward the pivot. Bar 1: the opposite way.
+        val axisAngle = if (ai == 0) theta else normalizeAngle(theta + PI_F)
+        return targetPose().copy(pivot = pos, angle = axisAngle, triAngle = theta)
+    }
+
+    /** State D: the carriage runs on the segment between the two real hinges. */
+    private fun slideBetweenHinges(p: Vec2) {
+        val (start, end) = carriageTrack() ?: return
+        val v = end - start
+        val len = v.length()
+        val u = v.normalized()
+        val t = if (len < 1e-3f) 0f else (p - start).dot(u).coerceIn(0f, len)
+        pivot.target = start + u * t
+        angle.target = (bars[1].hinge - bars[0].hinge).angle()
+    }
+
+    /** The part of the hinge-to-hinge segment the pivot can reach, with both bars fully retracted at the ends. */
+    private fun carriageTrack(): Pair<Vec2, Vec2>? {
+        if (!bars[0].anchored || !bars[1].anchored) return null
+        val h0 = bars[0].hinge; val h1 = bars[1].hinge
+        val v = h1 - h0
+        val len = v.length()
+        val u = v.normalized()
+        val stop = kin.halfSep(1f) + dims.barHalfWidth
+        if (len <= 2 * stop) { val mid = h0 + v * 0.5f; return mid to mid }
+        return (h0 + u * stop) to (h1 - u * stop)
+    }
+
+    // ------------------------------------------------------------------
+    // Bars
+    // ------------------------------------------------------------------
+
+    private fun moveBar(d: DragSession, i: Int, p: Vec2) {
+        val bar = bars[i]
+        if (bar.anchored) {
+            val inward = (pivot.target - bar.hinge).normalized()
+            val pull = (p - d.startPointer).dot(inward)
+            if (pull >= Cfg.ANCHOR_RELEASE_PULL) {
+                unanchor(bar, pull)
+                evaluateState()
+                rebaseline(d, p)
+            }
+            return
+        }
+        val b = bounds ?: return
+        val axis = Vec2.fromAngle(angle.target) * barDir(i)
+        val desired = (d.startExt(i) + (p - d.startPointer).dot(axis)).coerceAtLeast(0f)
+        val hit = b.rayHit(pivot.target, axis)
+        val maxExt = (hit.distance - kin.halfSep(unfold.target) - dims.barHalfWidth).coerceAtLeast(0f)
+        val ext = min(desired, maxExt)
+        bar.ext.target = ext
+        if (desired >= maxExt && ext >= Cfg.RETRACTED_THRESHOLD) anchor(i, hit)
+    }
+
+    private fun anchor(i: Int, hit: RayHit) {
+        val bar = bars[i]
+        val axis = Vec2.fromAngle(angle.target)
+        bar.anchored = true
+        bar.side = hit.side
+        bar.hinge = hit.point
+        val down = axis.perpendicular() * dims.barCenterOffset
+        bar.tangentOffset = hit.side.tangent * down.dot(hit.side.tangent)
+
+        if (anchoredCount == 2) {
+            // Third body joins: the pivot is already on the hinge line, keep it there.
+            slideBetweenHinges(pivot.target)
+        } else {
+            swingRadius = pivot.target.distanceTo(bar.hinge)
+            // Triangle locks, pointing away from the hinge (§6), and retracts if it wouldn't fit.
+            val away = (pivot.target - bar.hinge).angle()
+            triAngle.target = away
+            triExt.target = min(triExt.target, maxTriangleExt(pivot.target, away))
+        }
+    }
+
+    /** Pulling an anchored bar inward: the bar comes off the wall by the amount pulled; the pivot stays put. */
+    private fun unanchor(bar: Bar, pull: Float) {
+        val dist = pivot.target.distanceTo(bar.hinge)
+        bar.anchored = false
+        bar.side = null
+        val ext = (dist - kin.halfSep(unfold.target) - dims.barHalfWidth - pull).coerceAtLeast(0f)
+        bar.ext.target = ext
+        bar.ext.value = min(bar.ext.value, ext + pull)
+        val other = bars.firstOrNull { it.anchored }
+        if (other != null) swingRadius = pivot.target.distanceTo(other.hinge)
+    }
+
+    // ------------------------------------------------------------------
+    // Triangle
+    // ------------------------------------------------------------------
+
+    private fun moveTriangle(d: DragSession, p: Vec2) {
+        when (d.gesture) {
+            TriangleGesture.STYLUS -> if (mode == Mode.B || mode == Mode.D) rotateTriangleStylus(p)
+            TriangleGesture.ASSEMBLY -> rotateAssembly(d, p)
+            TriangleGesture.UNDECIDED -> {
+                val radialDir = (d.startPointer - d.startPivot).normalized().let {
+                    if (it == Vec2.Zero) Vec2.fromAngle(d.startTriAngle) else it
+                }
+                val g = classifyTriangleGesture(p - d.startPointer, radialDir)
+                if (g == TriangleGesture.UNDECIDED) return
+                d.gesture = g        // locked until release (§9)
+                moveTriangle(d, p)
+            }
+            TriangleGesture.RADIAL -> {
+                val along = (p - d.startPointer).dot(Vec2.fromAngle(d.startTriAngle))
+                val max = maxTriangleExt(pivot.target, triAngle.target)
+                triExt.target = (d.startTriExt + along).coerceIn(0f, max)
+            }
+            TriangleGesture.ROTATIONAL -> rotateTriangleDetented(d, p)
+            null -> {}
+        }
+    }
+
+    /** Touch/mouse rotation with detents. In B the bars swing with it (compass). */
+    private fun rotateTriangleDetented(d: DragSession, p: Vec2) {
+        if ((p - pivot.target).length() < 1f) return
+        val snapped = snapToDetent((p - pivot.target).angle(), Cfg.detentCount(triExt.target))
+        var pose = targetPose().copy(triAngle = snapped)
+        if (mode == Mode.B) pose = pose.copy(angle = d.startAngle + angleDelta(d.startTriAngle, snapped))
+        // Default for Q3: touch/mouse retract the triangle to fit at the new angle.
+        pose = pose.copy(triExt = min(pose.triExt, maxTriangleExt(pose.pivot, snapped)))
+        if (!fits(pose)) return
+        triAngle.target = pose.triAngle
+        triExt.target = pose.triExt
+        angle.target = pose.angle
+    }
+
+    /** Stylus: radius locked, continuous rotation (default for Q1). Stops at angles where it wouldn't fit. */
+    private fun rotateTriangleStylus(p: Vec2) {
+        if ((p - pivot.target).length() < 1f) return
+        var desired = (p - pivot.target).angle()
+        if (Cfg.STYLUS_ROTATION_SNAPS) desired = snapToDetent(desired, Cfg.detentCount(triExt.target))
+        val start = triAngle.target
+        val startAxis = angle.target
+        fun poseAt(a: Float): Pose {
+            val base = targetPose().copy(triAngle = a)
+            return if (mode == Mode.B) base.copy(angle = startAxis + angleDelta(start, a)) else base
+        }
+        val a = approachAngle(start, desired) { fits(poseAt(it)) } ?: return
+        val pose = poseAt(a)
+        triAngle.target = pose.triAngle
+        angle.target = pose.angle
+    }
+
+    /** State B.1 touch/mouse: bars and triangle rotate together around the pivot. */
+    private fun rotateAssembly(d: DragSession, p: Vec2) {
+        val from = d.startPointer - d.startPivot
+        val to = p - pivot.target
+        if (from.length() < 1f || to.length() < 1f) return
+        val delta = angleDelta(from.angle(), to.angle())
+        val current = angleDelta(d.startAngle, angle.target)
+        fun poseAt(dl: Float) = targetPose().copy(angle = d.startAngle + dl, triAngle = d.startTriAngle + dl)
+        val dl = approachValue(current, current + angleDelta(current, delta)) { fits(poseAt(it)) } ?: return
+        val pose = poseAt(dl)
+        angle.target = pose.angle
+        triAngle.target = pose.triAngle
+    }
+
+    /** §2: maximum extension comes from the real border along the triangle's direction. */
+    fun maxTriangleExt(from: Vec2, direction: Float): Float {
+        val b = bounds ?: return 0f
+        val ray = b.rayHit(from, Vec2.fromAngle(direction)).distance
+        return (ray - kin.triBase(1f) - dims.triHeight - Cfg.TRIANGLE_TIP_MARGIN).coerceAtLeast(0f)
+    }
+
+    // ------------------------------------------------------------------
+    // Constraint helpers
+    // ------------------------------------------------------------------
+
+    fun fits(pose: Pose): Boolean {
+        val b = bounds ?: return true
+        return b.allows(kin.extentPoints(pose) { !bars[it].anchored }, margin = -0.5f)
+    }
+
+    /** Goes from [from] toward [to] and returns the furthest angle that's still valid, or null if none. */
+    private fun approachAngle(from: Float, to: Float, valid: (Float) -> Boolean): Float? =
+        approachValue(from, from + angleDelta(from, to), valid)
+
+    private fun approachValue(from: Float, to: Float, valid: (Float) -> Boolean): Float? {
+        if (valid(to)) return to
+        var best: Float? = null
+        val steps = 48
+        for (k in 1..steps) {
+            val v = from + (to - from) * k / steps
+            if (valid(v)) best = v else break
+        }
+        return best
+    }
+
+    // ------------------------------------------------------------------
+    // State machine (§13)
+    // ------------------------------------------------------------------
+
+    fun evaluateState() {
+        if (mode == Mode.CURSOR) return      // the cursor is dragged anywhere; tapping it is the only way out
+        val b = bounds ?: return
+        if (mode == Mode.A) {
+            if (!b.storageContains(pivot.target, Cfg.STORAGE_HYSTERESIS)) {
+                mode = Mode.B
+                unfold.target = 1f
+            } else return
+        } else if (b.storageContains(pivot.target, -Cfg.STORAGE_HYSTERESIS)) {
+            fold()
+            return
+        }
+        mode = when (anchoredCount) {
+            2 -> Mode.D
+            1 -> Mode.C
+            else -> if (bars.any { it.ext.target >= Cfg.RETRACTED_THRESHOLD }) Mode.B1 else Mode.B
+        }
+    }
+
+    /** Entering storage from any state: release, retract and fold everything. */
+    private fun fold() {
+        mode = Mode.A
+        unfold.target = 0f
+        for (bar in bars) {
+            bar.anchored = false
+            bar.side = null
+            bar.ext.target = 0f
+        }
+        triExt.target = 0f
+        angle.target = 0f
+        triAngle.target = HALF_PI_F
+        drag?.let { if (it.target == DragTarget.TRIANGLE) it.gesture = null }
+    }
+
+    // ------------------------------------------------------------------
+    // Physics step (fixed timestep)
+    // ------------------------------------------------------------------
+
+    fun step(dt: Float = Cfg.STEP_SECONDS) {
+        val w = Cfg.FOLLOW_OMEGA
+        val z = Cfg.FOLLOW_ZETA
+        pivot.step(dt, w, z)
+        angle.step(dt, w, z)
+        triAngle.step(dt, w, z)
+        triExt.step(dt, w, z)
+        for (bar in bars) bar.ext.step(dt, w, z)
+        unfold.step(dt, if (unfold.target >= 0.5f) Cfg.UNFOLD_OMEGA else Cfg.FOLD_OMEGA, Cfg.UNFOLD_ZETA)
+        stepCursor(dt)
+
+        applyConstraints()
+        recordInk()
+    }
+
+    /** The hinges are rigid: project the moving pivot back onto its allowed path, and derive the angles. */
+    private fun applyConstraints() {
+        when (mode) {
+            Mode.C -> {
+                val ai = bars.indexOfFirst { it.anchored }
+                val h = bars[ai].hinge
+                val radial = (pivot.value - h).normalized().let { if (it == Vec2.Zero) Vec2.fromAngle(triAngle.target) else it }
+                pivot.value = h + radial * swingRadius
+                pivot.velocity -= radial * pivot.velocity.dot(radial)
+                val theta = radial.angle()
+                angle.snap(if (ai == 0) theta else normalizeAngle(theta + PI_F))
+                triAngle.value = theta
+                triAngle.velocity = 0f
+            }
+            Mode.D -> {
+                val (start, end) = carriageTrack() ?: return
+                val v = end - start
+                val u = v.normalized()
+                val t = (pivot.value - start).dot(u).coerceIn(0f, v.length())
+                pivot.value = start + u * t
+                pivot.velocity = u * pivot.velocity.dot(u)
+                angle.snap((bars[1].hinge - bars[0].hinge).angle())
+            }
+            else -> {}
+        }
+        for (bar in bars) if (bar.anchored) {
+            bar.ext.snap(max(0f, pivot.value.distanceTo(bar.hinge) - kin.halfSep(unfold.value) - dims.barHalfWidth))
+        }
+    }
+
+    private fun currentInkSource(): InkSource? {
+        val d = drag ?: return null
+        if (d.device != InputDevice.STYLUS) return null
+        return when {
+            d.target == DragTarget.PIVOT && (mode == Mode.C || mode == Mode.D) -> InkSource.PIVOT
+            d.target == DragTarget.PIVOT && mode == Mode.B1 && Cfg.B1_STYLUS_DRAWS -> InkSource.PIVOT
+            d.target == DragTarget.TRIANGLE && d.gesture == TriangleGesture.STYLUS &&
+                (mode == Mode.B || mode == Mode.D) -> InkSource.TIP
+            else -> null
+        }
+    }
+
+    /** Ink follows the real (moving) instrument, not the pointer, so it draws what the apparatus draws. */
+    private fun recordInk() {
+        val src = currentInkSource()
+        if (src == null) {
+            if (inkSource != null) ink.endStroke()
+            inkSource = null
+            return
+        }
+        val pt = when (src) {
+            InkSource.PIVOT -> pivot.value
+            InkSource.TIP -> kin.tip(currentPose())
+        }
+        if (src != inkSource) ink.beginStroke(pt) else ink.addPoint(pt)
+        inkSource = src
+    }
+
+    // ------------------------------------------------------------------
+    // For rendering
+    // ------------------------------------------------------------------
+
+    fun barPolygon(i: Int, pose: Pose = currentPose()): List<Vec2> {
+        val bar = bars[i]
+        val side = bar.side
+        return if (bar.anchored && side != null) kin.anchoredBarCorners(bar.hinge, side, bar.tangentOffset)
+        else kin.freeBarCorners(pose, i)
+    }
+
+    /** Where a bar meets the world: the hinge when anchored, otherwise its outer face on the axis. */
+    fun contactPoint(i: Int, pose: Pose = currentPose()): Vec2 =
+        if (bars[i].anchored) bars[i].hinge else kin.freeContact(pose, i)
+}

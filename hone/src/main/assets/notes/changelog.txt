@@ -1,0 +1,23 @@
+title: What changed
+# What changed
+The newest work is first. Each item links to the page that has the detail.
+## Latest
+- Bauhaus look: flat colour, square keys, lowercase labels, Jost type, no shadows. [[bauhaus|More]]
+- Drawings keep the size and place you gave them. [[fixed-drawings|More]]
+- The apparatus is now the tray, the instrument and the text cursor in one. [[apparatus-port|More]]
+- A tags drawer pulls down from the top of a page. Export is back in the menu. [[tags|More]]
+## Before that
+- Recognition tuned on your own writing: the, I and to are read far better. [[recognition|More]]
+- Typed text acts like handwriting, in your hand or a typeface. [[typed|More]]
+- Hand drawn tables with cells that grow, plus a grid mode. [[tables|More]]
+- No home page. The app opens on the Index, with search in the bar. [[wiki|More]]
+- Palm rejection, loose dashes, waiting for i dots and t crosses. [[stylus|More]]
+- Ink analysis: live graphs, Fourier bars, a heat map of which samples shape a form. [[analysis|More]]
+- Bigger word forms, size guides, a word list, varied typing. [[samples|More]]
+- Bottom bar, tab indent, lists, fixed text width. [[text-editing|More]]
+- Eight small fixes and a build fix. [[triage|More]]
+## Not built yet
+- Moving and scaling letters by hand on the samples page.
+- Whole wiki export and tag filters.
+- Confirmation dialogs in the Bauhaus look.
+- Anything seen working on a real tablet.

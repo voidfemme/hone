@@ -1,0 +1,18 @@
+title: Typed text
+# Typed text
+## Built
+- Typed words were already real ink words. You can select, wrap, link, format and move them.
+- The Type button opens a field above the bottom bar. Each word is written in when you press space. Return starts a new paragraph.
+- A button beside the field steps through My hand, Serif, Sans, Mono and Cursive. Font words are outlines turned into pen paths.
+- A missing letter never stops typing. It comes out in the serif font inside your hand.
+- Typed words land with a soft ease and no bounce.
+- The word list is a switch under Settings, Document.
+## Left out
+- Typing into an empty table cell by tapping it was added later, with tables.
+- Font words are hollow outlines, not filled letters.
+- Spell check while typing.
+## Questions
+1. By dictionary did you mean the word list, or spell check? Default: the word list, on.
+2. Should typed words fall in softly or just appear? Default: soft.
+3. Should font words be filled letters or a single line font? Default: outlines.
+4. Should one typed word be able to change font later? Default: no.

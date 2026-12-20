@@ -1,0 +1,17 @@
+title: Drawings that stay put
+# Drawings that stay put
+## What was wrong
+- A drawing's size depended on the median word size, so writing more words resized it.
+- Its place came from the text flow, so text above it moved it.
+## Built
+- A drawing's size is only its own Size setting.
+- A new drawing is a free block where you drew it. Text still wraps round it.
+- Old drawings are pinned where they are shown the first time you open the document.
+- Dropping a drawing puts it where you let go.
+## Questions
+1. Should a pinned place be in pixels, not letter heights? Default: letter heights.
+2. May a drawing wider than the page overflow? Default: yes.
+3. Should a big drawing in a table cell make the row taller? Default: yes.
+4. Should a pasted drawing pin at once? Default: when reopened.
+5. Tell me if an old drawing looks a different size now.
+6. Should table lines be fixed too? Default: they stretch.

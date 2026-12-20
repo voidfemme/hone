@@ -27,4 +27,5 @@ dependencies {
     implementation("androidx.activity:activity:1.10.1")
     // On-device handwriting recognition. Models (~20 MB per language) download on first use.
     implementation("com.google.mlkit:digital-ink-recognition:19.0.0")
+    testImplementation("junit:junit:4.13.2")
 }

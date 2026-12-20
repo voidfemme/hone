@@ -391,9 +391,11 @@ object Flow {
             return b.copy(minY = b.minY + scroll, maxY = b.maxY + scroll)
         }
 
-        /** How big a drawing comes out: page scale times its own size setting, never wider than [maxWidth]. */
-        fun figureScale(box: Box, scale: Double, maxWidth: Double) =
-            (s * scale).let { k -> if (box.width * k > maxWidth) maxWidth / maxOf(box.width, 1e-6) else k }
+        /**
+         * How big a drawing comes out: its own size setting, as drawn. Never the page scale,
+         * the page's width, a cell's room or the line height: only you resize a drawing.
+         */
+        fun figureScale(@Suppress("UNUSED_PARAMETER") box: Box, scale: Double, @Suppress("UNUSED_PARAMETER") maxWidth: Double) = scale
 
         /** Puts a drawing on its own line, below everything so far and clear of any floats. */
         fun placeBlock(strokes0: List<InkStroke>, wrap: Wrap, scale: Double, blankLines: Int = 0) {
@@ -463,7 +465,7 @@ object Flow {
                         is FlowItem.Figure -> {
                             val st = item.strokes.mapNotNull { shown[it.id] }
                             val b = inkBox(st) ?: continue
-                            val kf = minOf(s * item.scale * shrink, 2.6 * X * item.scale / maxOf(b.height, 1e-6), room / maxOf(b.width, 1e-6))
+                            val kf = item.scale
                             CellItem(figureKey(item.strokes), st, b, b.maxY, kf, Look.PLAIN, false)
                         }
                     }
@@ -547,7 +549,7 @@ object Flow {
                     is FlowItem.Figure -> {
                         val st = item.strokes.mapNotNull { shown[it.id] }
                         val b = inkBox(st) ?: continue
-                        Item5(st, b, b.maxY, minOf(s * item.scale, 2.6 * X * item.scale / maxOf(b.height, 1e-6)), figureKey(item.strokes))
+                        Item5(st, b, b.maxY, item.scale, figureKey(item.strokes))
                     }
                 }
                 val w = box.width * k
@@ -582,7 +584,7 @@ object Flow {
         fun widthOf(item: FlowItem, block: Int = -1): Double? = when (item) {
             is FlowItem.Word -> if (item.look.todo != 0) todoWidth(item.look, X * (todoScales[block] ?: 1.0)) else inkBox(item.group.strokes.mapNotNull { shown[it.id] })?.let { it.width * s * item.size }
             is FlowItem.Figure -> inkBox(item.strokes.mapNotNull { shown[it.id] })?.let { b ->
-                b.width * minOf(figureScale(b, item.scale, right - left), 2.6 * X * item.scale / maxOf(b.height, 1e-6))
+                b.width * figureScale(b, item.scale, right - left)
             }
         }
         // a list keeps one indent all the way down: its widest marker sets it, and
@@ -782,7 +784,7 @@ object Flow {
                                 val box = inkBox(strokes) ?: continue
                                 if (item.wrap == Wrap.INLINE) {
                                     // sits on the baseline like a word, no taller than a few lines
-                                    val k = minOf(figureScale(box, item.scale, right - left), 2.6 * X * item.scale / maxOf(box.height, 1e-6))
+                                    val k = figureScale(box, item.scale, right - left)
                                     Item(figureKey(item.strokes), strokes, box, box.maxY, k)
                                 } else {
                                     // floats start level with the next line and push the lines beside them in

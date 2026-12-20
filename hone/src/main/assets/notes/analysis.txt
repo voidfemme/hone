@@ -1,0 +1,22 @@
+title: Ink analysis
+# Ink analysis
+## Built
+- The gesture tester is now Ink analysis. It draws x and y over time with speed and acceleration, shaded where the pen is up.
+- Fourier bars for frequencies 1 to 16, and the ink rebuilt from only the first few.
+- A rhythm readout: the writing rate and the phase between sideways and up down motion.
+- A live Analysis panel on the Samples page.
+- A Heat map on letter and word pages: which sample pulls a form most.
+## Verdicts
+- Fourier and rhythm: built.
+- Topology, such as counting loops and crossings: partly useful, not added.
+- Knot theory: not a good fit for flat ink.
+- Phase changes between styles: worth testing with real mixed lines.
+## Questions
+1. Should the live panel be on the Letters page instead? Default: the Samples page.
+2. Do you like the name Ink analysis? Default: yes.
+3. Should time graphs show the whole take? Default: the last 4 seconds.
+4. Should curvature or pressure be a channel? Default: no.
+5. For the heat map, did you mean which letters built a generated word? Default: pull per sample.
+6. Should heat map numbers stay? Default: yes.
+7. Add loop and crossing counts as matching features? Default: no.
+8. Could you write mixed cursive and print lines and export them? Default: waiting on you.

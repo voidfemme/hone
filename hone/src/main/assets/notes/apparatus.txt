@@ -1,0 +1,24 @@
+title: The apparatus
+# The apparatus
+## Built
+- A first pass of the instrument in Compose, with your proportions: bars 12 by 70, pivot radius 12, nib 24 by 29.
+- States A, B, B.1, C and D, with the border, anchoring, a true hinge in C, and a carriage in D.
+- Touch snaps to detents. The stylus rotates freely.
+- A follower for feel. The emblem unfolds from the tray in SVG too.
+## Questions, with their defaults
+1. Stylus rotation is smooth. Touch and mouse snap.
+2. The whole apparatus stops at the wall.
+3. Touch rotation retracts the triangle to fit. The stylus stops at the last angle that fits.
+4. State C is a true hinge.
+5. A free bar touching a wall mid swing does not anchor.
+6. In B.1 the stylus slides the pivot and does not draw.
+7. Storage entry is decided by the pivot, with a small hysteresis.
+8. Detents are absolute world angles, with straight down always one.
+9. In a corner in D the side wall wins.
+10. Thresholds: a bar is open at 12. Detents go 4, 6, 12 at 60 and 130.
+11. The triangle in C cannot be grabbed, so the free bar can. Should it point elsewhere?
+12. The HUD sits inside the workspace. Move it out?
+13. A tilted bar anchors at its outer face. Fine?
+14. The red dot grows when pulled out. Built later.
+15. Feel: omega 32, zeta 0.85. Tell me if tighter or looser.
+16. Desktop mouse and pen look the same. The Android build has a real stylus.

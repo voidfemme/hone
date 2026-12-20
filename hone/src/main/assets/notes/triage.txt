@@ -1,0 +1,24 @@
+title: Quick fixes
+# Quick fixes
+## Built
+- The source did not compile: a lower case log call in the cleanup handler. Fixed.
+- Typing while rewriting replaces the faded words.
+- Copy keeps paragraph breaks.
+- Delete a line above or below removes one empty line.
+- The long press menu hides while a card or panel is open.
+- Clear formatting also resets headings and quotes. Links stay.
+- Dots and crosses no longer attach to far away words.
+- The old home page loaded faster. It is gone now.
+- Word form thumbnails are bigger.
+## Questions
+1. Did delete a line mean an empty line, or a whole line of writing? Default: an empty line.
+2. Should tapping under the last line add one new paragraph, or one line per distance? Default: one paragraph.
+3. Should Clear formatting remove links, and be in the long press menu? Default: no, no.
+4. Is merging your three notes documents a feature or a one off? Default: a one off.
+5. Which word list should gate word forms? Default: bundled English and Russian.
+6. Palm rejection in the app first, system wide later? Default: yes.
+7. Which Markdown features are you missing? Default: none added.
+8. Grid mode cells by x height, or columns? Default: x height.
+9. More speed work on the old home page? Default: no, it is gone.
+10. Repros would help for boundary glitches, auto numbers, renumbering and the.
+11. Items 15 to 20 came through garbled. Correct anything I guessed wrong.

@@ -1,0 +1,18 @@
+title: All the questions
+# All the questions
+This is the short list. The full questions, with the answer built in for each, are on the page for each piece of work.
+## Decide when you have time
+1. Should the cursor stay a cursor when tapped, with another gesture for the full apparatus? [[apparatus-port|Page]]
+2. Should a table be made the moment you draw it? [[tables|Page]]
+3. Should font words be filled letters instead of outlines? [[typed|Page]]
+4. Should the Index list documents on its own? [[wiki|Page]]
+5. Should tapping a tag search for it? [[tags|Page]]
+6. May a recognised common word win over the recogniser when the shape is very close? [[recognition|Page]]
+7. Is lowercase everywhere right? [[bauhaus|Page]]
+8. Should the pivot stay red under every theme? [[bauhaus|Page]]
+9. Should drawings be placed in pixels, not letter heights? [[fixed-drawings|Page]]
+10. Is the word list gate on by default what you want? [[samples|Page]]
+## Things only you can do
+- Try the build on the tablet and tell me what is off.
+- Write a few mixed cursive and print lines in Ink analysis and export them. [[analysis|Page]]
+- Say whether you remember editing or joining words in your older documents. [[recognition|Page]]

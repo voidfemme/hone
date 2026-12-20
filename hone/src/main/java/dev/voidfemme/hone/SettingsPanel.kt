@@ -61,6 +61,8 @@ class SettingsPanel(
     private val backendButtons = ArrayList<TextView>()
     private val scrollbarButtons = ArrayList<Pair<String, TextView>>()
     private val modeButtons = ArrayList<TextView>()
+    private val fontButtons = ArrayList<Pair<String, TextView>>()
+    private var lowerCheck: android.widget.CheckBox? = null
     private val chips = ArrayList<Pair<Theme, ThemeChip>>()
     private val setters = ArrayList<() -> Unit>()
     private val colorSetters = ArrayList<() -> Unit>()
@@ -92,8 +94,8 @@ class SettingsPanel(
         val top = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dpi(context, 20f), Ui.dpi(context, 12f), Ui.dpi(context, 8f), 0)
-            addView(Ui.label(context, "Settings", 24f).apply { typeface = Ui.serif }, LayoutParams(0, -2, 1f))
+            setPadding(Ui.dpi(context, 18f), Ui.dpi(context, 20f), Ui.dpi(context, 8f), 0)
+            addView(Ui.title(context, "Settings"), LayoutParams(0, -2, 1f))
             addView(Icons.button(context, "close", "Close settings") { host.closeSettings() })
         }
         addView(top)
@@ -259,6 +261,17 @@ class SettingsPanel(
         Ui.slider(context, "Corner rounding", 0.0, 28.0, th.radius, { String.format(Locale.ROOT, "%.0f dp", it) }) { v -> th = th.copy(radius = v) }
             .let { (row, s) -> col.addView(row); colorSetters.add { s(th.radius) } }
 
+        section("Type and lines")
+        col.addView(Ui.segment(context, *listOf("jost" to "Jost (geometric)", "system" to "System").map { (key, name) ->
+            Ui.button(context, name) { th = th.copy(font = key); refreshTheme() }.also { fontButtons.add(key to it) }
+        }.toTypedArray()))
+        col.addView(Ui.check(context, "Lowercase keys, menus and titles", th.lowercase) { th = th.copy(lowercase = it) }
+            .also { lowerCheck = it })
+        Ui.slider(context, "Line weight", 0.5, 4.0, th.rule, { String.format(Locale.ROOT, "%.1f dp", it) }) { v -> th = th.copy(rule = v) }
+            .let { (row, s) -> col.addView(row); colorSetters.add { s(th.rule) } }
+        col.addView(Ui.muted(context, "Frames and rules use the line weight; the heavy bars between groups are twice it. " +
+            "Some changes show fully the next time a screen opens."))
+
         section("Custom colours")
         val custom = LinearLayout(context).apply { orientation = VERTICAL; visibility = View.GONE }
         col.addView(Ui.button(context, "Show the colours  ▾") { b ->
@@ -269,7 +282,7 @@ class SettingsPanel(
         col.addView(custom)
         custom.addView(Ui.muted(context, "#RRGGBBAA, alpha last (#RRGGBB is opaque)."))
         val names = mapOf("page" to "Page", "ink" to "Ink", "doodle" to "Doodle ink", "chrome" to "Toolbar", "surface" to "Panels",
-            "text" to "Text", "accent" to "Accent", "labels" to "Word labels", "selection" to "Selection")
+            "text" to "Text", "accent" to "Accent (active)", "labels" to "Word labels", "selection" to "Selection", "link" to "Links")
         for ((key, _) in th.colors()) {
             Ui.colorRow(context, names[key] ?: key, th.colors().first { it.first == key }.second) { c -> th = th.with(key, c) }
                 .let { (row, s) -> custom.addView(row); colorSetters.add { s(th.colors().first { it.first == key }.second) } }
@@ -337,6 +350,8 @@ class SettingsPanel(
         chips.forEach { (preset, chip) -> Ui.setActive(chip, preset.colors() == th.colors()) }
         Ui.setActive(modeButtons[0], !th.dark)
         Ui.setActive(modeButtons[1], th.dark)
+        fontButtons.forEach { (key, b) -> Ui.setActive(b, th.font == key) }
+        lowerCheck?.let { if (it.isChecked != th.lowercase) it.isChecked = th.lowercase }
     }
 
     private fun refreshEnabled() {
@@ -391,10 +406,13 @@ class ThemeChip(context: Context, private val theme: Theme, name: String, onPick
         val d = resources.displayMetrics.density
         val l = 8 * d; val tp = 8 * d; val r = width - 8 * d; val b = height - 28 * d
         val rad = theme.radius.toFloat() * d * 0.6f
+        // the chip shows its theme's line weight and type too: a ruled frame and a bar under the bars
+        val frame = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; color = theme.text; strokeWidth = theme.rule.toFloat() * d }
         paint.color = theme.page
         canvas.drawRoundRect(l, tp, r, b, rad, rad, paint)
         paint.color = theme.chrome
         canvas.drawRoundRect(l, tp, r, tp + 10 * d, rad, rad, paint)
+        canvas.drawRoundRect(l, tp, r, b, rad, rad, frame)
         line.color = theme.ink; line.strokeWidth = 2 * d
         val y = (tp + b) / 2 + 4 * d
         val p = android.graphics.Path().apply {

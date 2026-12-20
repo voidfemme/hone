@@ -1,0 +1,21 @@
+title: Tables and grid mode
+# Tables and grid mode
+## Built
+- A drawing of long lines that cross glows. Tap it, draw any lines it missed, then press Make cells.
+- Cells grow to fit what you write. Your own lines stretch with them.
+- Tap a cell for the table bar: add or remove a row or column, add lines, back to a drawing. Drag the table to move it between paragraphs.
+- Tables are saved, copied, and exported to Markdown and plain text.
+- Grid mode, a switch in Settings, Writing, is off by default. Words sit on a grid, and sums line up on the right.
+- Checked against your own writing: no false tables were found.
+## Left out
+- Merged cells, dragging a column wider, and putting a table beside text.
+- Sums only line up when each line is its own paragraph.
+## Questions
+1. Should a table be made at once when drawn? Default: glow, tap, then Make cells.
+2. Should a full cell grow its row, or shrink the writing? Default: grow the row.
+3. Should cell text sit in the middle or the top? Default: the middle. Numbers on the right.
+4. Is a T chart a table? Default: yes.
+5. Should a table float beside text? Default: no.
+6. When a row is removed, where do its words go? Default: join the neighbour.
+7. Should grid squares be optional, and square? Default: always shown, matching line spacing.
+8. Should sums on one line also line up? Default: no.

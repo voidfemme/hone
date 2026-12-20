@@ -120,7 +120,7 @@ class FlowTest {
         val words = page(listOf(listOf("help", "gully", "hymn"), listOf("lily", "plum", "yelp"), listOf("hue", "nil", "mug"),
             listOf("pigmy", "hemp", "um"), listOf("glyph", "in", "nail")), listOf(300.0, 420.0, 540.0, 660.0, 780.0))
         val tags = buildMap { put(Tags.KIND, Tags.DOODLE); if (wrapTag != null) put(Tags.WRAP, wrapTag) }
-        val sketch = listOf(Fake.circle(sketchX, 420.0, 110.0, tags), Fake.circle(sketchX + 20, 430.0, 50.0, tags))
+        val sketch = listOf(Fake.circle(sketchX, 420.0, 82.0, tags), Fake.circle(sketchX + 20, 430.0, 38.0, tags))
         return words to sketch
     }
 

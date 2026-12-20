@@ -78,11 +78,12 @@ class LibraryActivity : ComponentActivity() {
         Perf.firstFrame(this, "letters")
         engine = Engine.get(this)
         Ui.theme = Prefs(this).theme
+        Ui.prepare(this)
         header = Ui.label(this, "", 18f).apply { typeface = Ui.serif; setPadding(Ui.dpi(context, 16f), Ui.dpi(context, 8f), 0, Ui.dpi(context, 4f)) }
         grid = GlyphGrid(this)
         val bar = Ui.bar(this).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
-            addView(Ui.button(context, "‹ Back") { if (grid.editing) stopEditing() else if (screen == Screen.LETTER) showLetters() else if (screen == Screen.WORD) showWords() else finish() })
+            addView(Icons.button(context, "back", "Back") { if (grid.editing) stopEditing() else if (screen == Screen.LETTER) showLetters() else if (screen == Screen.WORD) showWords() else finish() })
             addView(Ui.divider(context))
             addView(Ui.button(context, "Letters") { showLetters() })
             addView(Ui.button(context, "Words") { showWords() })
@@ -112,6 +113,7 @@ class LibraryActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, 0)
             addView(HorizontalScrollView(context).apply { addView(bar) })
+            addView(Ui.rule(context, heavy = true))
             addView(header)
             addView(search, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dpi(context, 12f); rightMargin = Ui.dpi(context, 12f) })
             addView(FrameLayout(context).apply {

@@ -73,6 +73,7 @@ class GestureActivity : ComponentActivity() {
         Perf.firstFrame(this, "gestures")
         prefs = Prefs(this)
         Ui.theme = prefs.theme
+        Ui.prepare(this)
 
         status = Ui.mono(this, "", 12f)
         latest = Ui.mono(this, "Draw something.", 15f)
@@ -81,7 +82,7 @@ class GestureActivity : ComponentActivity() {
 
         val quick = Ui.bar(this).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
-            addView(Ui.button(context, "‹ Back") { finish() })
+            addView(Icons.button(context, "back", "Back") { finish() })
             addView(Ui.divider(context))
             for ((label, t) in listOf("Gestures" to englishGestureTag(), "Shapes" to "zxx-Zsym-x-shapes",
                 "AutoDraw" to "zxx-Zsym-x-autodraw", "Emoji" to "zxx-Zsye-x-emoji")) {

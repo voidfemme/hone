@@ -6,10 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.method.TransformationMethod
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -34,6 +36,10 @@ import java.util.Locale
  *
  * Every view made here carries a [Role], so [restyle] can recolour a whole screen
  * live when the theme changes, without rebuilding it.
+ *
+ * The forms each have one job (see the design doc): a square is a key you press, a
+ * filled circle is a handle you drag, a triangle points somewhere, a bar separates
+ * and groups, and red marks what is active. Nothing has a shadow, gradient or ripple.
  */
 object Ui {
     fun dp(c: Context, v: Float) = v * c.resources.displayMetrics.density
@@ -45,36 +51,84 @@ object Ui {
     val ACTIVE: Int get() = theme.accent
     val BAR: Int get() = theme.chrome
 
-    private val sans: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val sansMedium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    // ---------------------------------------------------------------- type
+
+    private val sysSans: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val sysMedium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val sysCondensed: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+    private val sysLetter: Typeface = Typeface.create("serif", Typeface.NORMAL)
+    private val sysDisplay: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+
+    private var assets: android.content.res.AssetManager? = null
+    private val jost = HashMap<Int, Typeface>()
+
+    /** Lets the helpers load the bundled typeface. Every builder calls it; activities call it first thing. */
+    fun prepare(c: Context) { if (assets == null) assets = c.applicationContext.assets }
+
+    /** Jost (a Futura revival, SIL OFL, in assets/fonts) at weight [w], or null if it can't load. */
+    private fun jost(w: Int): Typeface? {
+        if (theme.font != "jost") return null
+        jost[w]?.let { return it }
+        val a = assets ?: return null
+        val f = runCatching { Typeface.Builder(a, "fonts/Jost.ttf").setFontVariationSettings("'wght' $w").setWeight(w).build() }.getOrNull() ?: return null
+        jost[w] = f
+        return f
+    }
+
+    /** Running text: help lines, values, list entries. */
+    val sans: Typeface get() = jost(400) ?: sysSans
+    /** Keys and menu items. */
+    val sansMedium: Typeface get() = jost(500) ?: sysMedium
     /**
-     * The display voice: titles, the page number, prompts. Upright and condensed, like
-     * poster type. (Named serif because it used to be a serif italic.)
+     * The display voice: titles, the page number, prompts. (Named serif because it
+     * used to be a serif italic; condensed in the system font, Jost medium otherwise.)
      */
-    val serif: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-    /** The documents' own voice, like a letter: their titles on cards and in renaming. */
-    val letter: Typeface = Typeface.create("serif", Typeface.NORMAL)
-    /** Bold condensed: the app's name and section titles. */
-    val display: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    val serif: Typeface get() = jost(500) ?: sysCondensed
+    /** The documents' own voice: their titles on cards and in renaming. */
+    val letter: Typeface get() = jost(400) ?: sysLetter
+    /** Bold: the app's name, section and sheet titles. */
+    val display: Typeface get() = jost(700) ?: sysDisplay
+
+    /** The typefaces these helpers hand out, so restyling swaps only ours and leaves any a caller chose. */
+    private fun ours(f: Typeface?) = f == null || f === sysSans || f === sysMedium || f === sysCondensed || f === sysLetter ||
+        f === sysDisplay || jost.values.any { it === f } || f === Typeface.DEFAULT
+
+    /** Kleinschreibung: keys, menus, tabs and titles in lowercase, whatever text they're given later. */
+    private object Lower : TransformationMethod {
+        override fun getTransformation(source: CharSequence?, view: View?): CharSequence? = source?.toString()?.lowercase(Locale.getDefault())
+        override fun onFocusChanged(view: View?, sourceText: CharSequence?, focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {}
+    }
+
+    /** The weight of a structural line, px (theme.conf's rule, in dp). */
+    fun rule(c: Context): Int = maxOf(1, dpi(c, theme.rule.toFloat()))
+    /** A heavy line: twice the rule. */
+    fun heavy(c: Context): Int = 2 * rule(c)
 
     /** What a view is, so [restyle] knows how to colour it. */
     class Role(val kind: Kind) {
         var active = false
+        /** Shows your own words (a title, a heading): never lowercased. */
+        var keepCase = false
+        /** The weight its typeface is restyled to (null: leave the typeface alone). */
+        var weight: Int? = null
     }
 
-    enum class Kind { BUTTON, LABEL, MUTED, MONO, HEADER, SLIDER, CHECK, FIELD, BAR, PANEL, DIVIDER, SWATCH, SEGMENT, DOT, MARK }
+    enum class Kind { BUTTON, LABEL, MUTED, MONO, HEADER, SLIDER, CHECK, FIELD, BAR, PANEL, DIVIDER, SWATCH, SEGMENT, DOT, MARK, TITLE }
 
     private fun View.role(k: Kind): Role = Role(k).also { tag = it }
 
     // ---------------------------------------------------------------- building
 
+    /** A key: flat, square, its label in lowercase. Pressed it inverts; active it's a red field. */
     fun button(c: Context, label: String, onClick: (TextView) -> Unit) = TextView(c).apply {
-        role(Kind.BUTTON)
+        prepare(c)
+        role(Kind.BUTTON).weight = 500
         text = label
-        textSize = 14f
+        textSize = 15f
         typeface = sansMedium
         gravity = Gravity.CENTER
-        minHeight = dpi(c, 40f)
+        minHeight = dpi(c, 48f)
+        minWidth = dpi(c, 48f)
         setPadding(dpi(c, 14f), dpi(c, 8f), dpi(c, 14f), dpi(c, 8f))
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { setMargins(dpi(c, 2f), dpi(c, 4f), dpi(c, 2f), dpi(c, 4f)) }
         setOnClickListener { Perf.input("tap", "button" to label); onClick(this) }
@@ -82,6 +136,7 @@ object Ui {
     }
 
     fun label(c: Context, s: String, size: Float = 13f, bold: Boolean = false) = TextView(c).apply {
+        prepare(c)
         role(Kind.LABEL)
         text = s
         textSize = size
@@ -97,19 +152,31 @@ object Ui {
         role(Kind.MONO); typeface = Typeface.MONOSPACE; style(this)
     }
 
-    /** A section title: a small solid square, then the title in bold condensed capitals. */
+    /** A section title: a heavy bar across the top, then the title in bold lowercase. */
     fun header(c: Context, s: String) = TextView(c).apply {
-        role(Kind.HEADER)
-        text = "\u25A0  ${s.uppercase(Locale.getDefault())}"
+        prepare(c)
+        role(Kind.HEADER).weight = 700
+        text = s
         contentDescription = s
-        textSize = 14f
+        textSize = 20f
         typeface = Ui.display
-        letterSpacing = 0.09f
-        setPadding(dpi(c, 2f), dpi(c, 24f), dpi(c, 4f), dpi(c, 6f))
+        setPadding(0, dpi(c, 10f), dpi(c, 4f), dpi(c, 6f))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dpi(c, 24f) }
         style(this)
     }
 
-    /** A ruled tray holding related buttons (Pen / Doodle / Select), like a segmented control. */
+    /** A panel's or sheet's title: large, bold, lowercase, flush left. */
+    fun title(c: Context, s: String, size: Float = 28f) = TextView(c).apply {
+        prepare(c)
+        role(Kind.TITLE).weight = 700
+        text = s
+        textSize = size
+        typeface = Ui.display
+        setPadding(0, 0, 0, dpi(c, 4f))
+        style(this)
+    }
+
+    /** Related keys side by side (Pen / Doodle / Select). Groups are told apart by the [dot] bars between them, not by frames. */
     fun segment(c: Context, vararg views: View) = LinearLayout(c).apply {
         role(Kind.SEGMENT)
         orientation = LinearLayout.HORIZONTAL
@@ -121,19 +188,29 @@ object Ui {
         style(this)
     }
 
-    /** A small square between groups, softer than a line. */
+    /** A heavy vertical bar between groups of keys: the emblem's bar, which separates. */
     fun dot(c: Context) = View(c).apply {
         role(Kind.DOT)
-        layoutParams = LinearLayout.LayoutParams(dpi(c, 4f), dpi(c, 4f)).apply { setMargins(dpi(c, 8f), 0, dpi(c, 8f), 0) }
+        layoutParams = LinearLayout.LayoutParams(heavy(c), dpi(c, 32f)).apply { setMargins(dpi(c, 10f), 0, dpi(c, 10f), 0) }
         style(this)
     }
 
+    /** A space that takes up whatever is left in a row, to push the rest to the far end. */
+    fun fill(c: Context) = View(c).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
+
     fun spacer(c: Context, w: Float = 12f) = View(c).apply { layoutParams = LinearLayout.LayoutParams(dpi(c, w), 1) }
 
-    /** A thin vertical line between groups of buttons. */
+    /** A vertical line between groups of buttons. */
     fun divider(c: Context) = View(c).apply {
         role(Kind.DIVIDER)
-        layoutParams = LinearLayout.LayoutParams(dpi(c, 1f), dpi(c, 22f)).apply { setMargins(dpi(c, 8f), 0, dpi(c, 8f), 0) }
+        layoutParams = LinearLayout.LayoutParams(heavy(c), dpi(c, 32f)).apply { setMargins(dpi(c, 10f), 0, dpi(c, 10f), 0) }
+        style(this)
+    }
+
+    /** A horizontal rule across a column or between the bars and the page; [heavy] for twice the weight. */
+    fun rule(c: Context, heavy: Boolean = false) = View(c).apply {
+        role(Kind.DIVIDER)
+        layoutParams = LinearLayout.LayoutParams(-1, if (heavy) heavy(c) else rule(c))
         style(this)
     }
 
@@ -195,9 +272,12 @@ object Ui {
     }
 
     fun check(c: Context, name: String, value: Boolean, onChange: (Boolean) -> Unit) = CheckBox(c).apply {
-        role(Kind.CHECK)
+        prepare(c)
+        role(Kind.CHECK).weight = 400
         text = name
-        textSize = 13f
+        textSize = 14f
+        minHeight = dpi(c, 44f)
+        compoundDrawablePadding = dpi(c, 12f)
         isChecked = value
         setOnCheckedChangeListener { _, b -> Perf.input("toggle", "setting" to name, "on" to b); onChange(b) }
         style(this)
@@ -205,13 +285,14 @@ object Ui {
 
     /** A single-line text field. */
     fun field(c: Context, value: String, monospace: Boolean = false) = EditText(c).apply {
-        role(Kind.FIELD)
+        prepare(c)
+        role(Kind.FIELD).weight = if (monospace) null else 400
         setText(value)
-        textSize = 14f
+        textSize = 15f
         setSingleLine(true)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        if (monospace) typeface = Typeface.MONOSPACE
-        setPadding(dpi(c, 10f), dpi(c, 6f), dpi(c, 10f), dpi(c, 6f))
+        typeface = if (monospace) Typeface.MONOSPACE else sans
+        setPadding(dpi(c, 2f), dpi(c, 8f), dpi(c, 2f), dpi(c, 8f))
         style(this)
     }
 
@@ -269,62 +350,126 @@ object Ui {
 
     fun radius(c: Context) = dp(c, theme.radius.toFloat())
 
-    /** A rounded fill, optionally with a hairline border. */
+    /** A flat fill, square unless the theme rounds corners, optionally framed by a line. */
     fun rounded(c: Context, fill: Int, corner: Float = radius(c), border: Int? = null): GradientDrawable = GradientDrawable().apply {
         setColor(fill)
         cornerRadius = corner
-        if (border != null) setStroke(maxOf(1, dpi(c, 1f)), border)
+        if (border != null) setStroke(rule(c), border)
     }
 
     /**
-     * A key, like on an instrument panel. Active keys are tinted and carry a solid bar
-     * along the bottom, so the state shows in shape as well as colour.
+     * A key's face. At rest it's nothing at all, just the label on the ground. Pressed,
+     * it inverts to a solid field of the text colour. Active, it's a red field. So the
+     * state shows as a filled square, not only as a colour.
      */
-    private fun pill(c: Context, active: Boolean): Drawable {
+    private fun keyFace(c: Context, active: Boolean): Drawable {
+        val t = theme
         val corner = radius(c)
-        val fill = rounded(c, if (active) theme.accent else Color.TRANSPARENT, corner)
-        val face: Drawable = if (!active) fill else LayerDrawable(arrayOf(fill, GradientDrawable().apply { setColor(theme.strong) })).apply {
-            setLayerGravity(1, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
-            setLayerHeight(1, dpi(c, 3f))
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), rounded(c, HexColor.withAlpha(t.text, 0xff), corner))
+            addState(intArrayOf(), if (active) rounded(c, t.signal, corner) else rounded(c, Color.TRANSPARENT, corner))
         }
-        val mask = rounded(c, Color.WHITE, corner)
-        return RippleDrawable(ColorStateList.valueOf(HexColor.withAlpha(theme.text, 0x24)), face, mask)
     }
 
-    /** A panel face: the surface with a ruled edge and a solid band across the top. */
-    private fun panelFace(c: Context): Drawable =
-        LayerDrawable(arrayOf(rounded(c, theme.surface, radius(c), HexColor.withAlpha(theme.text, 0x55)), GradientDrawable().apply { setColor(theme.strong) })).apply {
+    /** A key's label: the text colour at rest, the ground when pressed, and on red whichever reads. */
+    private fun keyInk(active: Boolean): ColorStateList {
+        val t = theme
+        return ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(HexColor.withAlpha(t.page, 0xff), HexColor.withAlpha(t.text, 0x60), if (active) t.onSignal else t.text),
+        )
+    }
+
+    /** A panel face: an opaque flat field, framed by the rule, with a heavy bar across the top. */
+    private fun panelFace(c: Context): Drawable {
+        val t = theme
+        return LayerDrawable(arrayOf(rounded(c, HexColor.withAlpha(t.surface, 0xff), radius(c), t.text), GradientDrawable().apply { setColor(t.text) })).apply {
             setLayerGravity(1, Gravity.TOP or Gravity.FILL_HORIZONTAL)
-            setLayerHeight(1, dpi(c, 3f))
+            setLayerHeight(1, heavy(c) * 2)
         }
+    }
+
+    /** A bar of [color] [h] px high along the [edge] of a view (Gravity.TOP or BOTTOM). */
+    private fun edgeBar(fill: Int, color: Int, h: Int, edge: Int): Drawable =
+        LayerDrawable(arrayOf(GradientDrawable().apply { setColor(fill) }, GradientDrawable().apply { setColor(color) })).apply {
+            setLayerGravity(1, edge or Gravity.FILL_HORIZONTAL)
+            setLayerHeight(1, h)
+        }
+
+    /** A slider: a fine line, the filled part heavier, and a red circle to drag (the apparatus's pivot). */
+    private fun styleSlider(sb: SeekBar) {
+        val c = sb.context
+        val t = theme
+        val track = LayerDrawable(arrayOf(
+            GradientDrawable().apply { setColor(HexColor.withAlpha(t.text, 0x55)) },
+            ClipDrawable(GradientDrawable().apply { setColor(HexColor.withAlpha(t.text, 0xff)) }, Gravity.START, ClipDrawable.HORIZONTAL),
+        )).apply {
+            setId(0, android.R.id.background); setId(1, android.R.id.progress)
+            setLayerGravity(0, Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL); setLayerHeight(0, rule(c))
+            setLayerGravity(1, Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL); setLayerHeight(1, heavy(c))
+        }
+        val p = sb.progress
+        sb.progressTintList = null
+        sb.progressBackgroundTintList = null
+        sb.thumbTintList = null
+        sb.progressDrawable = track
+        sb.thumb = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(t.signal); setSize(dpi(c, 22f), dpi(c, 22f)) }
+        sb.splitTrack = false
+        sb.minHeight = dpi(c, 36f)
+        sb.progress = p
+    }
+
+    /** A check box: a square frame; on, a red square fills it. */
+    private fun checkFace(c: Context): Drawable {
+        val t = theme
+        val s = dpi(c, 22f)
+        fun frame() = GradientDrawable().apply { setColor(Color.TRANSPARENT); setStroke(rule(c), t.text); setSize(s, s) }
+        val on = LayerDrawable(arrayOf(frame(), GradientDrawable().apply { setColor(t.signal) })).apply {
+            val i = dpi(c, 5f); setLayerInset(1, i, i, i, i)
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_checked), on)
+            addState(intArrayOf(), frame())
+        }
+    }
 
     /** Colours one view by its role. */
     fun style(v: View) {
         val r = v.tag as? Role ?: return
         val t = theme
         val c = v.context
+        prepare(c)
+        if (v is TextView && r.weight != null && ours(v.typeface)) v.typeface = when (r.weight) { 700 -> display; 500 -> sansMedium; else -> sans }
         when (r.kind) {
-            Kind.BUTTON -> { (v as TextView).setTextColor(t.text); v.background = pill(c, r.active) }
+            Kind.BUTTON -> {
+                (v as TextView).setTextColor(keyInk(r.active)); v.background = keyFace(c, r.active)
+                v.transformationMethod = if (t.lowercase && !r.keepCase && v !is android.widget.EditText) Lower else null
+            }
             Kind.LABEL -> (v as TextView).setTextColor(t.text)
             Kind.MUTED, Kind.MONO -> (v as TextView).setTextColor(t.muted)
-            Kind.HEADER -> (v as TextView).setTextColor(t.strong)
-            Kind.SLIDER -> (v as SeekBar).apply {
-                progressTintList = ColorStateList.valueOf(t.strong)
-                thumbTintList = ColorStateList.valueOf(t.strong)
-                progressBackgroundTintList = ColorStateList.valueOf(HexColor.withAlpha(t.text, 0x30))
+            Kind.HEADER -> (v as TextView).apply {
+                setTextColor(t.text)
+                background = edgeBar(Color.TRANSPARENT, t.text, heavy(c), Gravity.TOP)
+                transformationMethod = if (t.lowercase && !r.keepCase) Lower else null
             }
-            Kind.CHECK -> (v as CheckBox).apply { setTextColor(t.text); buttonTintList = ColorStateList.valueOf(t.strong) }
+            Kind.TITLE -> (v as TextView).apply {
+                setTextColor(t.text)
+                transformationMethod = if (t.lowercase && !r.keepCase) Lower else null
+            }
+            Kind.SLIDER -> styleSlider(v as SeekBar)
+            Kind.CHECK -> (v as CheckBox).apply { setTextColor(t.text); buttonTintList = null; buttonDrawable = checkFace(c) }
             Kind.FIELD -> (v as EditText).apply {
                 setTextColor(t.text)
                 setHintTextColor(t.muted)
-                background = rounded(c, HexColor.withAlpha(t.text, 0x0f), radius(c) * 0.6f, HexColor.withAlpha(t.text, 0x22))
+                background = edgeBar(HexColor.withAlpha(t.text, 0x0a), t.text, rule(c), Gravity.BOTTOM)
+                highlightColor = t.selection
             }
             Kind.BAR -> v.setBackgroundColor(t.chrome)
-            Kind.PANEL -> { v.background = panelFace(c); v.elevation = dp(c, 3f) }
-            Kind.DIVIDER -> v.setBackgroundColor(HexColor.withAlpha(t.text, 0x26))
+            Kind.PANEL -> { v.background = panelFace(c); v.outlineProvider = null }
+            Kind.DIVIDER -> v.setBackgroundColor(HexColor.withAlpha(t.text, 0xff))
             Kind.SWATCH -> v.invalidate()
-            Kind.SEGMENT -> v.background = rounded(c, HexColor.withAlpha(t.text, 0x08), radius(c), HexColor.withAlpha(t.text, 0x40))
-            Kind.DOT -> v.background = GradientDrawable().apply { setColor(HexColor.withAlpha(t.accent, 0xff)) }
+            Kind.SEGMENT -> v.background = null
+            Kind.DOT -> v.setBackgroundColor(HexColor.withAlpha(t.text, 0xff))
             Kind.MARK -> v.invalidate()
         }
     }
@@ -335,7 +480,7 @@ object Ui {
         if (root is ViewGroup) for (i in 0 until root.childCount) restyle(root.getChildAt(i))
     }
 
-    /** Tags [v] as a floating panel (rounded, translucent surface, soft shadow) and styles it. */
+    /** Tags [v] as a floating panel (an opaque, ruled field; no shadow) and styles it. */
     fun panel(v: View): View { v.tag = Role(Kind.PANEL); style(v); return v }
 
     /** Shows a colour over a checkerboard, so its alpha is visible. */
@@ -351,7 +496,7 @@ object Ui {
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
-            val r = minOf(w, h) * 0.3f
+            val r = if (theme.radius <= 0.0) 0f else minOf(w, h) * 0.3f
             val save = canvas.save()
             val path = android.graphics.Path().apply { addRoundRect(0f, 0f, w, h, r, r, android.graphics.Path.Direction.CW) }
             canvas.clipPath(path)
@@ -366,7 +511,7 @@ object Ui {
             canvas.drawRect(0f, 0f, w, h, fill)
             canvas.restoreToCount(save)
             edge.color = HexColor.withAlpha(theme.text, 0x40)
-            edge.strokeWidth = maxOf(1f, w / 28)
+            edge.strokeWidth = rule(context).toFloat()
             canvas.drawRoundRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, r, r, edge)
         }
     }
@@ -393,7 +538,7 @@ class HoneMark(context: Context) : View(context) {
         canvas.drawRect(70f, 15f, 82f, 85f, paint)
         nib.reset(); nib.moveTo(38f, 55f); nib.lineTo(62f, 55f); nib.lineTo(50f, 84f); nib.close()
         canvas.drawPath(nib, paint)
-        paint.color = HexColor.withAlpha(Ui.theme.strong, 0xff)
+        paint.color = Ui.theme.signal
         canvas.drawCircle(50f, 37f, 12f, paint)
         canvas.restoreToCount(save)
     }
@@ -567,15 +712,23 @@ class CardLayer(context: Context) : FrameLayout(context) {
             isClickable = true
             raise(this)
         }
-        val card = LinearLayout(context).apply {
+        val top = Ui.dpi(context, 32f)
+        // never taller than the space it opens in: the body gives way, so the actions stay on screen
+        val card = object : LinearLayout(context) {
+            override fun onMeasure(w: Int, h: Int) {
+                val room = (if (this@CardLayer.height > 0) this@CardLayer.height else resources.displayMetrics.heightPixels) - top - Ui.dpi(context, 16f)
+                val given = if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) room else minOf(room, MeasureSpec.getSize(h))
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(given, MeasureSpec.AT_MOST))
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             val p = Ui.dpi(context, 22f)
             setPadding(p, Ui.dpi(context, 18f), p, Ui.dpi(context, 14f))
         }
         Ui.panel(card)
-        card.addView(Ui.label(context, title, 21f).apply { typeface = Ui.serif; setPadding(Ui.dpi(context, 2f), 0, 0, Ui.dpi(context, 10f)) })
-        body?.let { card.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        card.addView(Ui.title(context, title).apply { setPadding(0, Ui.dpi(context, 6f), 0, Ui.dpi(context, 12f)) })
+        body?.let { card.addView(it, LinearLayout.LayoutParams(-1, -2, 1f)) }
         val closeIt = { close(scrim) }
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -585,7 +738,7 @@ class CardLayer(context: Context) : FrameLayout(context) {
         }
         card.addView(row, LinearLayout.LayoutParams(-1, -2))
         val w = minOf(Ui.dpi(context, 560f), (if (width > 0) width else resources.displayMetrics.widthPixels) - Ui.dpi(context, 32f))
-        scrim.addView(card, LayoutParams(w, -2, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = Ui.dpi(context, 56f) })
+        scrim.addView(card, LayoutParams(w, -2, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = top })
         scrim.setOnClickListener { onCancel(); closeIt() }
         show(scrim)
         return closeIt

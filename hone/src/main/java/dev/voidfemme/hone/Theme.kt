@@ -35,21 +35,38 @@ data class Theme(
     val grain: Double = 1.0,
     /** Corner rounding of buttons and panels, dp. */
     val radius: Double = 18.0,
+    /** Links in your documents: a way to somewhere else. */
+    val link: Int = 0xff1e4fa3.toInt(),
+    /** The weight of structural lines (frames, rules), dp. Heavy lines are twice this. */
+    val rule: Double = 1.0,
+    /** The interface's typeface: "jost" (geometric, bundled) or "system". */
+    val font: String = "system",
+    /** Keys, menus, tabs and titles in lowercase (kleinschreibung). */
+    val lowercase: Boolean = false,
 ) {
-    /** A stronger version of the accent, for slider thumbs and section titles. */
-    val strong: Int get() = HexColor.mix(HexColor.withAlpha(accent, 255), HexColor.withAlpha(text, 255), if (dark) 0.25 else 0.45)
+    /**
+     * A stronger version of the accent, for slider thumbs and section titles. An opaque
+     * accent is already at full strength, so it is used as it is.
+     */
+    val strong: Int get() = if (accent ushr 24 == 0xff) accent
+        else HexColor.mix(HexColor.withAlpha(accent, 255), HexColor.withAlpha(text, 255), if (dark) 0.25 else 0.45)
     val muted: Int get() = HexColor.withAlpha(text, 0xa0)
+    /** The accent as a solid field (active keys, the apparatus's pivot). */
+    val signal: Int get() = HexColor.withAlpha(strong, 0xff)
+    /** What reads on a [signal] field: the page or the text colour, whichever contrasts more. */
+    val onSignal: Int get() = if (contrast(signal, page) >= contrast(signal, text)) HexColor.withAlpha(page, 0xff) else HexColor.withAlpha(text, 0xff)
 
     /** The colours by their theme.conf keys, in the order shown in settings. */
     fun colors(): List<Pair<String, Int>> = listOf(
         "page" to page, "ink" to ink, "doodle" to doodleInk, "chrome" to chrome, "surface" to surface,
-        "text" to text, "accent" to accent, "labels" to labels, "selection" to selection,
+        "text" to text, "accent" to accent, "labels" to labels, "selection" to selection, "link" to link,
     )
 
     fun with(key: String, c: Int): Theme = when (key) {
         "page" -> copy(page = c); "ink" -> copy(ink = c); "doodle" -> copy(doodleInk = c)
         "chrome" -> copy(chrome = c); "surface" -> copy(surface = c); "text" -> copy(text = c)
         "accent" -> copy(accent = c); "labels" -> copy(labels = c); "selection" -> copy(selection = c)
+        "link" -> copy(link = c)
         "seed" -> fromSeed(c, dark, this)
         else -> this
     }
@@ -61,16 +78,20 @@ data class Theme(
                 "paper" to String.format(Locale.ROOT, "%.2f", paper),
                 "grain" to String.format(Locale.ROOT, "%.2f", grain),
                 "radius" to String.format(Locale.ROOT, "%.0f", radius),
+                "rule" to String.format(Locale.ROOT, "%.1f", rule),
+                "font" to font,
+                "lowercase" to if (lowercase) "yes" else "no",
             ),
         header = listOf(
             "Hone theme. Colours are #RRGGBBAA (alpha last) or #RRGGBB.",
             "Change seed or mode and leave the rest out to regenerate the palette from it.",
             "paper = texture strength 0..1, grain = 0.5 (fine) .. 3 (coarse), radius = corner rounding in dp.",
+            "rule = line weight in dp, font = jost or system, lowercase = yes or no.",
         ),
     )
 
     companion object {
-        /** A whole palette from one colour, light or dark. Keeps [keep]'s paper, grain and radius. */
+        /** A whole palette from one colour, light or dark. Keeps [keep]'s paper, grain, radius, rule and type. */
         fun fromSeed(seed: Int, dark: Boolean, keep: Theme? = null): Theme {
             val (h, s0, _) = HexColor.toHsl(seed)
             val s = s0.coerceIn(0.0, 1.0)
@@ -80,13 +101,16 @@ data class Theme(
                 page = c(s * 0.35, 0.955), ink = c(0.25, 0.12), doodleInk = c(minOf(s, 0.65), 0.38),
                 chrome = c(s * 0.25, 0.975), surface = c(s * 0.25, 0.985, 0xe8), text = c(0.18, 0.14),
                 accent = c(minOf(s, 0.75), 0.86), labels = c(0.15, 0.48), selection = c(0.8, 0.55, 0x40),
+                link = HexColor.fromHsl(218.0, 0.6, 0.38, 255),
             ) else Theme(
                 seed = seed, dark = true,
                 page = c(s * 0.25, 0.115), ink = c(0.25, 0.90), doodleInk = c(minOf(s, 0.75), 0.74),
                 chrome = c(s * 0.25, 0.085), surface = c(s * 0.25, 0.14, 0xe8), text = c(0.15, 0.91),
                 accent = c(minOf(s, 0.55), 0.32), labels = c(0.15, 0.64), selection = c(0.8, 0.66, 0x50),
+                link = HexColor.fromHsl(214.0, 0.7, 0.68, 255),
             )
-            return if (keep == null) t else t.copy(paper = keep.paper, grain = keep.grain, radius = keep.radius)
+            return if (keep == null) t else t.copy(paper = keep.paper, grain = keep.grain, radius = keep.radius,
+                rule = keep.rule, font = keep.font, lowercase = keep.lowercase)
         }
 
         /**
@@ -120,6 +144,7 @@ data class Theme(
             accent = 0x66e0604f,              // #e0604f66
             labels = 0xff9c9586.toInt(),      // #9c9586
             selection = 0x5052a3b0,           // #52a3b050
+            link = 0xff7fa8e8.toInt(),
             paper = 0.3,
             radius = 2.0,
         )
@@ -136,6 +161,7 @@ data class Theme(
             accent = 0x66f92672,              // #f9267266 pink
             labels = 0xffa59f85.toInt(),      // #a59f85, comment grey lifted a little
             selection = 0x50ae81ff,           // #ae81ff50 purple
+            link = 0xff66d9ef.toInt(),
             paper = 0.35,
         )
 
@@ -155,7 +181,49 @@ data class Theme(
             radius = 24.0,
         )
 
+        /**
+         * Bauhaus: printed matter from Dessau. Off-white ground, black for structure and
+         * writing, and the primaries each doing one job: red is what's active, blue is a
+         * way to somewhere else, yellow is what you've marked. Flat, square, no texture,
+         * lowercase Jost (a Futura revival).
+         */
+        val BAUHAUS = Theme(
+            seed = 0xffd4281c.toInt(), dark = false,
+            page = 0xfff3f0e7.toInt(),        // #f3f0e7 ground
+            ink = 0xff141414.toInt(),         // #141414
+            doodleInk = 0xff141414.toInt(),   // drawings in the same black (pick a colour per drawing)
+            chrome = 0xfff3f0e7.toInt(),      // the bars are the same sheet, ruled off
+            surface = 0xfffaf8f2.toInt(),     // #faf8f2 opaque
+            text = 0xff141414.toInt(),        // #141414
+            accent = 0xffd4281c.toInt(),      // #d4281c red: active
+            labels = 0xff6e6a60.toInt(),      // #6e6a60
+            selection = 0x73f5c518,           // #f5c51873 yellow: marked
+            link = 0xff1e4fa3.toInt(),        // #1e4fa3 blue: elsewhere
+            paper = 0.0,
+            radius = 0.0,
+            rule = 2.0,
+            font = "jost",
+            lowercase = true,
+        )
+
+        /** Bauhaus at night: the same print, inverted onto black. */
+        val BAUHAUS_NIGHT = BAUHAUS.copy(
+            seed = 0xffe8412f.toInt(), dark = true,
+            page = 0xff121212.toInt(),
+            ink = 0xffeeeae0.toInt(),
+            doodleInk = 0xffeeeae0.toInt(),
+            chrome = 0xff121212.toInt(),
+            surface = 0xff1c1c1b.toInt(),
+            text = 0xffeeeae0.toInt(),
+            accent = 0xffe8412f.toInt(),
+            labels = 0xff9a958a.toInt(),
+            selection = 0x66f5c518,
+            link = 0xff6f9be8.toInt(),
+        )
+
         val presets: List<Pair<String, Theme>> = listOf(
+            "Bauhaus" to BAUHAUS,
+            "Bauhaus Night" to BAUHAUS_NIGHT,
             "Hone" to HONE,
             "Hone Night" to HONE_NIGHT,
             "Monokai" to MONOKAI,
@@ -166,7 +234,17 @@ data class Theme(
             "Violet" to fromSeed(0xff9a6bd8.toInt(), true),
         )
 
-        val DEFAULT = HONE
+        val DEFAULT = BAUHAUS
+
+        /** WCAG-style contrast ratio between two colours (alpha ignored). */
+        fun contrast(a: Int, b: Int): Double {
+            fun lum(c: Int): Double {
+                fun ch(v: Int): Double { val x = v / 255.0; return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+                return 0.2126 * ch((c shr 16) and 0xff) + 0.7152 * ch((c shr 8) and 0xff) + 0.0722 * ch(c and 0xff)
+            }
+            val la = lum(a); val lb = lum(b)
+            return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+        }
 
         /**
          * Reads theme.conf text. Seed and mode build the base palette; any colour or
@@ -181,14 +259,21 @@ data class Theme(
             c["paper"]?.toDoubleOrNull()?.let { t = t.copy(paper = it.coerceIn(0.0, 1.0)) }
             c["grain"]?.toDoubleOrNull()?.let { t = t.copy(grain = it.coerceIn(0.5, 3.0)) }
             c["radius"]?.toDoubleOrNull()?.let { t = t.copy(radius = it.coerceIn(0.0, 32.0)) }
+            c["rule"]?.toDoubleOrNull()?.let { t = t.copy(rule = it.coerceIn(0.5, 6.0)) }
+            c["font"]?.lowercase()?.let { if (it in FONTS) t = t.copy(font = it) }
+            when (c["lowercase"]?.lowercase()) { "yes", "true", "on" -> t = t.copy(lowercase = true); "no", "false", "off" -> t = t.copy(lowercase = false) }
             return t
         }
 
         fun file(filesDir: File) = File(filesDir, "theme.conf")
 
+        /** The interface typefaces theme.conf can name. */
+        val FONTS = listOf("jost", "system")
+
         fun load(filesDir: File): Theme {
             val f = file(filesDir)
             moveToHone(filesDir)
+            moveToBauhaus(filesDir)
             return if (f.exists()) runCatching { fromConf(f.readText()) }.getOrDefault(DEFAULT) else DEFAULT
         }
 
@@ -205,6 +290,22 @@ data class Theme(
                 if (f.exists()) f.copyTo(File(filesDir, "theme.conf.before-hone"), overwrite = true)
                 save(filesDir, HONE)
                 mark.writeText("Switched to the Hone theme once. Delete this file to switch again.\n")
+            }
+        }
+
+        /**
+         * Once, when the Bauhaus redesign arrives: the theme you had is kept as
+         * theme.conf.before-bauhaus and Bauhaus takes its place. Your old theme is a
+         * preset tap away in Settings (or copy that file back over theme.conf).
+         */
+        private fun moveToBauhaus(filesDir: File) {
+            val mark = File(filesDir, "theme.bauhaus")
+            if (mark.exists()) return
+            runCatching {
+                val f = file(filesDir)
+                if (f.exists()) f.copyTo(File(filesDir, "theme.conf.before-bauhaus"), overwrite = true)
+                save(filesDir, BAUHAUS)
+                mark.writeText("Switched to the Bauhaus theme once. Delete this file to switch again.\n")
             }
         }
 

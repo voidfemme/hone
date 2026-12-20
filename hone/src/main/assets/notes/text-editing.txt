@@ -1,0 +1,16 @@
+title: Text editing and lists
+# Text editing and lists
+## Built
+- A bottom bar with the cursor tray, tab out, tab in, delete behind, delete ahead and return.
+- Tab indents a whole paragraph, up to 8 steps. List items keep their marker.
+- The Format menu has bullet and numbered lists. Pressing again removes them.
+- Settings, Document has a fixed text width. Zero fills the screen.
+- Delete ahead and behind join paragraphs at their edges.
+## Left out
+- More Markdown, merging the three lists, an arrow list marker.
+## Questions
+1. Bullets are written as a dash. Do you want a real bullet? Default: dash.
+2. Should a deeper indent restart numbering? Default: no, indent is only visual.
+3. Does Tab on a list item move its sub items too? Default: only that item.
+4. Should the bottom bar always show? Default: always.
+5. Should a fixed width column be centred on wide screens? Default: left.

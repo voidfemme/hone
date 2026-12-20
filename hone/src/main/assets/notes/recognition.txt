@@ -1,0 +1,22 @@
+title: Recognition
+# Recognition
+## What it found
+- The recogniser read your t cross as part of the h, so the came out as t or te.
+- A capital I looked like a d, and your library had no I samples.
+- Words like to lost a letter.
+## Built
+- Whole word shape matching against your own words. Each costs a few milliseconds.
+- Learned misreads: every correction teaches it what X really was.
+- The word list accepts plain forms, and keeps any word you confirmed.
+- Fixes for the Samples page: symbols no longer steal the end of a letter, equals bars stay together, and gaps are measured from the furthest ink.
+- Replay tests on your own corrections. The hard cases went from 24 to 40 percent right.
+## Also noticed
+- Some confirmed words carry another word's text, probably after an edit, join or split.
+- Rhythm does not tell words apart. It does show your pace changing between sessions, and weakening when you lift the pen more.
+## Questions
+1. May a very close shape win over the recogniser? Default: yes.
+2. Should a confirmed word always count as a word form? Default: yes.
+3. Do you want a bigger word list? Default: no.
+4. Should I build a check that flags word forms that look unlike their other samples? Default: not built.
+5. Should analysis mark likely style switches? Default: not built.
+6. The upside down question mark is still missed on its own. Fine? Default: yes.
