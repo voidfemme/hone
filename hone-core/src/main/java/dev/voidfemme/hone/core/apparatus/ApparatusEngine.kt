@@ -405,7 +405,7 @@ class ApparatusEngine {
     /** Returns true if the press grabbed a part of the apparatus. */
     fun pointerDown(p: Vec2, device: InputDevice): Boolean {
         if (bounds == null) return false
-        val target = hitTest(p) ?: return false
+        val target = hitTest(p, device) ?: return false
         if (mode == Mode.A && target != DragTarget.PIVOT) return false
         if (mode == Mode.C && target == DragTarget.TRIANGLE) return false      // locked in C
         if (mode == Mode.B1 && target == DragTarget.TRIANGLE && device == InputDevice.STYLUS) return false
@@ -468,7 +468,11 @@ class ApparatusEngine {
         d.startExt1 = bars[1].ext.target
     }
 
-    fun hitTest(p: Vec2): DragTarget? {
+    /**
+     * The pen is for writing, so it never moves the bars (in any state); fingers and mouse do. A pen press
+     * on a bar falls through to the page.
+     */
+    fun hitTest(p: Vec2, device: InputDevice = InputDevice.TOUCH): DragTarget? {
         if (mode == Mode.CURSOR) return if (hitCursor(p)) DragTarget.PIVOT else null
         val pose = currentPose()
         val slop = Cfg.HIT_SLOP
@@ -476,6 +480,7 @@ class ApparatusEngine {
         if (mode == Mode.A) return null
         // The triangle is locked in C, so it must not block grabbing the free bar it may lie across.
         if (mode != Mode.C && distanceToPolygon(kin.triangleVertices(pose), p) <= slop) return DragTarget.TRIANGLE
+        if (device == InputDevice.STYLUS) return null
         for (i in 0..1) {
             if (distanceToPolygon(barPolygon(i, pose), p) <= slop) return if (i == 0) DragTarget.BAR0 else DragTarget.BAR1
         }
@@ -611,8 +616,11 @@ class ApparatusEngine {
         if (desired >= maxExt && ext >= maxExt && ext >= Cfg.RETRACTED_THRESHOLD && canAnchor(i, hit)) anchor(i, hit)
     }
 
-    /** The triangle's locked direction while one bar is anchored (State C): straight down the bars. */
-    private fun downFrom(axisAngle: Float) = normalizeAngle(axisAngle + HALF_PI_F)
+    /** The triangle's locked direction while one bar is anchored (State C): straight up the bars (voidfemme: point up, not down). */
+    private fun downFrom(axisAngle: Float) = normalizeAngle(axisAngle - HALF_PI_F)
+
+    /** Where the triangle rests when it is free (States B and B.1): perpendicular to the axis, the way it folds. */
+    private fun homeTriAngle(axisAngle: Float) = normalizeAngle(axisAngle + HALF_PI_F)
 
     private fun anchoredTangentOffset(i: Int, hit: RayHit): Vec2 {
         val axis = Vec2.fromAngle(angle.target)
@@ -796,11 +804,23 @@ class ApparatusEngine {
             fold()
             return
         }
+        val before = mode
         mode = when (anchoredCount) {
             2 -> Mode.D
             1 -> Mode.C
             else -> if (bars.any { it.ext.target >= Cfg.RETRACTED_THRESHOLD }) Mode.B1 else Mode.B
         }
+        if ((before == Mode.C || before == Mode.D) && (mode == Mode.B || mode == Mode.B1)) releaseTriangle()
+    }
+
+    /**
+     * The calipers let go of the walls: the triangle was locked to the bars, so send it back to its resting
+     * place instead of leaving it wherever the lock ended (it used to stay stuck until a reset in the tray).
+     */
+    private fun releaseTriangle() {
+        val home = homeTriAngle(angle.target)
+        triAngle.target = home
+        triExt.target = min(triExt.target, maxTriangleExt(pivot.target, home))
     }
 
     /** Entering storage from any state: release, retract and fold everything. */

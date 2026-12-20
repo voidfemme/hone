@@ -107,8 +107,8 @@ class ClearanceTest {
         val g = barPoint(1)
         drag("anchor right", g, Vec2(bounds.right + 50f, g.y))
         assertEquals(Mode.C, e.mode)
-        // locked straight down the bars, not along the axis toward the other bar
-        assertEquals(0f, abs(angleDelta(e.angle.value + HALF_PI_F, e.triAngle.value)), 0.01f)
+        // locked straight up the bars, not along the axis toward the other bar
+        assertEquals(0f, abs(angleDelta(e.angle.value - HALF_PI_F, e.triAngle.value)), 0.01f)
         // swing right round, with the stylus, then with the mouse
         drag("swing", e.pivot.value, e.pivot.value + Vec2(0f, 150f), InputDevice.STYLUS)
         drag("swing back", e.pivot.value, e.pivot.value + Vec2(-100f, -250f), InputDevice.MOUSE)
@@ -207,5 +207,38 @@ class ClearanceTest {
             }
         }
         println("worst clearance seen, as a fraction of the required gap: $worst")
+    }
+
+    // ---- voidfemme, 2026-12-20: arrow reset, stylus leaves the bars alone ------
+
+    @org.junit.Test fun releasingTheCalipersSendsTheTriangleHome() {
+        deploy()
+        val g = barPoint(1)
+        drag("anchor right", g, Vec2(bounds.right + 50f, g.y))
+        assertEquals(Mode.C, e.mode)
+        // swing it round a bit so the lock isn't where it started
+        drag("swing", e.pivot.value, e.pivot.value + Vec2(-60f, 120f), InputDevice.MOUSE)
+        // pull the anchored bar off the wall (calipers closing)
+        val h = e.bars[1].hinge
+        val inward = (e.pivot.value - h).normalized()
+        val grab = barPoint(1)
+        drag("release", grab, grab + inward * 80f)
+        assertTrue(e.mode != Mode.C && e.mode != Mode.D, "mode ${e.mode}")
+        assertEquals(0f, abs(angleDelta(e.angle.value + HALF_PI_F, e.triAngle.value)), 0.01f)
+        assertEquals(0f, abs(angleDelta(e.angle.value + HALF_PI_F, e.triAngle.target)), 0.01f)
+    }
+
+    @org.junit.Test fun stylusNeverGrabsBars() {
+        deploy()
+        for (mode in listOf("B1", "C")) {
+            if (mode == "C") { val g = barPoint(1); drag("anchor", g, Vec2(bounds.right + 50f, g.y)) }
+            for (i in 0..1) {
+                val before = e.targetPose()
+                assertTrue(e.hitTest(barPoint(i), InputDevice.STYLUS) == null, "stylus hit bar $i in $mode")
+                assertTrue(!e.pointerDown(barPoint(i), InputDevice.STYLUS))
+                assertEquals(before, e.targetPose())
+                assertTrue(e.hitTest(barPoint(i), InputDevice.TOUCH) != null, "touch must still hit bar $i in $mode")
+            }
+        }
     }
 }
