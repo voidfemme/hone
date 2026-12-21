@@ -103,6 +103,7 @@ object HoneConf {
         boolSetting("vary-typed-letters", "typed words use a different take of each letter", { it.sp.getBoolean("typedVariation", true) }, { p, v -> p.sp.edit().putBoolean("typedVariation", v).apply() }, Effect.NONE),
         Setting("type-font", "how typed words are set (${fonts.joinToString(" | ")})", { it.typeFont },
             { p, v -> v.lowercase().takeIf { it in fonts }?.let { p.typeFont = it; OK } ?: fonts.joinToString(", ") }, Effect.NONE),
+        floatSetting("type-weight", "extra weight of typeface words, 0 = the typeface exactly (applies to words typed from now on)", 0.0, 2.0, { it.typeWeight }, { p, v -> p.typeWeight = v }, Effect.NONE),
         Setting("draw-ink", "colour of new drawings (theme, or #rrggbb)", { p -> p.drawInk?.let { "#" + String.format(Locale.ROOT, "%06x", it and 0xffffff) } ?: "theme" },
             { p, v -> if (v.lowercase() == "theme") { p.drawInk = null; null } else HexColor.parse(v)?.let { p.drawInk = HexColor.withAlpha(it, 0xff); OK } ?: "theme, or a colour like #3d7bd9" }, Effect.NONE),
         floatSetting("stroke-width", "width of your pen's line, dp", 0.5, 12.0, { it.strokeWidthDp }, { p, v -> p.strokeWidthDp = v }, Effect.RENDERER),

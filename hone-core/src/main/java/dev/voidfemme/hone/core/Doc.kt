@@ -1696,7 +1696,14 @@ private fun Doc.svgInk(sb: StringBuilder, laid: FlowResult, xHeight: Double, col
     fun esc(s: String) = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
     var openHref: String? = null
     var openAnchor: Long? = null
-    fun closeA() { if (openHref != null) { sb.append("</a>\n"); openHref = null } }
+    // typeface words are filled, not stroked: their contours gathered into one path (counters stay open)
+    var fontD: StringBuilder? = null
+    var fontInk: String? = null
+    fun flushFont() {
+        fontD?.let { sb.append("<path fill=\"").append(fontInk ?: color).append("\" stroke=\"").append(fontInk ?: color).append("\" fill-rule=\"evenodd\" stroke-width=\"").append("%.2f".format(java.util.Locale.ROOT, xHeight * 0.09 * 0.2)).append("\" d=\"").append(it).append("\"/>\n") }
+        fontD = null
+    }
+    fun closeA() { flushFont(); if (openHref != null) { sb.append("</a>\n"); openHref = null } }
     fun closeG() { if (openAnchor != null) { closeA(); sb.append("</g>\n"); openAnchor = null } }
     for (s in r.strokes) {
         if (s.points.isEmpty()) continue
@@ -1726,6 +1733,15 @@ private fun Doc.svgInk(sb: StringBuilder, laid: FlowResult, xHeight: Double, col
         if (anchor != openAnchor) { closeG(); if (anchor != null) { sb.append("<g id=\"w").append(anchor).append("\">\n"); openAnchor = anchor } }
         val href = w?.style?.link?.let { l -> linkTo?.invoke(l) }
         if (href != openHref) { closeA(); if (href != null) { sb.append("<a href=\"").append(esc(href)).append("\">\n"); openHref = href } }
+        if (s.tags.containsKey(Tags.FONT) && s.points.size > 2) {
+            val ci = s.tags[Tags.INK]?.toIntOrNull()?.let { Markdown.css(it) }
+            if (fontD != null && ci != fontInk) flushFont()
+            if (fontD == null) { fontD = StringBuilder(); fontInk = ci }
+            s.points.forEachIndexed { i, p -> fontD!!.append(if (i == 0) 'M' else 'L').append("%.1f".format(java.util.Locale.ROOT, p.x)).append(' ').append("%.1f".format(java.util.Locale.ROOT, p.y)).append(' ') }
+            fontD!!.append("Z ")
+            continue
+        }
+        flushFont()
         sb.append("<path")
         s.tags[Tags.INK]?.toIntOrNull()?.let { sb.append(" stroke=\"").append(Markdown.css(it)).append('"') }
         if (s.tags[Deco.MUTED] == "1") sb.append(" stroke-opacity=\"0.35\"")
@@ -1738,7 +1754,7 @@ private fun Doc.svgInk(sb: StringBuilder, laid: FlowResult, xHeight: Double, col
         if (s.points.size == 1) sb.append("l0.1 0")
         sb.append("\"/>\n")
     }
-    closeG(); closeA()
+    closeG(); closeA(); flushFont()
     sb.append("</g>\n</svg>\n")
     return sb.toString()
 }

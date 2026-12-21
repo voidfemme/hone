@@ -65,6 +65,11 @@ class Prefs(context: Context) {
         get() = sp.getString("typeFont", "sans") ?: "sans"
         set(v) = sp.edit().putString("typeFont", v).apply()
 
+    /** How heavy typeface words are drawn beyond the typeface's own weight, as a fraction of the pen width (0 = the typeface exactly). Applies to words typed after the change. */
+    var typeWeight: Float
+        get() = sp.getFloat("typeWeight", 0.4f)
+        set(v) = sp.edit().putFloat("typeWeight", v).apply()
+
     /** Whole-word forms are only kept for words in the word list (on unless you turn it off). */
     var dictionaryOnly: Boolean
         get() = sp.getBoolean("dictionaryOnly", true)

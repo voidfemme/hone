@@ -209,8 +209,21 @@ object PageSheet {
             val page = pdf.startPage(PdfDocument.PageInfo.Builder(w, h, n + 1).create())
             val cv = page.canvas
             cv.translate(0f, -top)
+            // typeface words are filled: their contours gathered into one path per colour run
+            var fontRun: Path? = null
+            val fontPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL_AND_STROKE; strokeJoin = Paint.Join.ROUND; strokeWidth = (X * 0.09 * 0.2).toFloat() }
+            var fontColor = 0
+            fun flushFont() { fontRun?.let { fontPaint.color = fontColor; cv.drawPath(it, fontPaint) }; fontRun = null }
             for (s in drawn) {
                 if (s.points.isEmpty()) continue
+                if (FontInk.isFont(s) && s.tags[Tags.KIND] != Tags.PICTURE) {
+                    val col = s.tags[Tags.INK]?.toIntOrNull()?.let { it or 0xff000000.toInt() } ?: 0xff1a1a1a.toInt()
+                    if (fontRun != null && col != fontColor) flushFont()
+                    if (fontRun == null) { fontRun = Path().apply { fillType = Path.FillType.EVEN_ODD }; fontColor = col }
+                    FontInk.addTo(fontRun!!, s)
+                    continue
+                }
+                flushFont()
                 var a = Float.MAX_VALUE; var b = -Float.MAX_VALUE
                 for (p in s.points) { if (p.y < a) a = p.y; if (p.y > b) b = p.y }
                 if (b < top - X || a > bottom + X) continue
@@ -252,6 +265,7 @@ object PageSheet {
                 if (s.points.size == 1) path.lineTo(s.points[0].x + 0.1f, s.points[0].y)
                 cv.drawPath(path, pen)
             }
+            flushFont()
             pdf.finishPage(page)
         }
         pdf.writeTo(out)

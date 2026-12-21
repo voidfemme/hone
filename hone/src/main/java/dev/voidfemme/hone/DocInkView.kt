@@ -155,7 +155,22 @@ class DocInkView(context: Context) : View(context) {
         var start = 0L
         var released = false
         var releaseGen = Int.MAX_VALUE
-        val paths: List<List<Pair<Path, Paint>>> = moves.map { m -> m.strokes.map { st -> pathOf(st) to paintOf(st) } }
+        val paths: List<List<Pair<Path, Paint>>> = moves.map { m -> pathsOf(m.strokes) }
+        /** Typeface words are filled (one even-odd path per colour, so an o stays open), like the painted page; other ink is stroked. */
+        private fun pathsOf(strokes: List<InkStroke>): List<Pair<Path, Paint>> {
+            val out = ArrayList<Pair<Path, Paint>>()
+            val fills = LinkedHashMap<Int, Pair<Path, Paint>>()
+            for (st in strokes) {
+                if (FontInk.isFont(st)) {
+                    val (p, _) = fills.getOrPut(paintOf(st).color) {
+                        Path().apply { fillType = Path.FillType.EVEN_ODD } to Paint(paintOf(st)).apply { style = Paint.Style.FILL_AND_STROKE; strokeWidth *= 0.5f }
+                    }
+                    FontInk.addTo(p, st)
+                } else out.add(pathOf(st) to paintOf(st))
+            }
+            out.addAll(fills.values)
+            return out
+        }
         private fun pathOf(st: InkStroke) = Path().apply {
             st.points.forEachIndexed { k, p -> if (k == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
             if (st.points.size == 1) lineTo(st.points[0].x + 0.1f, st.points[0].y)

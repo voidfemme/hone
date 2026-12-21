@@ -4670,8 +4670,8 @@ class DocActivity : ComponentActivity() {
             replace != null -> doc.words.filter { it.id in replace }.firstNotNullOfOrNull { it.main.firstOrNull()?.tags?.get(Tags.FONT) }
             else -> prefs.typeFont.takeIf { it != "hand" }
         }
-        // a typeface's outlines are drawn fine, so the page isn't heavy with them
-        val width = if (font != null) maxOf(1f, width0 * 0.4f) else width0
+        // a typeface's words are painted filled; this width only adds weight to them (hone.conf type-weight)
+        val width = if (font != null) maxOf(0.5f, width0 * prefs.typeWeight) else width0
         Perf.input("type", "chars" to text.length)
         fun finish(r: Result<dev.voidfemme.hone.core.Typing.Result>) {
             val res = r.getOrNull()
