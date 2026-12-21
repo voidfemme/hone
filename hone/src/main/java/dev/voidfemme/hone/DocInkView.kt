@@ -289,6 +289,16 @@ class DocInkView(context: Context) : View(context) {
         val cc = colour?.let { Canvas(it) }
         val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         val bottom = top + ih
+        // typeface letters are filled shapes, not outlines: their contours gather here, drawn together
+        // (even-odd, so the inside of an o stays open) when something else comes or the strokes end
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL_AND_STROKE; strokeJoin = Paint.Join.ROUND }
+        var fillPath: Path? = null
+        var fillOn: Canvas? = null
+        fun flushFill() {
+            val fp = fillPath; val on = fillOn
+            if (fp != null && on != null) on.drawPath(fp, fillPaint)
+            fillPath = null; fillOn = null
+        }
         for (i in c.strokes.indices) {
             val st = c.strokes[i]
             if (st.id in c.hidden || c.bottoms[i] < top - 20 || c.tops[i] > bottom + 20 || st.points.isEmpty()) continue
@@ -327,6 +337,17 @@ class DocInkView(context: Context) : View(context) {
             val faded = st.id in c.faded || st.tags[Deco.MUTED] == "1"
             if (mask) pen.color = 0xff000000.toInt() else pen.color = st.tags[Tags.INK]?.toIntOrNull()?.let { HexColor.withAlpha(it, 0xff) } ?: Ui.theme.ink
             pen.alpha = if (faded) 0x38 else 0xff
+            if (!decor && st.points.size >= 3 && st.tags[Tags.FONT] != null) {
+                val target = when { !mask -> cc!!; st.tags[Tags.KIND] == Tags.DOODLE -> cd; else -> ci }
+                if (fillOn !== target || fillPaint.color != pen.color || fillPaint.alpha != pen.alpha) flushFill()
+                fillPaint.color = pen.color; fillPaint.alpha = pen.alpha
+                fillPaint.strokeWidth = pen.strokeWidth * 0.5f
+                val fp = fillPath ?: Path().also { it.fillType = Path.FillType.EVEN_ODD; fillPath = it; fillOn = target }
+                st.points.forEachIndexed { k, p -> if (k == 0) fp.moveTo(p.x, p.y - top) else fp.lineTo(p.x, p.y - top) }
+                fp.close()
+                continue
+            }
+            flushFill()
             val path = Path()
             st.points.forEachIndexed { k, p -> if (k == 0) path.moveTo(p.x, p.y - top) else path.lineTo(p.x, p.y - top) }
             if (st.points.size == 1) path.lineTo(st.points[0].x + 0.1f, st.points[0].y - top)
@@ -336,6 +357,7 @@ class DocInkView(context: Context) : View(context) {
                 else -> ci.drawPath(path, pen)
             }
         }
+        flushFill()
         return Painted(c.gen, top, ink, doodle, colour)
     }
 

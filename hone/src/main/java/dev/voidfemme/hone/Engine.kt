@@ -1222,12 +1222,38 @@ class Engine private constructor(context: Context) {
             do {
                 val len = pm.length
                 if (len < 1f) continue
-                val n = maxOf(4, (len / 2.5f).toInt())
+                val n = maxOf(4, (len / 5f).toInt())
                 val pts = (0..n).map { i -> pm.getPosTan(len * i / n, pos, null); dev.voidfemme.hone.core.Vec((pos[0] / xh).toDouble(), (pos[1] / xh).toDouble()) }
-                paths.add(pts)
+                paths.add(simplify(pts, 0.012))
             } while (pm.nextContour())
             if (paths.isEmpty() && !c.isWhitespace()) null else dev.voidfemme.hone.core.Synth.Glyph(paths, advance.toDouble())
         }
+    }
+
+    /**
+     * [pts] with the points that sit within [eps] of the line between their neighbours left out.
+     * A typeface's outlines are drawn as filled shapes, so a page of them needn't carry a point
+     * every few pixels: they were most of the memory of a long typed page.
+     */
+    private fun simplify(pts: List<Vec>, eps: Double): List<Vec> {
+        if (pts.size < 4) return pts
+        val keep = BooleanArray(pts.size)
+        keep[0] = true; keep[pts.lastIndex] = true
+        val stack = ArrayDeque<IntArray>()
+        stack.addLast(intArrayOf(0, pts.lastIndex))
+        while (stack.isNotEmpty()) {
+            val (a, b) = stack.removeLast()
+            var far = -1; var fd = eps
+            val dx = pts[b].x - pts[a].x; val dy = pts[b].y - pts[a].y
+            val len = Math.hypot(dx, dy)
+            for (i in a + 1 until b) {
+                val d = if (len < 1e-9) Math.hypot(pts[i].x - pts[a].x, pts[i].y - pts[a].y)
+                    else Math.abs(dy * (pts[i].x - pts[a].x) - dx * (pts[i].y - pts[a].y)) / len
+                if (d > fd) { fd = d; far = i }
+            }
+            if (far >= 0) { keep[far] = true; stack.addLast(intArrayOf(a, far)); stack.addLast(intArrayOf(far, b)) }
+        }
+        return pts.filterIndexed { i, _ -> keep[i] }
     }
 
     /** Worker side. What [char] is linked to. */

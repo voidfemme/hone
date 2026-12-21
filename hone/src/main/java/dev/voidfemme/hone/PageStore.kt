@@ -510,6 +510,38 @@ class PageStore(root: File) {
         is String -> InkCodec.decode(o)
         is JSONObject -> InkJson.decode(o.toString())
         else -> emptyList()
+    }.let { thinFont(it) }
+
+    /**
+     * Words set in a typeface used to be saved with a point every few pixels: a long typed page
+     * ran the phone out of memory. Those strokes are thinned as they are read (within half a pixel).
+     */
+    private fun thinFont(list: List<InkStroke>): List<InkStroke> {
+        if (list.none { it.points.size >= 24 && it.tags[dev.voidfemme.hone.core.Tags.FONT] != null }) return list
+        return list.map { st ->
+            if (st.points.size < 24 || st.tags[dev.voidfemme.hone.core.Tags.FONT] == null) st
+            else InkStroke(thin(st.points, 0.5f), st.color, st.width, st.id, st.tags)
+        }
+    }
+
+    private fun thin(pts: List<dev.voidfemme.ink.InkPoint>, eps: Float): List<dev.voidfemme.ink.InkPoint> {
+        val keep = BooleanArray(pts.size)
+        keep[0] = true; keep[pts.lastIndex] = true
+        val stack = ArrayDeque<IntArray>()
+        stack.addLast(intArrayOf(0, pts.lastIndex))
+        while (stack.isNotEmpty()) {
+            val (a, b) = stack.removeLast()
+            var far = -1; var fd = eps
+            val dx = pts[b].x - pts[a].x; val dy = pts[b].y - pts[a].y
+            val len = Math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            for (i in a + 1 until b) {
+                val d = if (len < 1e-6f) Math.hypot((pts[i].x - pts[a].x).toDouble(), (pts[i].y - pts[a].y).toDouble()).toFloat()
+                    else Math.abs(dy * (pts[i].x - pts[a].x) - dx * (pts[i].y - pts[a].y)) / len
+                if (d > fd) { fd = d; far = i }
+            }
+            if (far >= 0) { keep[far] = true; stack.addLast(intArrayOf(a, far)); stack.addLast(intArrayOf(far, b)) }
+        }
+        return pts.filterIndexed { i, _ -> keep[i] }
     }
 
     private fun wordText(o: JSONObject): WordText {
