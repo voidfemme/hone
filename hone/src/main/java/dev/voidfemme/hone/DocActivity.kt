@@ -62,6 +62,8 @@ import dev.voidfemme.hone.core.Flow
 import dev.voidfemme.hone.core.Dashes
 import dev.voidfemme.hone.core.Gestures
 import dev.voidfemme.hone.core.HeldWords
+import dev.voidfemme.hone.core.QuoteMarks
+import dev.voidfemme.hone.core.vecs
 import dev.voidfemme.hone.core.Marks
 import dev.voidfemme.hone.core.attachMarks
 import dev.voidfemme.hone.core.tidyStrayMarks
@@ -2237,6 +2239,11 @@ class DocActivity : ComponentActivity() {
             return
         }
         val holding = next == HeldWords.Next.HOLD
+        // a quote written just after the last word waits to see which word it goes with: the
+        // next writing settles it (closing the word before, or opening what's written now)
+        if (holding && !doodle && HeldWords.placeWaitingQuote(held, pending, tagged, writtenXh())) {
+            Perf.input("quote_settled", "held" to held.size, "waiting" to pending.size)
+        }
         if (holding && held.isNotEmpty()) {
             // a dot or cross on a word still held on screen goes with that word
             val i = HeldWords.pieceFor(held, pending, tagged, writtenXh())
@@ -2253,7 +2260,9 @@ class DocActivity : ComponentActivity() {
         // a line drawn under words already in the document underlines them
         if (rewriting == null && !doodle && (pending.isEmpty() || farFromPending(tagged)) && lateUnderline(tagged)) return
         // a dot, cross or punctuation drawn onto a word (not part of something being written) joins that word
-        if (rewriting == null && !doodle && (pending.isEmpty() || farFromPending(tagged) || lateCross(tagged) || offPending(tagged)) && attachToWord(tagged)) return
+        // (but the second tick of a quote stays with the first, which waits for its word)
+        if (rewriting == null && !doodle && !HeldWords.quoteWith(pending, tagged, writtenXh()) &&
+            (pending.isEmpty() || farFromPending(tagged) || lateCross(tagged) || offPending(tagged)) && attachToWord(tagged)) return
         // somewhere else (another line, well to one side, a drawing): what's waiting goes in first
         if (rewriting == null && (pending.isNotEmpty() || held.isNotEmpty()) && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
         pending.add(tagged)
@@ -2776,6 +2785,8 @@ class DocActivity : ComponentActivity() {
         handler.removeCallbacks(commitTask)
         handler.removeCallbacks(settleTask)
         if ((pending.isEmpty() && held.isEmpty()) || rewriting != null || loading != null) return
+        // a quote still waiting for a word after it closes the word before it
+        HeldWords.closeWaitingQuote(held, pending, writtenXh())
         Perf.span("commit") { span ->
             span?.put("strokes", pending.size + held.sumOf { it.size })?.put("pieces", held.size + (if (pending.isEmpty()) 0 else 1))
             while (held.isNotEmpty()) commitNow(held.removeAt(0))
@@ -2879,6 +2890,9 @@ class DocActivity : ComponentActivity() {
         // only small marks (a period or a comma written after a pause): they follow a word
         val xh = sourceXHeight()
         val textOk = doc.textWritable()
+        // quotation marks on their own (written late, before or after a word already in): on
+        // that side of that word, not after whatever word the cursor is at
+        if (textOk && doc.words.isNotEmpty() && underline == null && ink.size <= 4 && ink.all { QuoteMarks.tick(it, writtenXh()) } && attachQuote(ink)) return
         if (textOk && doc.words.isNotEmpty() && ink.all { it.tags[Tags.KIND] != Tags.DOODLE && sizeOf(it) <= 0.6 * xh }) {
             if (!attachWhereWritten(ink)) attachAfter(ink)
             return
@@ -2906,7 +2920,8 @@ class DocActivity : ComponentActivity() {
                 Perf.input("strays_to_words", "n" to marks.size)
                 val rest = ink.filter { it.id !in strays }
                 if (rest.isNotEmpty()) placeInk(rest, underline)
-                if (doc.words.isNotEmpty() && !attachWhereWritten(marks)) attachAfter(marks)
+                if (doc.words.isNotEmpty() && !(marks.size <= 4 && marks.all { QuoteMarks.tick(it, writtenXh()) } && attachQuote(marks)) &&
+                    !attachWhereWritten(marks)) attachAfter(marks)
                 return
             }
         }
@@ -3162,6 +3177,68 @@ class DocActivity : ComponentActivity() {
         Perf.input("stroke_onto_word")
         val added = intoWord(s, w, shown)
         edit { doc = doc.update(w.id) { withAdded(it as DocWord, listOf(added)) } }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        return true
+    }
+
+    /**
+     * Quotation marks ([ink], on screen) that go in on their own: written late beside a word
+     * already in, or after a pause with no word after them. They join the word they're
+     * beside, on that side (before its first letter, or after its last), as part of its ink.
+     * First by where you wrote that word (a word written in the last two minutes, or one
+     * that shows near the marks); else by where the page shows it. Returns whether they
+     * found a word.
+     */
+    private fun attachQuote(ink: List<InkStroke>): Boolean {
+        val wxh = writtenXh()
+        val raw = shiftedInk(ink, scroll)
+        val rb = Box.of(raw.flatMap { it.points.vecs() }) ?: return false
+        val flow = touchFlow
+        val X = docXf().toDouble()
+        val t0 = ink.minOf { it.points.first().timeMs }
+        var best: Pair<DocWord, QuoteMarks.Side>? = null
+        var bestD = Double.MAX_VALUE
+        for (w in recentWords()) {
+            val letters = w.main.filter { it.points.isNotEmpty() && it.tags[Tags.SYNTHETIC] != "1" }
+            if (letters.isEmpty()) continue
+            val lately = kotlin.math.abs(t0 - letters.maxOf { it.points.last().timeMs }) <= 120_000
+            val shownNear = flow?.placed?.firstOrNull { it.key == w.group.key }?.box?.let { p ->
+                val reach = 1.5 * X * w.size
+                rb.maxX > p.minX - reach && rb.minX < p.maxX + reach && rb.maxY - scroll > p.minY - reach && rb.minY - scroll < p.maxY + reach
+            } == true
+            if (!lately && !shownNear) continue
+            if (!QuoteMarks.high(raw, letters, wxh)) continue
+            val wb = Box.of(letters.flatMap { it.points.vecs() }) ?: continue
+            val side = QuoteMarks.side(rb, wb, wxh) ?: continue
+            val d = if (side == QuoteMarks.Side.BEFORE) wb.minX - rb.centerX else rb.centerX - wb.maxX
+            if (d < bestD) { bestD = d; best = w to side }
+        }
+        val stamp = System.currentTimeMillis().toString()
+        best?.let { (w, side) ->
+            Perf.input("quote_onto_word", "by" to "where_written", "side" to side.name)
+            edit { doc = doc.attachMarks(w.id, raw.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
+            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            return true
+        }
+        // beside a word as the page shows it: moved into that word's ink, at its size
+        val b = Box.of(ink.flatMap { it.points.vecs() }) ?: return false
+        var shown: Pair<DocWord, QuoteMarks.Side>? = null
+        bestD = Double.MAX_VALUE
+        for (p in flow?.placed.orEmpty()) {
+            val w = doc.wordByKey(p.key) ?: continue
+            val wx = X * w.size
+            // up at the top: the marks' bottom above the middle of its small letters
+            if (b.maxY > p.anchorY - 0.4 * wx) continue
+            val side = QuoteMarks.side(b, p.box, maxOf(wx, 0.5 * wxh)) ?: continue
+            val d = if (side == QuoteMarks.Side.BEFORE) p.box.minX - b.centerX else b.centerX - p.box.maxX
+            if (d < bestD) { bestD = d; shown = w to side }
+        }
+        val (w, side) = shown ?: return false
+        val letters = w.written.main.filter { it.points.isNotEmpty() }.ifEmpty { w.written.strokes }
+        val wb = Box.of(letters.flatMap { it.points.vecs() }) ?: return false
+        val fitted = QuoteMarks.fitTo(ink, wb, w.metrics.baseline, w.metrics.xHeight, side, wxh)
+        Perf.input("quote_onto_word", "by" to "where_shown", "side" to side.name)
+        edit { doc = doc.attachMarks(w.id, fitted.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
         return true
     }

@@ -44,6 +44,7 @@ object HeldWords {
         if (pending.isEmpty()) return false
         if (s.isDoodle() != pending.last().isDoodle()) return true
         if (!s.isDoodle() && isMark(s, xh) && nearPending(pending, s, xh)) return false
+        if (quoteSide(pending, s, xh) != null) return false
         val b = Box.of(pending.flatMap { it.points.vecs() }) ?: return false
         val n = Box.of(s.points.vecs()) ?: return false
         val apart = maxOf(n.minX - b.maxX, b.minX - n.maxX)
@@ -61,12 +62,15 @@ object HeldWords {
      * if it's near none of them.
      */
     fun ownerPiece(pieces: List<List<InkStroke>>, s: InkStroke, xh: Double): Int? {
-        if (s.isDoodle() || !isMark(s, xh)) return null
+        if (s.isDoodle()) return null
+        val mark = isMark(s, xh)
+        if (!mark && !QuoteMarks.tick(s, xh)) return null
         val n = Box.of(s.points.vecs()) ?: return null
         var best: Int? = null
         var bestD = Double.MAX_VALUE
         pieces.forEachIndexed { i, piece ->
-            if (!nearPending(piece, s, xh)) return@forEachIndexed
+            // a dot or cross on or beside it; or a quote just before or after it (taller than a dot can be)
+            if (!(mark && nearPending(piece, s, xh)) && quoteSide(piece, s, xh) == null) return@forEachIndexed
             val body = piece.filter { !it.isDoodle() && !isMark(it, xh) }
             val b = Box.of(body.flatMap { it.points.vecs() }) ?: return@forEachIndexed
             // across: how far outside the letters; up and down: only past an i's dot counts
@@ -83,9 +87,89 @@ object HeldWords {
      * writing, or on none of the held ones), else the index of the held piece it's on.
      */
     fun pieceFor(held: List<List<InkStroke>>, pending: List<InkStroke>, s: InkStroke, xh: Double): Int? {
-        if (held.isEmpty() || s.isDoodle() || !isMark(s, xh)) return null
+        if (held.isEmpty() || s.isDoodle()) return null
+        if (!isMark(s, xh) && !QuoteMarks.tick(s, xh)) return null
         if (pending.isNotEmpty() && nearPending(pending, s, xh)) return null
-        return ownerPiece(held, s, xh)
+        // the second tick of a quote that's waiting to see which word it goes with stays with the first
+        if (pending.isNotEmpty() && quoteWith(pending, s, xh)) return null
+        val i = ownerPiece(held, s, xh) ?: return null
+        // just after the newest word, with nothing written since: it may be a quote that opens
+        // the next word, so it waits for that ([placeWaitingQuote]) instead of closing this one now
+        if (pending.isEmpty() && i == held.lastIndex && quoteSide(held[i], s, xh) == QuoteMarks.Side.AFTER) return null
+        return i
+    }
+
+    /** The letters of a piece: not its dots and crosses, not drawings. */
+    private fun body(piece: List<InkStroke>, xh: Double) = piece.filter { !it.isDoodle() && !isMark(it, xh) && it.points.isNotEmpty() }
+
+    /**
+     * Which side of [piece]'s letters [s] sits on as a quotation mark (a tick up at the
+     * top, just before the first letter or just after the last), or null if it isn't one.
+     */
+    fun quoteSide(piece: List<InkStroke>, s: InkStroke, xh: Double): QuoteMarks.Side? = quoteSide(piece, listOf(s), xh)
+
+    fun quoteSide(piece: List<InkStroke>, ticks: List<InkStroke>, xh: Double): QuoteMarks.Side? {
+        val letters = body(piece, xh).filter { it !in ticks }
+        if (letters.isEmpty() || !QuoteMarks.high(ticks, letters, xh)) return null
+        val q = Box.of(ticks.flatMap { it.points.vecs() }) ?: return null
+        val b = Box.of(letters.flatMap { it.points.vecs() }) ?: return null
+        return QuoteMarks.side(q, b, xh)
+    }
+
+    /** Whether [pending] is only quote ticks and [s] is another tick right beside them. */
+    fun quoteWith(pending: List<InkStroke>, s: InkStroke, xh: Double): Boolean {
+        if (pending.size >= 4 || !QuoteMarks.tick(s, xh) || pending.any { !QuoteMarks.tick(it, xh) }) return false
+        val q = Box.of(pending.flatMap { it.points.vecs() }) ?: return false
+        val n = Box.of(s.points.vecs()) ?: return false
+        return n.minX - q.maxX <= 0.8 * xh && q.minX - n.maxX <= 0.8 * xh && n.minY - q.maxY <= 0.5 * xh && q.minY - n.maxY <= 0.5 * xh
+    }
+
+    /**
+     * A quote written just after the newest word waits (on its own, being written or held)
+     * until the next writing ([next], its first stroke) shows which word it goes with
+     * ([QuoteMarks.closesPrevious]): closing the word before, it joins that word's piece;
+     * opening the new writing, it's written with it (moved into [pending] if it was held).
+     * Returns whether a waiting quote was settled.
+     */
+    fun placeWaitingQuote(held: MutableList<MutableList<InkStroke>>, pending: MutableList<InkStroke>, next: InkStroke, xh: Double): Boolean {
+        if (next.isDoodle() || isMark(next, xh) || QuoteMarks.tick(next, xh) && quoteWith(pending, next, xh)) return false
+        val inPending = pending.isNotEmpty()
+        val quote: List<InkStroke> = if (inPending) pending else held.lastOrNull() ?: return false
+        if (quote.isEmpty() || quote.size > 4 || quote.any { !QuoteMarks.tick(it, xh) || it.isDoodle() }) return false
+        val prev = if (inPending) held.lastOrNull() else held.getOrNull(held.size - 2)
+        val prevSide = prev?.let { quoteSide(it, quote, xh) }
+        val q = Box.of(quote.flatMap { it.points.vecs() }) ?: return false
+        val n = Box.of(next.points.vecs()) ?: return false
+        // another mark up at the quote's height (a second quote) isn't the next word
+        if (QuoteMarks.tick(next, xh) && n.maxY <= q.maxY + 0.5 * xh) return false
+        val prevBox = prev?.takeIf { prevSide == QuoteMarks.Side.AFTER }?.let { p -> Box.of(body(p, xh).flatMap { it.points.vecs() }) }
+        if (prevBox != null && QuoteMarks.closesPrevious(q, prevBox, n, xh)) {
+            prev.addAll(quote)
+            if (inPending) pending.clear() else held.removeAt(held.lastIndex)
+            return true
+        }
+        // high on the line the new writing starts, and before it: it opens it
+        if (!inPending && prevBox == null && !QuoteMarks.high(quote, listOf(next), xh)) return false
+        if (!QuoteMarks.closesPrevious(q, prevBox, n, xh) && n.minX >= q.centerX - 0.2 * xh) {
+            if (!inPending) pending.addAll(held.removeAt(held.lastIndex))
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Before everything goes in: a quote still waiting to see if it opens the next word
+     * (nothing came after it) closes the word before it, so it goes in on that word's
+     * side, not on its own after it at the cursor.
+     */
+    fun closeWaitingQuote(held: MutableList<MutableList<InkStroke>>, pending: MutableList<InkStroke>, xh: Double) {
+        val inPending = pending.isNotEmpty()
+        val quote: List<InkStroke> = if (inPending) pending else held.lastOrNull() ?: return
+        if (quote.isEmpty() || quote.size > 4 || quote.any { !QuoteMarks.tick(it, xh) || it.isDoodle() }) return
+        val prev = (if (inPending) held.lastOrNull() else held.getOrNull(held.size - 2)) ?: return
+        if (quoteSide(prev, quote, xh) != QuoteMarks.Side.AFTER) return
+        prev.addAll(quote)
+        if (inPending) pending.clear() else held.removeAt(held.lastIndex)
     }
 
     /** What happens to new writing after a stroke. */

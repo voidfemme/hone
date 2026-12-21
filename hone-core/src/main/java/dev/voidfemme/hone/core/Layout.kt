@@ -82,6 +82,8 @@ data class LayoutParams(
      * median stroke, and every mark then looked like a letter of its own, a stray ".".
      */
     val minUnit: Double = 0.0,
+    /** Marks floating just over a line (quotes, a 5's flag) join it ([Layout.liftMarks]); off only to compare with before. */
+    val liftMarks: Boolean = true,
 )
 
 object Layout {
@@ -112,7 +114,8 @@ object Layout {
 
         // ---- lines: find bands of ink by height, then give each stroke to its nearest band
         val core = main.associateWith { median(it.points.map { p -> p.y.toDouble() }) }
-        val groups = findLines(main, core, unit)
+        val lifted = HashSet<InkStroke>()
+        val groups = findLines(main, core, unit).let { if (params.liftMarks) liftMarks(it, boxes, unit, lifted) else it }
 
         // ---- dots and crosses join the line they sit above (or within)
         val lineMinors = groups.map { ArrayList<InkStroke>() }
@@ -134,11 +137,14 @@ object Layout {
 
         // ---- per line: metrics, then marks written as their own strokes, then words
         val lines = groups.mapIndexed { gi, g ->
-            var metrics = Metrics.estimate(g.map { it.points.vecs() }, unit)
+            // marks lifted onto this line ([liftMarks]) don't count towards its size or baseline
+            val own = g.filter { it !in lifted }.ifEmpty { g }
+            var metrics = Metrics.estimate(own.map { it.points.vecs() }, unit)
             val (marks, body) = g.partition { isMark(it, metrics) }
             val letters = if (body.isEmpty()) g else body
             if (marks.isNotEmpty() && body.isNotEmpty()) {
-                metrics = Metrics.estimate(letters.map { it.points.vecs() }, unit)   // measured without the marks
+                val measured = letters.filter { it !in lifted }.ifEmpty { letters }
+                metrics = Metrics.estimate(measured.map { it.points.vecs() }, unit)   // measured without the marks
             }
             val minors = lineMinors[gi] + if (body.isEmpty()) emptyList() else marks
             TextLine(splitWords(letters, minors, boxes, metrics, params), metrics)
@@ -161,6 +167,58 @@ object Layout {
         val mid = median(pts.map { it.y })
         val inBand = pts.count { kotlin.math.abs(it.y - mid) <= 0.8 * unit }
         return inBand >= 0.45 * pts.size
+    }
+
+    /**
+     * Quotation marks, a 5's flag, accents: short strokes written over a line can make a
+     * thin band of their own in the profile, and that band became a line of its own, put
+     * in before the words it sits over (the quotes of "Type a width" went in as `" "`
+     * ahead of all three words). A band of nothing but a few such marks, sitting just
+     * above a line of letters (its bottom clear of that line's baseline, and no higher
+     * than two of its letters above it, or reaching down past the top of its tallest
+     * letters), joins that line. The strokes that moved are
+     * added to [lifted].
+     */
+    internal fun liftMarks(
+        groups: List<MutableList<InkStroke>>, boxes: Map<InkStroke, Box>, unit: Double, lifted: MutableSet<InkStroke>,
+    ): List<MutableList<InkStroke>> {
+        if (groups.size < 2) return groups
+        val out = groups.map { ArrayList(it) }
+        val metrics = out.map { g -> Metrics.estimate(g.map { it.points.vecs() }, unit) }
+        for (gi in out.indices) {
+            val g = out[gi]
+            if (g.isEmpty() || g.size > 10) continue
+            val gb = g.map { boxes.getValue(it) }.reduce { a, b -> a.union(b) }
+            var best = -1
+            var bestRise = Double.MAX_VALUE
+            for (li in out.indices) {
+                val l = out[li]
+                if (li == gi || l.isEmpty() || l.any { it in lifted }) continue
+                val m = metrics[li]
+                val u = m.xHeight
+                if (u <= 0) continue
+                // a line of letters: something on it as tall as a letter
+                if (l.none { boxes.getValue(it).height >= 0.6 * u }) continue
+                // marks: short, and none spanning more than a letter's height
+                if (g.any { s -> boxes.getValue(s).let { it.height > 1.3 * u || it.width > 3.0 * u } } || gb.height > 1.5 * u) continue
+                val lb = l.map { boxes.getValue(it) }.reduce { a, b -> a.union(b) }
+                if (gb.maxX < lb.minX - 2 * u || gb.minX > lb.maxX + 2 * u) continue
+                // how far the marks' bottom sits above that line's baseline: clear of it, not a line higher
+                val rise = m.baseline.y(gb.centerX) - gb.maxY
+                // or, where one long stroke leaves the baseline unsure (a capital, joined-up letters):
+                // the marks reach down past the top of its tallest letters, and stay above their middle
+                val mid = median(l.flatMap { st -> st.points.map { it.y.toDouble() } })
+                val within = gb.maxY >= lb.minY - 0.5 * u && gb.maxY <= mid - 0.2 * u
+                if (!within && (rise < 0.3 * u || rise > 2.0 * u)) continue
+                if (gb.maxY > mid) continue
+                if (rise < bestRise) { bestRise = rise; best = li }
+            }
+            if (best < 0) continue
+            out[best].addAll(g)
+            lifted.addAll(g)
+            g.clear()
+        }
+        return out.filter { it.isNotEmpty() }
     }
 
     /**
