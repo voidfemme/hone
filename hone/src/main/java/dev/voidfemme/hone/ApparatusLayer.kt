@@ -19,6 +19,7 @@ import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.apparatus.ApparatusConfig
 import dev.voidfemme.hone.core.apparatus.ApparatusEngine
 import dev.voidfemme.hone.core.apparatus.InputDevice
+import dev.voidfemme.hone.core.apparatus.LineSnapper
 import dev.voidfemme.hone.core.apparatus.Mode
 import dev.voidfemme.hone.core.apparatus.TAU_F
 import dev.voidfemme.hone.core.apparatus.Vec2
@@ -75,6 +76,12 @@ class ApparatusLayer(context: Context) : View(context) {
     var onCursorStretch: ((ratio: Float, done: Boolean) -> Unit)? = null
     /** A line the apparatus drew (pen on the triangle or the carriage), in this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
+    /**
+     * Compass mode (the triangle out): the drawn lines the red ring settles on. Given where the
+     * ring's centre would go and how far it reaches (this view's px), where it settles (a
+     * crossing first), or null. Unset: no snapping.
+     */
+    var snapLines: ((at: PointF, radius: Float) -> LineSnapper.Snap?)? = null
 
     // ---------- voidfemme's notes, 12/20: the red dot's menu, typed width, two-finger resize ----------
 
@@ -196,6 +203,12 @@ class ApparatusLayer(context: Context) : View(context) {
         // it can hold the focus when a field lets the cursor go, so no other field takes it; it shows no focus mark
         defaultFocusHighlightEnabled = false
         engine.ink.onStrokeEnd = { pts -> finished += pts.toList() }
+        // compass mode: the tip's copy of the line goes into the document the same way
+        engine.tipInk.onStrokeEnd = { pts -> finished += pts.toList() }
+        engine.snapper = { at, r ->
+            snapLines?.invoke(PointF(at.x * density, at.y * density), r * density)
+                ?.let { LineSnapper.Snap(it.x / density, it.y / density, it.kind) }
+        }
     }
 
     /** Fixed physics steps, then the host's caret. */
@@ -208,6 +221,7 @@ class ApparatusLayer(context: Context) : View(context) {
             val done = finished.toList()
             finished.clear()
             engine.ink.dropFinished()
+            engine.tipInk.dropFinished()
             for (s in done) if (s.size >= 2) onInk?.invoke(s.map { PointF(it.x * density, it.y * density) })
         }
     }
@@ -972,15 +986,29 @@ class ApparatusLayer(context: Context) : View(context) {
         polygon(canvas, kin.triangleVertices(pose), body)
         // hinge markers where a bar meets the page's edge
         for (bar in engine.bars) if (bar.anchored) canvas.drawCircle(bar.hinge.x, bar.hinge.y, 2.5f, red)
-        // red pivot: solid when free, a hollow carriage when it rides a hinge or carries a pen
+        // red pivot: solid when free, a hollow carriage when it rides a hinge or carries a pen,
+        // a ring in compass mode (the triangle out) so the lines under it show through
         val r = kin.pivotRadius(pose)
         if (engine.ringHollow) {
-            val w = r * 0.3f
+            val compass = engine.compass
+            val w = r * (if (compass) 0.22f else 0.3f)
             ring.strokeWidth = w
             canvas.drawCircle(pose.pivot.x, pose.pivot.y, r - w / 2f, ring)
-            red.alpha = 0x99
-            canvas.drawCircle(pose.pivot.x, pose.pivot.y, 1.2f, red)
-            red.alpha = 0xff
+            val snap = engine.snapped
+            if (snap != null) {
+                // settled on a line: the centre mark is solid; on a crossing, a fine cross too
+                canvas.drawCircle(pose.pivot.x, pose.pivot.y, 1.4f, red)
+                if (snap.kind == LineSnapper.SnapKind.CROSSING) {
+                    ring.strokeWidth = 0.6f
+                    val c = r - w
+                    canvas.drawLine(pose.pivot.x - c, pose.pivot.y, pose.pivot.x + c, pose.pivot.y, ring)
+                    canvas.drawLine(pose.pivot.x, pose.pivot.y - c, pose.pivot.x, pose.pivot.y + c, ring)
+                }
+            } else {
+                red.alpha = 0x99
+                canvas.drawCircle(pose.pivot.x, pose.pivot.y, 1.2f, red)
+                red.alpha = 0xff
+            }
         } else {
             canvas.drawCircle(pose.pivot.x, pose.pivot.y, r, red)
         }
@@ -1043,7 +1071,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     /** The line being drawn right now (finished ones go into the document). */
     private fun drawInk(canvas: Canvas) {
-        val strokes = engine.ink.strokes
+        val strokes = engine.ink.strokes + engine.tipInk.strokes
         if (strokes.isEmpty()) return
         ink.color = inkColour
         ink.strokeWidth = inkWidth / density

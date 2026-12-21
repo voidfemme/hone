@@ -93,6 +93,13 @@ class ApparatusEngine {
     val ink = InkModel()
 
     /**
+     * Compass mode's second line (voidfemme, 12/20): while the pen on the red ring draws, the
+     * triangle's tip draws the same movement as a duplicate. Kept apart from [ink] because the
+     * two lines are drawn at the same time.
+     */
+    val tipInk = InkModel()
+
+    /**
      * Pages with no text to put a caret in (Samples, Ink analysis) turn this off: a tap on the red
      * dot then does nothing there. The red dot is never given another job.
      */
@@ -202,7 +209,7 @@ class ApparatusEngine {
     val anchoredCount get() = bars.count { it.anchored }
 
     val ringHollow: Boolean
-        get() = when (visualMode) {
+        get() = if (compass) true else when (visualMode) {
             Mode.C, Mode.D -> cursorT < 0.4f
             Mode.B1 -> drag?.device == InputDevice.STYLUS
             else -> false
@@ -215,6 +222,45 @@ class ApparatusEngine {
     val techFade: Float get() = unfold.value.coerceIn(0f, 1f) * (1f - cursorT * 4f).coerceIn(0f, 1f)
 
     val detentCount get() = Cfg.detentCount(triExt.target)
+
+    // ------------------------------------------------------------------
+    // Compass mode (voidfemme, 12/20)
+    // ------------------------------------------------------------------
+    //
+    // With the triangle pulled out on the page, the apparatus is a compass and a duplicator:
+    //  - the red dot is drawn as a ring, so the lines under it show through;
+    //  - the pen on the ring carries the whole apparatus and draws under itself, and the
+    //    triangle's tip draws the same line again where it is (a copy, offset by the triangle);
+    //  - carried by pen or finger, the ring settles on drawn lines under it, on a crossing first.
+    // A tap on the ring (pen or finger) still puts everything away, as everywhere else: the
+    // red dot gets no new tap. Only a pen that moves draws.
+
+    /** The triangle is pulled out and the apparatus is open on a page it can draw on. */
+    val compass: Boolean
+        get() = drawsInk && unfold.target >= 0.5f && triExt.target >= Cfg.TRIANGLE_OUT &&
+            (mode == Mode.B || mode == Mode.B1 || mode == Mode.C || mode == Mode.D)
+
+    /**
+     * The drawn lines the ring can settle on: given where the red dot's centre would go and how
+     * far it reaches (workspace units), the point it settles on, or null to stay where it's put.
+     * Null (the default) means nothing to snap to.
+     */
+    var snapper: ((at: Vec2, radius: Float) -> LineSnapper.Snap?)? = null
+
+    /** What the ring is settled on right now while it's carried (for drawing), or null. */
+    var snapped: LineSnapper.Snap? = null
+        private set
+
+    /** Where the ring wants to go with snapping applied: on a line (a crossing first) under it, if any. */
+    private fun snapTo(want: Vec2): Vec2 {
+        val find = snapper
+        if (find == null || !compass) { snapped = null; return want }
+        // once on a line it holds on a little further, so it doesn't flicker on and off at the ring's edge
+        val reach = kin.pivotRadius(targetPose()) * (if (snapped != null) Cfg.SNAP_HOLD else 1f)
+        val s = find(want, reach)
+        snapped = s
+        return if (s == null) want else Vec2(s.x, s.y)
+    }
 
     // ------------------------------------------------------------------
     // Cursor mode
@@ -398,6 +444,8 @@ class ApparatusEngine {
     /** Lets go of the current press without it counting as a tap (a long press the host handled). */
     fun cancelPointer() {
         drag = null
+        snapped = null
+        inkTrail = false
         evaluateState()
     }
 
@@ -623,6 +671,11 @@ class ApparatusEngine {
     /** Returns true if the press grabbed a part of the apparatus. */
     fun pointerDown(p: Vec2, device: InputDevice): Boolean {
         if (bounds == null) return false
+        if (inkTrail) {
+            // a new press: the line still catching up ends here
+            inkTrail = false
+            ink.endStroke(); tipInk.endStroke(); inkSource = null
+        }
         val target = hitTest(p, device) ?: return false
         if (mode == Mode.A && target != DragTarget.PIVOT) return false
         if (mode == Mode.C && target == DragTarget.TRIANGLE) return false      // locked in C
@@ -663,6 +716,9 @@ class ApparatusEngine {
     fun pointerUp() {
         val d = drag
         drag = null
+        snapped = null
+        // the red dot lags the pen a little: the line goes on until it has caught up with where the pen lifted
+        if (inkSource == InkSource.PIVOT) inkTrail = true
         if (d != null && d.target == DragTarget.PIVOT && d.travel < Cfg.tapSlop(d.device) && pivotPressCanTap(d)) {
             // voidfemme: pulled out, a tap puts everything away (the closed apparatus, mid-page);
             // closed or in the tray, a tap makes it the cursor; a tap on the cursor brings it back.
@@ -721,7 +777,8 @@ class ApparatusEngine {
     private fun movePivot(d: DragSession, p: Vec2) {
         when (mode) {
             Mode.A, Mode.B, Mode.CURSOR -> translate(d, p)
-            Mode.B1 -> if (d.device == InputDevice.STYLUS) slideAlongBars(d, p) else translate(d, p)
+            // compass mode: the pen carries it all (and draws); otherwise a pen slides the red dot along the bars
+            Mode.B1 -> if (d.device == InputDevice.STYLUS && !compass) slideAlongBars(d, p) else translate(d, p)
             Mode.C -> swing(p)
             Mode.D -> slideBetweenHinges(p)
         }
@@ -729,7 +786,8 @@ class ApparatusEngine {
 
     private fun translate(d: DragSession, p: Vec2) {
         val pose = targetPose()
-        pivot.target = clampTranslation(p + d.grabOffset, pose)
+        val want = if (mode == Mode.B || mode == Mode.B1) snapTo(p + d.grabOffset) else p + d.grabOffset
+        pivot.target = clampTranslation(want, pose)
     }
 
     /**
@@ -1163,13 +1221,24 @@ class ApparatusEngine {
         }
     }
 
+    /** The pen lifted off the red dot while it drew: the line goes on until the dot has caught up. */
+    private var inkTrail = false
+
     private fun currentInkSource(): InkSource? {
-        if (!drawsInk) return null
-        val d = drag ?: return null
+        if (!drawsInk) { inkTrail = false; return null }
+        val d = drag
+        if (d == null) {
+            if (!inkTrail) return null
+            if (pivot.value.distanceTo(pivot.target) < 0.1f && pivot.velocity.length() < 1f) { inkTrail = false; return null }
+            return InkSource.PIVOT
+        }
         if (d.device != InputDevice.STYLUS) return null
         return when {
             d.target == DragTarget.PIVOT && (mode == Mode.C || mode == Mode.D) -> InkSource.PIVOT
             d.target == DragTarget.PIVOT && mode == Mode.B1 && Cfg.B1_STYLUS_DRAWS -> InkSource.PIVOT
+            // compass mode: the pen carrying the ring draws, once it has moved (a tap still puts it away)
+            d.target == DragTarget.PIVOT && compass && (mode == Mode.B || mode == Mode.B1) &&
+                d.travel >= Cfg.tapSlop(d.device) -> InkSource.PIVOT
             d.target == DragTarget.TRIANGLE && d.gesture == TriangleGesture.STYLUS &&
                 (mode == Mode.B || mode == Mode.D) -> InkSource.TIP
             else -> null
@@ -1179,16 +1248,25 @@ class ApparatusEngine {
     /** Ink follows the real (moving) instrument, not the pointer, so it draws what the apparatus draws. */
     private fun recordInk() {
         val src = currentInkSource()
+        // compass mode: the tip draws a copy of what the red ring draws
+        val dup = src == InkSource.PIVOT && compass && Cfg.COMPASS_DUPLICATES
         if (src == null) {
+            // the line under the pen first, then its copy
             if (inkSource != null) ink.endStroke()
+            if (tipInk.isOpen) tipInk.endStroke()
             inkSource = null
             return
         }
+        if (!dup && tipInk.isOpen) tipInk.endStroke()
         val pt = when (src) {
             InkSource.PIVOT -> pivot.value
             InkSource.TIP -> kin.tip(currentPose())
         }
         if (src != inkSource) ink.beginStroke(pt) else ink.addPoint(pt)
+        if (dup) {
+            val tip = kin.tip(currentPose())
+            if (!tipInk.isOpen) tipInk.beginStroke(tip) else tipInk.addPoint(tip)
+        }
         inkSource = src
     }
 

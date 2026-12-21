@@ -7,3 +7,4 @@ fun assertEquals(expected: Float, actual: Float, absoluteTolerance: Float, messa
 fun assertTrue(actual: Boolean, message: String? = null) = org.junit.Assert.assertTrue(message, actual)
 fun assertFalse(actual: Boolean, message: String? = null) = org.junit.Assert.assertFalse(message, actual)
 fun <T : Any> assertNotNull(actual: T?, message: String? = null): T { org.junit.Assert.assertNotNull(message, actual); return actual!! }
+fun assertNull(actual: Any?, message: String? = null) = org.junit.Assert.assertNull(message, actual)

@@ -54,6 +54,11 @@ object ApparatusConfig {
     // A tap on the red dot puts things away when the triangle is out at least this far (or a bar is out, or on a wall).
     const val TRIANGLE_OUT = 6f
 
+    // Compass mode (triangle out): the tip draws a copy of the pen's line on the red ring.
+    const val COMPASS_DUPLICATES = true
+    // Snapping: the ring settles on lines within its own radius; once on one, it holds on to this many times that.
+    const val SNAP_HOLD = 1.25f
+
     // Two-finger resize: how small and how big the apparatus can be, against its tray size.
     const val RESIZE_MIN = 0.5f
     const val RESIZE_MAX = 4f

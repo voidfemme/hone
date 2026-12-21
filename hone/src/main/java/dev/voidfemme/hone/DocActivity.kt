@@ -1369,6 +1369,7 @@ class DocActivity : ComponentActivity() {
             }
         }
         onInk = { pts -> apparatusStroke(pts) }
+        snapLines = { at, r -> compassSnap(at, r) }
         // voidfemme (12/20): the calipers read from outer face to outer face, in px, cm and inches;
         // tap the reading (or the folded apparatus) to type a width; hold the red dot for its menu
         outerJaws = true
@@ -1512,6 +1513,32 @@ class DocActivity : ComponentActivity() {
                 doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer())
             }
         }
+    }
+
+    // ---------- compass mode: the red ring settles on drawn lines ----------
+
+    /** The layout [compassLines] was built from; a new layout builds it again (only when it's asked for). */
+    private var compassLinesFor: Laid? = null
+    private var compassLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
+
+    /**
+     * Where the ring (its centre at [at], reaching [r], the apparatus layer's px) settles on the
+     * page's drawn lines: drawings and table lines, not handwriting or pictures. A crossing wins.
+     */
+    private fun compassSnap(at: android.graphics.PointF, r: Float): dev.voidfemme.hone.core.apparatus.LineSnapper.Snap? {
+        val l = laid ?: return null
+        if (compassLinesFor !== l) {
+            compassLinesFor = l
+            compassLines = dev.voidfemme.hone.core.apparatus.LineSnapper(l.strokes.filter { s ->
+                val kind = s.tags[Tags.KIND]
+                s.points.size >= 2 && (kind == Tags.DOODLE || kind == Tags.TABLE)
+            }.map { s -> FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } })
+        }
+        val lines = compassLines ?: return null
+        // the ink is drawn at its page position less the scroll
+        val o = rectIn(docInk)
+        val s = lines.snap(at.x - o.left, at.y - o.top + scroll, r) ?: return null
+        return dev.voidfemme.hone.core.apparatus.LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
     }
 
     /** A line drawn with the apparatus: it joins the document as a drawing, like a line drawn in Draw. */
