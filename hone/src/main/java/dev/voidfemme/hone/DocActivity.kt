@@ -3708,7 +3708,7 @@ class DocActivity : ComponentActivity() {
     private fun onRead(res: Result<Engine.ReadResult>, read: Doc) {
         val r = res.getOrNull() ?: return status("Reading failed: ${res.exceptionOrNull()?.message}")
         if (read.id != doc.id || loading != null) return
-        if (engine.modelStatus.values.none { it == "ready" }) {
+        if (engine.mlKit && engine.modelStatus.values.none { it == "ready" }) {
             modelStatus = engine.modelStatus
             return status("Recognition models aren't ready: ${engine.modelStatus}")
         }

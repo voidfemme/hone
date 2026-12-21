@@ -99,6 +99,7 @@ object HoneConf {
             { it.wordRecognizer },
             { p, v -> v.lowercase().takeIf { it in dev.voidfemme.hone.core.WordRecognizers.names }?.let { p.wordRecognizer = it; OK } ?: "elastic, direction or dtw" },
             Effect.NONE, ValueSpec.Choice(dev.voidfemme.hone.core.WordRecognizers.names.map { ValueSpec.Option(it) })),
+        boolSetting("ml-kit", "use Google's ML Kit to read handwriting; off leaves only your own samples, so words you have fewer than 3 samples of mostly stay unread", { it.mlKit }, { p, v -> p.mlKit = v }, Effect.NONE),
         boolSetting("spell-guess", "spell check when guessing misread words (word list and words you've added)", { it.spellGuess }, { p, v -> p.spellGuess = v }, Effect.NONE),
         boolSetting("vary-typed-letters", "typed words use a different take of each letter", { it.sp.getBoolean("typedVariation", true) }, { p, v -> p.sp.edit().putBoolean("typedVariation", v).apply() }, Effect.NONE),
         Setting("type-font", "how typed words are set (${fonts.joinToString(" | ")})", { it.typeFont },

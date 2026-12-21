@@ -437,8 +437,9 @@ class Engine private constructor(context: Context) {
      * only reads new words.
      */
     fun read(doc: Doc, area: Pair<Float, Float>?, learn: Boolean, yieldToUser: Boolean = false, reread: Boolean = false): ReadResult {
-        if (reader.readyLanguages.isEmpty()) modelStatus = reader.prepare(download = true)
-        if (reader.readyLanguages.isEmpty()) return ReadResult(emptyMap(), 0, 0, 0)
+        val useMlKit = mlKit   // one answer for the whole read
+        if (useMlKit && reader.readyLanguages.isEmpty()) modelStatus = reader.prepare(download = true)
+        if (useMlKit && reader.readyLanguages.isEmpty()) return ReadResult(emptyMap(), 0, 0, 0)
         val out = HashMap<Long, WordText>()
         val splits = HashMap<Long, List<DocWord>>()
         val pre = HashMap<String, String>()   // text so far, per language
@@ -495,7 +496,7 @@ class Engine private constructor(context: Context) {
                 val g = w.group
                 // also read without the lead-in your cursive starts words with ("ammon" was "common")
                 val trimmed = LeadIn.trim(g.strokes, w.metrics.xHeight)
-                val readings = reader.read(g.strokes, pre, area, trimmed)
+                val readings = if (useMlKit) reader.read(g.strokes, pre, area, trimmed) else emptyList()
                 val ink = WordInk.from(g, w.metrics)
                 val lib = library()
                 val symbolInk = { WordInk.withSymbols(g, w.metrics) }
@@ -535,7 +536,8 @@ class Engine private constructor(context: Context) {
                     null
                 } else if (choice == null) {
                     handsOff++
-                    WordText(null, null, 0.0, alts = altsOf(readings))
+                    // without ML Kit, reading again must not blank a word that already says something
+                    w.text?.takeIf { !useMlKit && it.text != null } ?: WordText(null, null, 0.0, alts = altsOf(readings))
                 } else {
                     // only clear fits teach the library: an unsure guess may be the wrong word
                     // nor do spelling guesses, nor a list number that was read as a letter ("t." for "1.")
@@ -1114,6 +1116,11 @@ class Engine private constructor(context: Context) {
         java.io.File(appContext.filesDir, "custom-words.txt").writeText(dictionary().customTsv())
     }
 
+    /** Whether ML Kit reads words too (ml-kit in hone.conf). Off: only your own samples. */
+    var mlKit: Boolean
+        get() = settings.getBoolean("mlKit", true)
+        set(v) = settings.edit().putBoolean("mlKit", v).apply()
+
     /** Spell check: misread words are guessed from the word list and your added words too (on unless you turn it off). */
     var spellGuess: Boolean
         get() = settings.getBoolean("spellGuess", true)
@@ -1151,7 +1158,7 @@ class Engine private constructor(context: Context) {
      * material for seeing which of your words get misread and how.
      */
     /** Which matcher produced a reading, for the debug recognition log: a plain string, another matcher sets its own. */
-    private val MATCHER: String get() = "mlkit+align+$wordRecognizerName"
+    private val MATCHER: String get() = (if (mlKit) "mlkit+" else "") + "align+$wordRecognizerName"
 
     private fun logCorrection(docId: String, w: DocWord, now: List<String>) {
         val line = org.json.JSONObject()

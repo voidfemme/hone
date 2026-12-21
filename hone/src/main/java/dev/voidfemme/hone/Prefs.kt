@@ -70,6 +70,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("typeWeight", 0.4f)
         set(v) = sp.edit().putFloat("typeWeight", v).apply()
 
+    /** Ask Google's ML Kit what a word says, as well as Hone's own matching. */
+    var mlKit: Boolean
+        get() = sp.getBoolean("mlKit", true)
+        set(v) = sp.edit().putBoolean("mlKit", v).apply()
+
     /** Whole-word forms are only kept for words in the word list (on unless you turn it off). */
     var dictionaryOnly: Boolean
         get() = sp.getBoolean("dictionaryOnly", true)
