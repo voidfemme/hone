@@ -574,7 +574,10 @@ class SamplesActivity : ComponentActivity() {
             val after = ls[b.second]
             val lo = before.start + if (before.status == LetterStatus.MISSING) 0 else 1
             val hi = after.end - if (after.status == LetterStatus.MISSING) 0 else 1
-            return lo..hi
+            // a letter not found at the end of the word starts (and ends) one past its last point:
+            // dragging toward it ran off the ink (the crash on Check). Only real points.
+            val last = parts[b.first].ink.size - 1
+            return maxOf(0, lo)..minOf(hi, last)
         }
 
         override fun onDraw(c: Canvas) {
@@ -640,6 +643,7 @@ class SamplesActivity : ComponentActivity() {
                         // the one of the stacked dots that can move toward the finger
                         val p = parts[stacked[0].first]
                         val cur = p.letters[stacked[0].second].start
+                        if (p.ink.size == 0) return true
                         val target = (0 until p.ink.size).minBy { j -> hypot(p.ink.points[j].x - px, p.ink.points[j].y - py) }
                         dragging = stacked.firstOrNull { b -> if (target < cur) range(b).first < cur else range(b).last > cur } ?: stacked[0]
                     }
@@ -647,7 +651,7 @@ class SamplesActivity : ComponentActivity() {
                     val p = parts[b.first]
                     val r = range(b)
                     if (r.first <= r.last) {
-                        val cur = p.letters[b.second].start
+                        val cur = p.letters[b.second].start.coerceIn(0, p.ink.size - 1)
                         // Nearest to the finger, but travelling along the ink costs half as much
                         // as crossing to another pass of the line, so the dot follows the stroke
                         // through loops and crossings instead of jumping (a pen lift costs nothing).

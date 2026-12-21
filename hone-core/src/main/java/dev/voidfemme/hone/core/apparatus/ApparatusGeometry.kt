@@ -37,6 +37,11 @@ object ApparatusGeometry {
     // air from both bars (the compact tray pose has 8 units, the open pose 12, so this only ever
     // bites when the triangle is turned toward a bar or a bar is flat on a wall).
     const val TRIANGLE_BAR_GAP = 3f
+
+    // The text cursor's thin form (voidfemme, 12/21: "twice as thin as it is now", with more room for the
+    // text to its left): the closed bars, the red dot and the triangle all keep this share of their
+    // width (12 units across instead of 24), and the red dot rides up to the top of the bars.
+    const val CURSOR_SLIM = 0.5f
 }
 
 /**

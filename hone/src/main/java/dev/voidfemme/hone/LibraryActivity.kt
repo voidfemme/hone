@@ -72,6 +72,10 @@ class LibraryActivity : ComponentActivity() {
     private var samples: List<LetterSample> = emptyList()
     private var wordForms: List<Pair<String, Int>> = emptyList()
     private var wordSamples: List<WordSample> = emptyList()
+    /** Where the grid sits: a letter sample opens over it ([LetterTrimPanel]). */
+    private lateinit var gridFrame: FrameLayout
+    /** The sample open for trimming, if one is. */
+    private var trimPanel: View? = null
     /** What the last delete took, for Undo. */
     private var undoLetters: List<LetterSample> = emptyList()
     private var undoWords: List<WordSample> = emptyList()
@@ -91,11 +95,11 @@ class LibraryActivity : ComponentActivity() {
             }
         }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (!controls.back()) { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true } }
+            override fun handleOnBackPressed() { if (trimPanel != null) { closeTrim(); return }; if (!controls.back()) { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true } }
         })
         val bar = Ui.bar(this).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
-            addView(Icons.button(context, "back", "Back") { if (grid.editing) stopEditing() else if (screen == Screen.LETTER) showLetters() else if (screen == Screen.WORD) showWords() else finish() })
+            addView(Icons.button(context, "back", "Back") { if (trimPanel != null) closeTrim() else if (grid.editing) stopEditing() else if (screen == Screen.LETTER) showLetters() else if (screen == Screen.WORD) showWords() else finish() })
             addView(Ui.divider(context))
             addView(Ui.button(context, "Letters") { showLetters() })
             addView(Ui.button(context, "Words") { showWords() })
@@ -131,6 +135,7 @@ class LibraryActivity : ComponentActivity() {
             addView(header)
             addView(search, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dpi(context, 12f); rightMargin = Ui.dpi(context, 12f) })
             addView(controls.wrap(FrameLayout(context).apply {
+                gridFrame = this
                 addView(PaperView(context), FrameLayout.LayoutParams(-1, -1))
                 addView(ScrollView(context).apply {
                     addView(grid)
@@ -231,7 +236,7 @@ class LibraryActivity : ComponentActivity() {
         when (screen) { Screen.LETTERS -> renderLetters(); Screen.WORDS -> renderWords(); else -> {} }
     }
 
-    private fun showLetter(char: String) {
+    private fun showLetter(char: String, note: String? = null) {
         screen = Screen.LETTER; showing = char
         grid.wide = false
         val withHeat = heat
@@ -247,7 +252,7 @@ class LibraryActivity : ComponentActivity() {
             val name = describe(char)
             val shares = if (alikes.isEmpty()) "" else " Shares forms with ${alikes.sorted().joinToString(", ") { "“$it” (${describe(it)})" }}."
             if (!grid.editing) header.text = "“$char”, $name: ${ss.size} sample(s), ${ts.size} form(s).$shares First: all samples over the average. " +
-                "Each sample shows the word it came from (✓: you checked it). Long-press to edit."
+                "Each sample shows the word it came from (✓: you checked it). Tap one to see where it was written and trim it; long-press to edit."
             if (withHeat && !grid.editing) header.text = "“$char” heat map. First: your forms, hot where your samples disagree. " +
                 "Then each sample, hot where it sits far from its form; the number is how far it moves the form (in x-heights ÷ 1000) compared with leaving it out."
             // per sample: its form's influence and its index there
@@ -271,9 +276,55 @@ class LibraryActivity : ComponentActivity() {
                         heat = listOf(inf.pointPull[k].map { it / pointTop }.toDoubleArray()) + s.marks.map { null })
                 }
             }
-            grid.onTap = { i -> if (grid.editing && i > 0) { grid.selected = grid.selected.let { if (i in it) it - i else it + i }; buttons() } }
+            note?.let { header.text = it + " " + header.text }
+            grid.onTap = { i ->
+                if (grid.editing && i > 0) { grid.selected = grid.selected.let { if (i in it) it - i else it + i }; buttons() }
+                else if (!grid.editing && i > 0) samples.getOrNull(i - 1)?.let { openTrim(it) }
+            }
             buttons()
         }
+    }
+
+    // ---------------- one sample: where it was written, and trimming it ----------------
+
+    /** Finds the word [s] was cut from and opens it over the grid, to trim. */
+    private fun openTrim(s: LetterSample) {
+        val char = showing ?: return
+        val what = s.word.ifEmpty { s.source }
+        busy.run(engine, "Finding “$what”…", { engine.findOrigin(s) }, name = "engine.letter_origin") { res ->
+            val o = res.getOrNull()
+            if (o == null) {
+                header.text = when {
+                    s.source == "merged" -> "That one is an average of several samples (Merge), so it has no one word to trim it on."
+                    s.word.isEmpty() -> "That sample is older than the app keeping which word a letter came from, so its word can't be found."
+                    else -> "Couldn't find “${s.word}” in ${if (s.source == "prompt") "the Samples lines you accepted" else "its document"} any more (deleted, or written over)."
+                }
+                return@run
+            }
+            val panel = LetterTrimPanel(this, o,
+                onSave = { a, b, say ->
+                    busy.run(engine, "Saving “$char”…", { engine.saveTrim(o, a, b) }, name = "engine.save_trim") { r ->
+                        if (r.getOrNull() == null) { say("Couldn't save that: pick at least a little ink for the letter."); return@run }
+                        closeTrim()
+                        showLetter(char, "Saved the trimmed “$char” in place of the old sample (marked ✓).")
+                    }
+                },
+                onOpenDoc = { id, word ->
+                    startActivity(android.content.Intent(this, DocActivity::class.java)
+                        .putExtra(DocActivity.DOC, id).putExtra(DocActivity.WORD, word)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                },
+                onClose = { closeTrim() },
+            )
+            // under the busy cover (the frame's last child), over everything else
+            gridFrame.addView(panel, gridFrame.childCount - 1, FrameLayout.LayoutParams(-1, -1))
+            trimPanel = panel
+        }
+    }
+
+    private fun closeTrim() {
+        trimPanel?.let { gridFrame.removeView(it) }
+        trimPanel = null
     }
 
     // ---------------- alphabets and look-alikes ----------------

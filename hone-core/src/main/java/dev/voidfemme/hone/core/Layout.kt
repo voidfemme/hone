@@ -100,12 +100,15 @@ object Layout {
         for (s in rest) {
             val b = boxes.getValue(s)
             when {
-                !s.isMarkedText() && b.height > params.doodleHeight * unit -> unsure.add(s)
+                !s.isMarkedText() && b.height > params.doodleHeight * unit && !wordLike(s, b, unit) -> unsure.add(s)
                 max(b.width, b.height) < 0.45 * unit -> minor.add(s)          // dots
                 b.height < 0.3 * unit && b.width < 2.0 * unit -> minor.add(s)  // t-crosses, dashes
                 else -> main.add(s)
             }
         }
+        // nothing but small marks, and one of them more than a dot (a lone dash, a bullet's "-",
+        // a ":" written after a pause): they are writing, not a drawing with no line to sit on
+        if (main.isEmpty() && minor.isNotEmpty()) { main.addAll(minor); minor.clear() }
 
         // ---- lines: find bands of ink by height, then give each stroke to its nearest band
         val core = main.associateWith { median(it.points.map { p -> p.y.toDouble() }) }
@@ -142,6 +145,22 @@ object Layout {
         }.sortedBy { it.metrics.baseline.y(it.box.centerX) }
 
         return PageLayout(lines, doodles, unsure)
+    }
+
+    /**
+     * A stroke taller than letters usually are that is still writing: joined-up letters
+     * with a loop above and below in one stroke (an "f", "fly", "gh"), which reached 4 to 5
+     * x-heights in your writing and went in as a drawing. Most of its ink runs along one
+     * band the height of small letters, and it runs across, not up: a drawn circle, box or
+     * upright line spreads its ink over its whole height. Very tall strokes stay drawings.
+     */
+    fun wordLike(s: InkStroke, b: Box, unit: Double): Boolean {
+        if (b.height > 7.0 * unit || b.width < 1.2 * unit) return false
+        val pts = resampleSpacing(s.points.vecs(), unit * 0.05)
+        if (pts.size < 8) return false
+        val mid = median(pts.map { it.y })
+        val inBand = pts.count { kotlin.math.abs(it.y - mid) <= 0.8 * unit }
+        return inBand >= 0.45 * pts.size
     }
 
     /**

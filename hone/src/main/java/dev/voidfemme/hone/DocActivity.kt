@@ -166,6 +166,9 @@ class DocActivity : ComponentActivity() {
     private lateinit var pageGuard: PalmGuard
     private lateinit var paper: PaperView
     private lateinit var root: LinearLayout
+
+    /** The apparatus tutorial's band, over the practice page only (null elsewhere). */
+    private var tutorial: TutorialStrip? = null
     private lateinit var cover: BusyOverlay
     private lateinit var wordLayer: OverlayView
     /** The Hone apparatus over the whole screen: folded in the tray, the instrument on the page, or the cursor. */
@@ -474,6 +477,8 @@ class DocActivity : ComponentActivity() {
         makeCanvas(prefs.backend)
         setMode(Mode.PEN)
         updatePageLabel()
+        // opened at a word (a letter's "Open in document" on the Letters page)
+        intent?.getLongExtra(WORD, -1L)?.takeIf { it >= 0 && asked != null }?.let { jumpTo = it }
         penFrame.post { loadDoc(first) }
         engine.prepareModels(download = false) { modelStatus = it }
         refreshLibrary()
@@ -1030,6 +1035,7 @@ class DocActivity : ComponentActivity() {
         if (HoneConf.Effect.CLEANUP in fx) gridCellCache = null
         apparatus.inkColour = penColour(Mode.DOODLE)
         apparatus.inkWidth = Ui.dp(this, prefs.strokeWidthDp)
+        apparatus.engine.wallReleasePull = prefs.wallPullDp
         if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth }
         canvas?.color = penColour(mode)
         sizeLabel?.text = sizeText()
@@ -1377,7 +1383,7 @@ class DocActivity : ComponentActivity() {
         }
         onInk = { pts -> apparatusStroke(pts) }
         snapLines = { at, r -> compassSnap(at, r) }
-        // voidfemme (12/20): the calipers read from outer face to outer face, in px, cm and inches;
+        // voidfemme (12/20, 12/21): the calipers read tip to tip (the red tips under the legs), in px, cm and inches;
         // tap the reading (or the folded apparatus) to type a width; hold the red dot for its menu
         outerJaws = true
         measure = { a, b -> Calipers.reading(kotlin.math.hypot(b.x - a.x, b.y - a.y).toDouble(), mmPerPx()) }
@@ -1402,7 +1408,9 @@ class DocActivity : ComponentActivity() {
         // the apparatus is one more pivot (voidfemme, 12/20): on a wall, between walls, or as a compass
         hostRail = { apparatus.engine.chainRail() }
         hostShowsRail = { apparatus.engine.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && apparatus.engine.compass }
-        apparatus.onFrame = { apparatusMoved() }
+        apparatus.onFrame = { apparatusMoved(); tutorial?.poll() }
+        onRide = { path -> tutorial?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.Ride(path)) }
+        onChanged = { tutorial?.poll() }
         inkColour = penColour(Mode.DOODLE)
         inkWidth = Ui.dp(this@DocActivity, prefs.strokeWidthDp)
     }
@@ -1457,6 +1465,7 @@ class DocActivity : ComponentActivity() {
             caliperUnit = l.unit
             val want = Calipers.toPx(l, mmPerPx()).toFloat()
             val got = apparatus.setCaliperWidth(want)
+            tutorial?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.WidthTyped(got / resources.displayMetrics.density))
             hideKeyboard(field)
             when {
                 got < want - 1f && got > 0f -> status("Only " + Calipers.format(got.toDouble(), l.unit, mmPerPx()) + " fits here")
@@ -2209,8 +2218,12 @@ class DocActivity : ComponentActivity() {
     // ======================================================================
 
     private fun onStroke(s: InkStroke, forceDoodle: Boolean = false) {
-        val doodle = forceDoodle || mode == Mode.DOODLE || (prefs.buttonDoodles && penFrame.buttonAtDown)
+        tutorial?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.PageStroke)
+        val byButton = prefs.buttonDoodles && penFrame.buttonAtDown
+        val doodle = forceDoodle || mode == Mode.DOODLE || byButton
         Perf.input("stroke", "mode" to if (rewriting != null) "rewrite" else if (doodle) "draw" else "write",
+            // why it's a drawing (the timing log is how "my writing became a drawing" gets traced)
+            "why" to when { !doodle -> "-"; forceDoodle -> "apparatus"; mode == Mode.DOODLE -> "draw-key"; else -> "side-button" },
             "pts" to s.points.size, "dur_ms" to s.durationMs, "waiting" to pending.size, "held" to held.size)
         // a drawing keeps the colour it was drawn in (unless that's the theme's, which follows the theme)
         val drawInk = prefs.drawInk
@@ -2881,6 +2894,21 @@ class DocActivity : ComponentActivity() {
         }
         Perf.current()?.put("items", items.size)
         if (items.isEmpty()) return display()
+        // small marks the layout found no line for (a comma or quote a little off its word,
+        // a dot in a piece with a big letter), not drawn as a drawing: they go on a word like
+        // a late dot, instead of becoming a drawing pinned on their own
+        if (textOk && (doc.words.isNotEmpty() || items.any { it is DocWord })) {
+            val strays = items.filterIsInstance<DocFigure>().flatMap { it.strokes }
+                .filter { it.tags[Tags.KIND] != Tags.DOODLE && sizeOf(it) <= 0.9 * xh }.mapTo(HashSet()) { it.id }
+            if (strays.isNotEmpty()) {
+                val marks = ink.filter { it.id in strays }
+                Perf.input("strays_to_words", "n" to marks.size)
+                val rest = ink.filter { it.id !in strays }
+                if (rest.isNotEmpty()) placeInk(rest, underline)
+                if (doc.words.isNotEmpty() && !attachWhereWritten(marks)) attachAfter(marks)
+                return
+            }
+        }
         // drawings never go into the text, even when words were written with them: each stays where it was drawn
         val drawn = items.filterIsInstance<DocFigure>()
         if (drawn.isNotEmpty()) {
@@ -5812,8 +5840,40 @@ class DocActivity : ComponentActivity() {
         wordLayer.selected = emptySet()
         tagsDrawer.close()
         if (loading == null) updatePageLabel()
+        showTutorial(doc.id == HoneNotes.id(HoneNotes.PRACTICE))
         display()
     }
+
+    /**
+     * The tutorial's band (voidfemme, 12/21) sits above the practice page, pushing the page down so
+     * it covers nothing; on any other page it is gone. It only watches the apparatus.
+     */
+    private fun showTutorial(practice: Boolean) {
+        if (!::root.isInitialized) return
+        // over the practice page always; over any other page while this build has steps you haven't met or skipped
+        val want = practice || (!tutorialAway && TutorialStrip.hasNew(prefs))
+        val t0 = tutorial
+        if (t0 != null && (!want || t0.practice != practice)) {
+            root.removeViewAt(1)
+            root.removeView(t0)
+            tutorial = null
+        }
+        if (!want || tutorial != null) return
+        val t = TutorialStrip(this, prefs, practice, onDone = {
+            tutorialAway = true
+            showTutorial(doc.id == HoneNotes.id(HoneNotes.PRACTICE))
+        }).apply {
+            engine = { if (::apparatus.isInitialized) apparatus.engine else null }
+            chain = { if (::pivots.isInitialized) pivots.chain else null }
+            mmPerUnit = { mmPerPx() * resources.displayMetrics.density }
+        }
+        tutorial = t
+        root.addView(t, 0, LinearLayout.LayoutParams(-1, -2))
+        root.addView(Ui.rule(this, heavy = false), 1)
+    }
+
+    /** Skipped, or its new steps all met: the band stays off other pages until the next start. */
+    private var tutorialAway = false
 
     private fun switchDoc(step: Int) {
         val ids = docIds().ifEmpty { listOf(doc.id) }
@@ -6008,6 +6068,17 @@ class DocActivity : ComponentActivity() {
     /** The screen is only the "setting up the Hone notes" message; the rest isn't built yet. */
     private var makingNotes = false
 
+    /**
+     * Brought back to the front with a document (and maybe a word) to show: from the Letters
+     * page's "Open in document". Goes there like a link does, so Back returns.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val id = intent.getStringExtra(DOC) ?: return
+        val word = intent.getLongExtra(WORD, -1L).takeIf { it >= 0 }
+        openLink(WordStyle.docLink(id, word))
+    }
+
     override fun onResume() {
         super.onResume()
         if (makingNotes) return
@@ -6040,7 +6111,7 @@ class DocActivity : ComponentActivity() {
         if (::strip.isInitialized) strip.status(s, ms)
     }
 
-    private companion object {
+    internal companion object {
         /** Copied ink: kept while the app runs, so it pastes into any of your documents. */
         private var inkClip: InkClip? = null
         val INK_COLOURS = listOf(null to "Theme", 0xffd84343.toInt() to "Red", 0xffe08a1e.toInt() to "Orange",
@@ -6054,6 +6125,8 @@ class DocActivity : ComponentActivity() {
         const val SAVE_PDF = 43
         /** Intent extra: the document to open (otherwise the root document). */
         const val DOC = "doc"
+        /** Intent extra, with [DOC]: the word (its id) to bring into view there. */
+        const val WORD = "word"
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

@@ -22,8 +22,11 @@ object HoneNotes {
         "hub", "changelog", "questions", "controls", "tray", "wiki", "tags", "typed", "tables", "text-editing", "fixed-drawings",
         "samples", "recognition", "analysis", "stylus", "apparatus", "apparatus-port", "bauhaus", "triage",
         "apparatus-clearance", "apparatus-tools", "cursor-everywhere", "select-all", "review-apparatus",
+        "practice",
     )
     const val HUB = "hub"
+    /** The apparatus practice page: the tutorial band shows over it. */
+    const val PRACTICE = "practice"
     private const val FONT = "sans"
     private const val MAX_TRIES = 2
 

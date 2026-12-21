@@ -105,6 +105,20 @@ class LetterLibrary {
     fun samples(char: String): List<LetterSample> = samples.filter { it.char == char }
 
     /**
+     * [old] (found by identity) swapped for [new] in the same place, so nothing else moves
+     * or drops out (a trimmed letter). False when [old] isn't there or [new] can't be kept.
+     */
+    fun replace(old: LetterSample, new: LetterSample): Boolean {
+        if (new.synthetic || new.points.size < 2 || new.char.isEmpty()) return false
+        val i = samples.indexOfFirst { it === old }
+        if (i < 0) return false
+        samples[i] = new
+        cache.remove(old.char); cache.remove(new.char)
+        version++
+        return true
+    }
+
+    /**
      * [these] samples (all of one letter) replaced by a single one, their average, which
      * counts as checked by you. For several takes of a form that's really one way you
      * write the letter. Returns the new sample, or null when there's nothing to merge.

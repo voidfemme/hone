@@ -17,6 +17,7 @@ import dev.voidfemme.hone.core.LeadIn
 import dev.voidfemme.hone.core.PromptWords
 import dev.voidfemme.hone.core.Gestures
 import dev.voidfemme.hone.core.splitAt
+import dev.voidfemme.hone.core.title
 import dev.voidfemme.hone.core.TextLine
 import dev.voidfemme.hone.core.WordText
 import dev.voidfemme.hone.core.DocWord
@@ -807,6 +808,156 @@ class Engine private constructor(context: Context) {
 
     /** Worker side. [these] samples of one letter replaced by their average (see [LetterLibrary.merge]). */
     fun mergeSamples(these: List<LetterSample>): LetterSample? = library().merge(these)?.also { libraryChanged() }
+
+    // ---------------- trimming a letter sample ----------------
+
+    /** One word of a letter's context: its ink as written, and whether it's the word the letter came from. */
+    class ContextWord(val main: List<InkStroke>, val minor: List<InkStroke>, val metrics: LineMetrics, val size: Double, val text: String?, val target: Boolean)
+
+    /**
+     * Where a letter sample came from, found again ([findOrigin]): the word's ink, where the
+     * letter sits in it ([start], [end]; [exact] when that's the very ink it was cut from),
+     * the word's letters as read now (for labels; [focus] is the sample's), and the words
+     * around it.
+     */
+    class LetterOrigin(
+        val sample: LetterSample,
+        val ink: WordInk,
+        val alignment: WordAlignment?,
+        val focus: Int?,
+        val start: Int,
+        val end: Int,
+        val exact: Boolean,
+        val marks: List<InkStroke>,
+        /** The document it's in, and the word there (null for a Samples-page line). */
+        val docId: String?,
+        val wordId: Long?,
+        /** "in “Title”" or "on the Samples page: “the line”". */
+        val where: String,
+        val context: List<ContextWord>,
+        /** How it was found, said plainly, for when it isn't the very ink. */
+        val how: String = "",
+    )
+
+    /**
+     * Worker side. The word [s] was cut from, found again: in its document (by the word's text,
+     * then any word), or among the Samples-page lines you accepted. Null when it can't be found
+     * (an older sample that doesn't know its word, a merged one, a deleted document or word).
+     */
+    fun findOrigin(s: LetterSample): LetterOrigin? = Perf.part("letter_origin") {
+        when {
+            s.source.startsWith("doc-") -> originInDoc(s)
+            s.source == "prompt" -> originInSamples(s)
+            else -> null
+        }
+    }
+
+    private fun originInDoc(s: LetterSample): LetterOrigin? {
+        val doc = runCatching { DocIo.load(store, s.source) }.getOrNull() ?: return null
+        val order = doc.words
+        fun inks(w: DocWord): List<WordInk> = listOf(WordInk.from(w.written, w.metrics), WordInk.withSymbols(w.written, w.metrics)).distinctBy { it.points }
+        val same = order.indices.filter { i -> s.word.isNotEmpty() && order[i].text?.text == s.word }
+        val rest = order.indices.filter { it !in same && order[it].main.none { st -> st.isSyntheticStroke() } }
+        val LS = dev.voidfemme.hone.core.LetterSource
+        var hit: Triple<Int, WordInk, dev.voidfemme.hone.core.LetterSource.Spot>? = null
+        fun closest(among: List<Int>, loose: Double) {
+            for (i in among) for (ink in inks(order[i])) {
+                val spot = LS.locate(s.points, ink, loose) ?: continue
+                if (hit == null || spot.distance < hit!!.third.distance) hit = Triple(i, ink, spot)
+            }
+        }
+        // the very ink first, in words that say the same; then in any word (its text was corrected since)
+        loop@ for (i in same + rest) for (ink in inks(order[i])) {
+            val spot = LS.locate(s.points, ink, loose = 0.0) ?: continue
+            hit = Triple(i, ink, spot); break@loop
+        }
+        // the word measured again since: the closest letter-shaped stretch of a word that says
+        // the same, then (stricter) of any word
+        if (hit == null) closest(same, 0.2)
+        if (hit == null) closest(rest, 0.12)
+        // or that word read again now, and its letter
+        if (hit == null) for (i in same) {
+            val ink = inks(order[i]).first()
+            val a = runCatching { Aligner.align(ink, s.word, library()) }.getOrNull() ?: continue
+            val l = a.letters.firstOrNull { it.char.toString() == s.char && it.status != dev.voidfemme.hone.core.LetterStatus.MISSING && it.end > it.start } ?: continue
+            hit = Triple(i, ink, dev.voidfemme.hone.core.LetterSource.Spot(l.start, l.end, false, Double.MAX_VALUE)); break
+        }
+        val (at, ink, spot) = hit ?: return null
+        val w = order[at]
+        val text = w.text?.text?.takeIf { it.isNotBlank() } ?: s.word
+        val a = if (text.isEmpty()) null else runCatching { Aligner.align(ink, text, library()) }.getOrNull()
+        val focus = a?.let { dev.voidfemme.hone.core.LetterSource.letterAt(it.letters, s.char, spot) }
+        // the paragraph each word is in, so the context stops at its edges
+        val para = HashMap<Long, Int>()
+        doc.paragraphs.forEachIndexed { k, p -> p.items.forEach { if (it is DocWord) para[it.id] = k } }
+        val range = dev.voidfemme.hone.core.LetterSource.around(order.size, at, 5) { i -> para[order[i].id] ?: -1 }
+        val context = range.map { i -> val o = order[i]; ContextWord(o.written.main, o.written.minor, o.metrics, o.size, o.text?.text, i == at) }
+        val title = doc.title()
+        val how = when {
+            spot.exact -> "This is the very ink it was cut from."
+            spot.distance == Double.MAX_VALUE -> "Its exact ink wasn't found (the word was measured again since), so this is where “${s.char}” is read in it now: check it."
+            w.text?.text != s.word -> "Its word isn't in the document as “${s.word}” any more; this is the closest-looking stretch in “${w.text?.text ?: "?"}”: check it's the right place."
+            else -> "Its exact ink wasn't found (the word was measured again since), so this is the closest-looking stretch: check it."
+        }
+        return LetterOrigin(s, ink, a, focus, spot.start, spot.end, spot.exact, ink.marks ?: w.written.minor, doc.id, w.id, "in “$title”", context, how)
+    }
+
+    private fun originInSamples(s: LetterSample): LetterOrigin? {
+        if (s.word.isEmpty()) return null
+        // newest first; only lines with the word in them, and not too many (each is aligned again)
+        val lines = store.corpusLines().asReversed().asSequence().mapNotNull { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            .filter { o -> dev.voidfemme.hone.core.PromptWords.tokens(o.optString("text")).contains(s.word) }.take(12)
+        val LS = dev.voidfemme.hone.core.LetterSource
+        // every word of those lines that says the same: (line, its words, which word)
+        class Cand(val text: String, val parts: List<Pair<WordInk, WordAlignment>>, val k: Int)
+        val cands = ArrayList<Cand>()
+        for (o in lines) {
+            val text = o.optString("text")
+            val strokes = runCatching { dev.voidfemme.ink.InkJson.decode(o.getJSONObject("ink").toString()) }.getOrNull() ?: continue
+            val parts = runCatching { dev.voidfemme.hone.core.PromptLine.align(strokes, text, library()) }.getOrNull() ?: continue
+            parts.forEachIndexed { k, p -> if (p.second.text == s.word) cands.add(Cand(text, parts, k)) }
+        }
+        var hit: Pair<Cand, dev.voidfemme.hone.core.LetterSource.Spot>? = null
+        // the very ink, then the closest-looking stretch (the line is shared out a little differently now), then the letter as read now
+        for (c in cands) { val sp = LS.locate(s.points, c.parts[c.k].first, loose = 0.0) ?: continue; hit = c to sp; break }
+        if (hit == null) for (c in cands) {
+            val sp = LS.locate(s.points, c.parts[c.k].first) ?: continue
+            if (hit == null || sp.distance < hit.second.distance) hit = c to sp
+        }
+        if (hit == null) for (c in cands) {
+            val l = c.parts[c.k].second.letters.firstOrNull { it.char.toString() == s.char && it.status != dev.voidfemme.hone.core.LetterStatus.MISSING && it.end > it.start } ?: continue
+            hit = c to dev.voidfemme.hone.core.LetterSource.Spot(l.start, l.end, false, Double.MAX_VALUE); break
+        }
+        val (c, spot) = hit ?: return null
+        val (ink, a) = c.parts[c.k]
+        val focus = LS.letterAt(a.letters, s.char, spot)
+        // the line's other words as context
+        val context = c.parts.mapIndexed { j, (wi, wa) -> ContextWord(wi.strokes, wi.marks.orEmpty(), wi.metrics, 1.0, wa.text, j == c.k) }
+        val how = when {
+            spot.exact -> "This is the very ink it was cut from."
+            spot.distance == Double.MAX_VALUE -> "Its exact ink wasn't found (the line is shared out into words a little differently now), so this is where “${s.char}” is read in it now: check it."
+            else -> "Its exact ink wasn't found (the line is shared out into words a little differently now), so this is the closest-looking stretch: check it."
+        }
+        return LetterOrigin(s, ink, a, focus, spot.start, spot.end, spot.exact, ink.marks.orEmpty(), null, null, "on the Samples page: “${c.text}”", context, how)
+    }
+
+    /**
+     * Worker side. [o]'s letter cut out again from [start] to [end] of its word, with its
+     * own dots and crosses, and put in place of the old sample, checked by you. Returns the
+     * new sample, or null when that's too little ink or the old one is gone.
+     */
+    fun saveTrim(o: LetterOrigin, start: Int, end: Int): LetterSample? {
+        val s = o.sample
+        val base = o.alignment?.letters ?: listOf(dev.voidfemme.hone.core.LetterMatch(s.char.first(), 0, start, end, 0.0, null, dev.voidfemme.hone.core.LetterStatus.GOOD))
+        val focus = o.focus ?: 0
+        val letters = dev.voidfemme.hone.core.LetterSource.withFocus(base, focus, start, end)
+        val a = WordAlignment(o.alignment?.text ?: s.char, letters, emptyList(), 0.0)
+        val cut = Aligner.samples(o.ink, a, s.form, s.source, acceptWeak = true, marks = o.marks, confirmed = true, only = focus).firstOrNull() ?: return null
+        val fresh = cut.copy(char = s.char, word = s.word.ifEmpty { cut.word })
+        if (!library().replace(s, fresh)) return null
+        libraryChanged()
+        return fresh
+    }
 
     /** Worker side. Every whole word you've written samples of, with how many, most first. */
     fun wordList(): List<Pair<String, Int>> = words().words.map { it to words().samples(it).size }.sortedWith(compareBy({ -it.second }, { it.first }))

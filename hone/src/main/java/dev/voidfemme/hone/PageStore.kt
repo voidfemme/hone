@@ -151,6 +151,9 @@ class PageStore(root: File) {
         File(dir, name).appendText(line.replace('\n', ' ') + "\n")
     }
 
+    /** The samples corpus (files/corpus/samples.jsonl), a line per accepted sample line, oldest first. */
+    fun corpusLines(): List<String> = File(File(base, "corpus"), "samples.jsonl").let { f -> if (f.isFile) f.readLines().filter { it.isNotBlank() } else emptyList() }
+
     /** Adds one line to the samples corpus (files/corpus/samples.jsonl). */
     fun appendCorpus(line: String) {
         val dir = File(base, "corpus").apply { mkdirs() }

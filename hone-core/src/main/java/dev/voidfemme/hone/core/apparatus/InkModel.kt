@@ -27,9 +27,19 @@ class InkModel {
     }
 
     fun endStroke() {
-        if (open) onStrokeEnd?.invoke(_strokes.last())
+        if (open) {
+            lastEnded = _strokes.last().toList()
+            ended++
+            onStrokeEnd?.invoke(_strokes.last())
+        }
         open = false
     }
+
+    /** Strokes finished so far, and the last one: for watchers (the tutorial) that mustn't take [onStrokeEnd]. */
+    var ended = 0L
+        private set
+    var lastEnded: List<Vec2> = emptyList()
+        private set
 
     /** True while a stroke is being drawn. */
     val isOpen: Boolean get() = open

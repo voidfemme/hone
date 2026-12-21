@@ -17,6 +17,9 @@ enum class Mode(val title: String, val hint: String) {
 
 enum class DragTarget { PIVOT, BAR0, BAR1, TRIANGLE }
 
+/** A leg out further than this (dp) shows the measuring line, which is then a handle too. */
+private const val LINE_SHOWS_AT = 2f
+
 enum class TriangleGesture {
     /** Touch/mouse, still under the 10 dp threshold. */
     UNDECIDED,
@@ -79,6 +82,13 @@ class ApparatusEngine {
     val unfold = Follower()
 
     /**
+     * The red measuring tips (voidfemme, 12/21): 0 = tucked inside the legs' feet, 1 = slid out
+     * below them. They come out once the calipers count as open ([outerFacesMarked]) and go
+     * back in when the legs close or fold. Critically damped: no bounce.
+     */
+    val tipMarks = Follower()
+
+    /**
      * The whole apparatus's size against its tray size (1 = the size that fits the tray). Two
      * fingers on the calipers squeeze or pull it smaller or bigger ([beginResize]); it goes back
      * to 1 as it folds away into the tray.
@@ -115,12 +125,24 @@ class ApparatusEngine {
     /** Pages that have nowhere to keep the apparatus's lines turn this off: the pen on it then draws nothing. */
     var drawsInk = true
 
+    /**
+     * How far (dp) a leg on a wall, or its measuring line, must be pulled in before the leg lets
+     * go. hone.conf's wall-pull sets it (voidfemme, 12/21: 10 feels good, but make it a setting).
+     */
+    var wallReleasePull = Cfg.ANCHOR_RELEASE_PULL
+
     private var drag: DragSession? = null
     private var inkSource: InkSource? = null
 
     val dragTarget: DragTarget? get() = drag?.target
     val dragDevice: InputDevice? get() = drag?.device
     val gesture: TriangleGesture? get() = drag?.gesture
+
+    /** Legs that have let go of a wall by being pulled in, ever; [lineReleases] of them by their measuring line (the tutorial counts these). */
+    var wallReleases = 0L
+        private set
+    var lineReleases = 0L
+        private set
 
     private enum class InkSource { PIVOT, TIP }
 
@@ -140,6 +162,8 @@ class ApparatusEngine {
     ) {
         /** Furthest the pointer has been from where it went down. Under TAP_SLOP at release = a tap. */
         var travel = 0f
+        /** The press was on a leg's measuring line, not on the leg itself. */
+        var onLine = false
 
         fun startExt(i: Int) = if (i == 0) startExt0 else startExt1
     }
@@ -294,9 +318,10 @@ class ApparatusEngine {
     // ------------------------------------------------------------------
     //
     // Entering freezes the apparatus pose as a snapshot, then a single progress value
-    // [cursorT] (0 = apparatus, 1 = cursor) drives four overlapping phases:
+    // [cursorT] (0 = apparatus, 1 = cursor) drives five overlapping phases:
     //   straighten (bars upright, triangle down) -> triangle drops out below the bars ->
-    //   bars close behind the red dot -> everything scales to the text height.
+    //   bars close behind the red dot -> everything thins to half its width while the red dot
+    //   rides up to the top of the bars (voidfemme, 12/21) -> everything scales to the text height.
     // Leaving runs the same value backwards, so the exit is the exact reverse.
     // The real followers do not move while in cursor mode (except the pivot, which is the
     // cursor's position), so leaving restores the snapshot with no bookkeeping.
@@ -325,6 +350,7 @@ class ApparatusEngine {
     }
 
     private fun enterCursor() {
+        restoring = null
         val snap = currentPose()
         cursorFrom = mode
         // Anchors let go; the bars keep exactly the length they had.
@@ -347,8 +373,9 @@ class ApparatusEngine {
      * apparatus, not back through the pose it had before, and goes to [to] (default: the middle
      * of the page) as it grows. Reversing half way into the cursor just runs back the way it came.
      */
-    private fun leaveCursor(to: Vec2? = null) {
+    private fun leaveCursor(to: Vec2? = null, park: Boolean = to == null && parkOnPage) {
         val s = entry ?: return
+        restoring = null
         if (cursorT >= 1f) {
             // at rest as the cursor, the morph no longer depends on the saved pose, so swapping it is seamless
             entry = s.copy(angle = 0f, triAngle = HALF_PI_F, triExt = 0f, ext0 = 0f, ext1 = 0f)
@@ -359,7 +386,7 @@ class ApparatusEngine {
         // it folds as it grows: back to State A, in the middle of the page or (pages without room for it there) its slot
         unfold.target = 0f
         val dest = to ?: if (parkOnPage) pageCentre() else bounds?.let { homePosition(it) }
-        parkAfterCursor = to == null && parkOnPage
+        parkAfterCursor = park
         if (!parkAfterCursor) scale.target = 1f
         pivot.target = dest ?: clampTranslation(pivot.target, e.copy(pivot = pivot.target))
         cursorDir = -1
@@ -370,6 +397,7 @@ class ApparatusEngine {
     /** The animation has run all the way back: hand control to the normal state machine. */
     private fun finishLeavingCursor() {
         entry = null
+        restoring?.let { restoring = null; settleAt(it); return }
         if (parkAfterCursor) { parkAfterCursor = false; mode = Mode.A; unfold.target = 0f; return }
         mode = Mode.B
         evaluateState()      // storage square -> fold to A, otherwise B or B.1 by bar length
@@ -396,6 +424,9 @@ class ApparatusEngine {
         // The bars only start closing once the triangle has dropped clear below them (the drop ends at 0.45),
         // so the triangle never sits beside a bar that is moving in on it.
         val close = phase(0.45f, 0.72f)
+        // Then it thins (voidfemme, 12/21: as thin as a normal cursor, twice as thin as before): the closed
+        // bars, the dot and the triangle narrow together, and the dot rises to the top of the bars.
+        val slim = phase(0.6f, 0.9f)
         val shrink = phase(0.68f, 1f)
         // The triangle's base ends just under the bottom of the bars, with its gap.
         val droppedExt = dims.barBottom + dims.triBarGap - kin.triBase(base.triUnfold)
@@ -408,6 +439,7 @@ class ApparatusEngine {
             ext1 = lerp(s.ext1, 0f, close),
             close = close,
             size = lerp(1f, fullSize, shrink),
+            slim = slim,
         )
     }
 
@@ -426,8 +458,11 @@ class ApparatusEngine {
     /** True while the cursor is growing back into the apparatus. */
     val cursorLeaving: Boolean get() = mode == Mode.CURSOR && cursorDir < 0
 
-    /** Where the pivot sits when the finished cursor's top (the top of its bar) is at [top]. */
-    fun cursorPivotFor(top: Vec2): Vec2 = Vec2(top.x, top.y - dims.barTop * cursorSize())
+    /**
+     * Where the pivot sits when the finished cursor's top (the top of its bar, level with the top
+     * of the red dot) is at [top].
+     */
+    fun cursorPivotFor(top: Vec2): Vec2 = Vec2(top.x, top.y + dims.pivotRadius * ApparatusGeometry.CURSOR_SLIM * cursorSize())
 
     /**
      * Moves the cursor to [p] (a pivot position) without a pointer: the host's caret moved.
@@ -448,6 +483,156 @@ class ApparatusEngine {
     /** Out of cursor mode, if it's in it: it grows back into the apparatus where it is. */
     fun leaveCursorMode() {
         if (mode == Mode.CURSOR && cursorDir >= 0) leaveCursor()
+    }
+
+    // ------------------------------------------------------------------
+    // Lent to a text field, and given back (voidfemme, 12/21)
+    // ------------------------------------------------------------------
+    //
+    // A text field (a dialog's, a sheet's) borrows the apparatus as its cursor. When the field
+    // lets it go, it goes back exactly where it was: into the tray if it was in the tray, folded
+    // at the same spot if it was parked on the page, and, if it was out, it swings back to the
+    // same place in the same pose (bar lengths, the triangle, the angle, its legs on the same
+    // walls) instead of folding up in the middle of the page, in the way.
+
+    /** Where the apparatus was, exactly: taken with [place], given back with [returnTo]. */
+    class Place internal constructor(
+        val kind: Kind,
+        internal val mode: Mode,
+        internal val pose: Pose,
+        internal val anchors: List<Anchor?>,
+        internal val scale: Float,
+        internal val dimsScale: Float,
+        internal val bounds: WorkspaceBounds?,
+    ) {
+        enum class Kind {
+            /** Folded in its tray. */
+            TRAY,
+            /** Folded, out on the page. */
+            PARKED,
+            /** Out and open (States B, B.1, C, D). */
+            OUT,
+            /** The page's own text cursor. */
+            CURSOR,
+        }
+    }
+
+    internal class Anchor(val hinge: Vec2, val side: Side, val tangentOffset: Vec2)
+
+    /** On its way back to a [Place] (see [returnTo]), or null. */
+    private var restoring: Place? = null
+
+    /** True while it is swinging back to the place it was lent from. */
+    val returning: Boolean get() = restoring != null && mode == Mode.CURSOR && cursorDir < 0
+
+    /** Where the apparatus is now (or, on its way somewhere, where it is going), to come back to later with [returnTo]. */
+    fun place(): Place {
+        val b = bounds
+        fun at(kind: Place.Kind, m: Mode, p: Vec2) = Place(kind, m, restPose(p), listOf(null, null), scale.target, kin.dims.scale, b)
+        if (mode == Mode.CURSOR) {
+            if (cursorDir >= 0) return at(Place.Kind.CURSOR, Mode.CURSOR, pivot.target)
+            // on its way back already: where it's going
+            restoring?.let { return it }
+            return if (parkAfterCursor || b?.storageContains(pivot.target, Cfg.STORAGE_HYSTERESIS) != true) at(Place.Kind.PARKED, Mode.A, pivot.target)
+            else at(Place.Kind.TRAY, Mode.A, pivot.target)
+        }
+        if (mode == Mode.A) {
+            val home = b?.storageContains(pivot.target, Cfg.STORAGE_HYSTERESIS) != false
+            return at(if (home) Place.Kind.TRAY else Place.Kind.PARKED, Mode.A, pivot.target)
+        }
+        // out: the pose it is heading for (a leg on a wall reaches the wall)
+        val ext = bars.map { bar ->
+            if (bar.anchored) max(0f, pivot.target.distanceTo(bar.hinge) - kin.halfSep(1f) - dims.barHalfWidth) else bar.ext.target
+        }
+        val pose = Pose(pivot.target, angle.target, triAngle.target, triExt.target, ext[0], ext[1], 1f)
+        val anchors = bars.map { bar -> bar.side?.takeIf { bar.anchored }?.let { Anchor(bar.hinge, it, bar.tangentOffset) } }
+        return Place(Place.Kind.OUT, mode, pose, anchors, scale.target, kin.dims.scale, b)
+    }
+
+    /**
+     * Out of cursor mode, back to [p] exactly (see [place]): the tray, the same parked spot, or
+     * out on the page in the same pose. Does nothing outside cursor mode. A page cursor
+     * ([Place.Kind.CURSOR]) has no place of its own to go back to: it grows back as from a tap.
+     */
+    fun returnTo(p: Place) {
+        val b = bounds ?: return
+        if (mode != Mode.CURSOR) return
+        drag = null
+        when (p.kind) {
+            Place.Kind.TRAY -> goHome()
+            Place.Kind.PARKED -> {
+                val at = p.pose.pivot
+                leaveCursor(to = if (p.bounds == b) at else clampInside(at, restPose(at)), park = true)
+            }
+            Place.Kind.CURSOR -> leaveCursor()
+            Place.Kind.OUT -> swingBack(p)
+        }
+    }
+
+    /** The saved pose's lengths, rescaled if the apparatus has been resized since (the tray changed size). */
+    private fun lengthsNow(p: Place): Pose {
+        val r = kin.dims.scale / p.dimsScale
+        if (abs(r - 1f) < 1e-4f) return p.pose
+        return p.pose.copy(triExt = p.pose.triExt * r, ext0 = p.pose.ext0 * r, ext1 = p.pose.ext1 * r)
+    }
+
+    /** Where the red dot goes back to: exactly where it was, if the page is the same; otherwise as near as fits. */
+    private fun returnPivot(p: Place): Vec2 {
+        val at = p.pose.pivot
+        if (p.bounds == bounds) return at
+        return clampTranslation(at, lengthsNow(p).copy(pivot = at))
+    }
+
+    /** The cursor grows back into [p]'s pose as it swings over to [p]'s place: the same morph as going in, run backwards. */
+    private fun swingBack(p: Place) {
+        val pose = lengthsNow(p)
+        // at rest as the cursor, the morph no longer depends on the pose it came from, so it can grow into any
+        // pose; half way in, it is still the pose it came from, which is this one
+        if (cursorT >= 1f || entry == null) entry = pose.copy(unfold = 1f)
+        cursorFrom = p.mode
+        angle.snap(pose.angle); triAngle.snap(pose.triAngle); triExt.snap(pose.triExt)
+        for ((i, bar) in bars.withIndex()) { bar.anchored = false; bar.side = null; bar.ext.snap(pose.ext(i)) }
+        unfold.target = 1f
+        scale.target = p.scale
+        parkAfterCursor = false
+        restoring = p
+        pivot.target = returnPivot(p)
+        cursorDir = -1
+    }
+
+    /** Back in [p]'s place: its legs on the same walls (where the walls are still there), and its state. */
+    private fun settleAt(p: Place) {
+        val b = bounds
+        mode = Mode.B
+        if (b != null && p.anchors.any { it != null }) {
+            val fits = p.anchors.all { a -> a == null || onWall(a, b) }
+            if (fits) {
+                for ((i, a) in p.anchors.withIndex()) {
+                    if (a == null) continue
+                    val bar = bars[i]
+                    bar.anchored = true; bar.side = a.side; bar.hinge = a.hinge; bar.tangentOffset = a.tangentOffset
+                }
+                val one = bars.firstOrNull { it.anchored }
+                if (anchoredCount == 1 && one != null) swingRadius = pivot.target.distanceTo(one.hinge)
+                mode = if (anchoredCount == 2) Mode.D else Mode.C
+                return
+            }
+            // the page changed under it (a wall moved): it comes back free, as near as fits
+            pivot.target = clampTranslation(pivot.target, targetPose())
+        }
+        evaluateState()      // B or B.1 by bar length
+    }
+
+    /** True when [a]'s hinge is still on its wall of [b]. */
+    private fun onWall(a: Anchor, b: WorkspaceBounds): Boolean {
+        val eps = 0.5f
+        val h = a.hinge
+        return when (a.side) {
+            Side.LEFT -> abs(h.x - b.left) < eps && h.y >= b.top - eps && h.y <= b.bottom + eps
+            Side.RIGHT -> abs(h.x - b.right) < eps && h.y >= b.top - eps && h.y <= b.bottom + eps
+            Side.TOP -> abs(h.y - b.top) < eps && h.x >= b.left - eps && h.x <= b.right + eps
+            Side.BOTTOM -> abs(h.y - b.bottom) < eps && h.x >= b.left - eps && h.x <= b.right + eps
+        }
     }
 
     /**
@@ -484,7 +669,7 @@ class ApparatusEngine {
         fun still(f: Follower) = abs(f.target - f.value) < eps && abs(f.velocity) < eps
         fun stillA(f: AngleFollower) = abs(angleDelta(f.value, f.target)) < 0.001f && abs(f.velocity) < eps
         return pivot.target.distanceTo(pivot.value) < eps && pivot.velocity.length() < eps &&
-            stillA(angle) && stillA(triAngle) && still(triExt) && still(unfold) && still(scale) &&
+            stillA(angle) && stillA(triAngle) && still(triExt) && still(unfold) && still(scale) && still(tipMarks) &&
             bars.all { it.anchored || still(it.ext) }
     }
 
@@ -522,6 +707,9 @@ class ApparatusEngine {
         }
         // Resized while deployed: walls moved, so let go of anchors and keep everything inside.
         for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
+        // (swinging back to where it was lent from: it keeps going there, or as near as the page now allows)
+        val back = restoring?.takeIf { returning }
+        if (back != null) { pivot.target = returnPivot(back); return }
         pivot.target = clampTranslation(pivot.target, targetPose())
         pivot.snap(pivot.target)
         evaluateState()
@@ -720,7 +908,7 @@ class ApparatusEngine {
             target, device, mode, p, pivot.target - p, pivot.target,
             angle.target, triAngle.target, triExt.target,
             bars[0].ext.target, bars[1].ext.target, gesture,
-        )
+        ).also { it.onLine = (target == DragTarget.BAR0 || target == DragTarget.BAR1) && hitTest(p, device, lines = false) == null }
         return true
     }
 
@@ -810,7 +998,7 @@ class ApparatusEngine {
      * The pen is for writing, so it never moves the bars (in any state); fingers and mouse do. A pen press
      * on a bar falls through to the page.
      */
-    fun hitTest(p: Vec2, device: InputDevice = InputDevice.TOUCH): DragTarget? {
+    fun hitTest(p: Vec2, device: InputDevice = InputDevice.TOUCH, lines: Boolean = true): DragTarget? {
         if (mode == Mode.CURSOR) return if (hitCursor(p)) DragTarget.PIVOT else null
         val pose = currentPose()
         val slop = Cfg.HIT_SLOP
@@ -822,27 +1010,31 @@ class ApparatusEngine {
         for (i in 0..1) {
             if (distanceToPolygon(barPolygon(i, pose), p) <= slop) return if (i == 0) DragTarget.BAR0 else DragTarget.BAR1
         }
-        wallLineHit(p, pose)?.let { return if (it == 0) DragTarget.BAR0 else DragTarget.BAR1 }
+        if (lines) wallLineHit(p, pose)?.let { return if (it == 0) DragTarget.BAR0 else DragTarget.BAR1 }
         return null
     }
 
     /**
-     * A press on the measuring line where it runs from a leg on a wall to the red dot (voidfemme,
-     * 12/21): the leg on that wall, as if the press were on the leg itself. Pulled toward the red
-     * dot past [ApparatusConfig.ANCHOR_RELEASE_PULL], the leg lets go and slides in, just as when
-     * the leg is pulled; the line itself never bends or stretches. Then nobody has to start a
-     * pull right at the page's edge, where Android's back, recent apps and notification swipes
-     * start too. Returns the leg's index, or null. Fingers and mouse only (callers skip the pen).
+     * A press on the measuring line between the red dot and a leg (voidfemme, 12/21): that leg, as if
+     * the press were on the leg itself. The line never bends or stretches; the leg just moves.
+     *  - A leg on a wall: the stretch from its foot to the red dot. Pulled toward the red dot (or
+     *    the middle of the page) past [wallReleasePull], the leg lets go and slides in under the
+     *    finger, as when the leg itself is pulled. Then nobody has to start a pull right at the
+     *    page's edge, where Android's back, recent apps and notification swipes start too.
+     *  - A free leg, once the line shows (a leg pulled out): the stretch from the red dot to the
+     *    leg's outer face. Sliding along it moves the leg in or out, like dragging the leg, and
+     *    out to a wall it lands there as usual.
+     * Returns the leg's index, or null. Fingers and mouse only (callers skip the pen).
      */
     fun wallLineHit(p: Vec2, pose: Pose = currentPose()): Int? {
-        if (mode != Mode.C && mode != Mode.D) return null
+        if (mode != Mode.B && mode != Mode.B1 && mode != Mode.C && mode != Mode.D) return null
+        // the line is drawn once a leg is out or on a wall (as in the host's technical lines)
+        if (bars.none { it.anchored || it.ext.value > LINE_SHOWS_AT }) return null
         var best: Int? = null
         var bestD = Cfg.WALL_LINE_HIT_SLOP
         for (i in 0..1) {
-            val bar = bars[i]
-            if (!bar.anchored) continue
-            // only between the foot and the red dot: past the dot the line belongs to the other leg
-            val d = distanceToSegment(p, bar.hinge, pose.pivot)
+            // only between the leg and the red dot: past the dot the line belongs to the other leg
+            val d = distanceToSegment(p, contactPoint(i, pose), pose.pivot)
             if (d <= bestD) { best = i; bestD = d }
         }
         return best
@@ -864,8 +1056,48 @@ class ApparatusEngine {
     }
 
     /**
-     * True when the red lines on the legs' outer faces are shown (voidfemme, 12/21): only once the
-     * legs are pulled out (State B.1), or a leg is on a wall (C, D). Never closed or folded.
+     * Leg [i]'s red measuring tip (voidfemme, 12/21): an equilateral triangle as wide as the leg,
+     * pointing down out of the foot, centred under the leg. The calipers measure tip to tip
+     * ([tipGap]). [out]: how far it has slid out, 0..1; at 0 it is all inside the leg. Returns
+     * the base's two corners, then the point. Only the part past the foot shows (the host clips
+     * at [tipClip]).
+     */
+    fun measuringTip(i: Int, pose: Pose = currentPose(), out: Float = tipMarks.value): List<Vec2> {
+        val (foot, down) = tipClip(i, pose)
+        val across = down.perpendicular()
+        val side = dims.barHalfWidth * 2f * pose.size
+        val h = side * kotlin.math.sqrt(3f) / 2f
+        val o = foot + down * (h * out - h)
+        return listOf(o + across * (side / 2f), o - across * (side / 2f), o + down * h)
+    }
+
+    /** The middle of leg [i]'s foot, and the way out of the leg past it: only what lies past the foot is drawn. */
+    fun tipClip(i: Int, pose: Pose = currentPose()): Pair<Vec2, Vec2> {
+        val (top, foot) = outerFace(i, pose)
+        val c = barPolygon(i, pose)
+        // corners: the outer face's foot is c[2] (free) or c[3] (on a wall); the foot's edge is c[2]..c[3] either way
+        return (c[2] + c[3]) * 0.5f to (foot - top).normalized()
+    }
+
+    /**
+     * Where leg [i]'s tip measures from on the measuring line: the leg's middle (its outer face,
+     * half a leg's width in toward the red dot).
+     */
+    fun tipPoint(i: Int, pose: Pose = currentPose()): Vec2 {
+        val c = contactPoint(i, pose)
+        val inward = (pose.pivot - c).normalized()
+        return c + inward * (dims.barHalfWidth * pose.size)
+    }
+
+    /** The calipers' reading (voidfemme, 12/21): tip to tip, the middle of one leg to the middle of the other. */
+    fun tipGap(pose: Pose = currentPose()): Float = outerGap(pose) - 2f * dims.barHalfWidth * pose.size
+
+    /** Opens or closes the calipers so their tips are [gap] apart (see [setOuterGap]); returns the gap it will reach. */
+    fun setTipGap(gap: Float): Float = setOuterGap(gap + 2f * dims.barHalfWidth) - 2f * dims.barHalfWidth
+
+    /**
+     * True when the red measuring tips are out (voidfemme, 12/21): only once the legs are pulled out
+     * (State B.1, the calipers open), or a leg is on a wall (C, D). Never closed or folded.
      */
     val outerFacesMarked: Boolean
         get() = visualMode == Mode.B1 || visualMode == Mode.C || visualMode == Mode.D
@@ -987,9 +1219,15 @@ class ApparatusEngine {
     private fun moveBar(d: DragSession, i: Int, p: Vec2) {
         val bar = bars[i]
         if (bar.anchored) {
+            // In toward the red dot, or (voidfemme, 12/21) toward the middle of the page, whichever is
+            // more: when the line is slanted (C after a swing) the two part ways.
+            val moved = p - d.startPointer
             val inward = (pivot.target - bar.hinge).normalized()
-            val pull = (p - d.startPointer).dot(inward)
-            if (pull >= Cfg.ANCHOR_RELEASE_PULL) {
+            val toMiddle = bounds?.let { b -> (b.frame.let { Vec2((it.left + it.right) / 2f, (it.top + it.bottom) / 2f) } - d.startPointer).normalized() }
+            val pull = max(moved.dot(inward), toMiddle?.let { moved.dot(it) } ?: 0f)
+            if (pull >= wallReleasePull) {
+                wallReleases++
+                if (d.onLine) lineReleases++
                 unanchor(bar, pull)
                 evaluateState()
                 rebaseline(d, p)
@@ -1286,6 +1524,9 @@ class ApparatusEngine {
         }
         if (abs(scale.value - builtScale) > 1e-5f) rebuildKin()
         stepCursor(dt)
+        tipMarks.target = if (outerFacesMarked) 1f else 0f
+        tipMarks.step(dt, Cfg.UNFOLD_OMEGA, 1f)
+        if (abs(tipMarks.target - tipMarks.value) < 1e-3f && abs(tipMarks.velocity) < 1e-3f) tipMarks.snap(tipMarks.target)
 
         applyConstraints()
         recordInk()
@@ -1413,25 +1654,20 @@ class ApparatusEngine {
     /**
      * Where the calipers' reading goes (voidfemme, 12/21): on the measuring line, never round the red
      * ring or the triangle, where it got in the way of handling the apparatus. It lies along the
-     * line, upright, just to the side of it away from the triangle: in the open stretch between
-     * the ring and a bar's inner face (the longer one), or, with the bars too close for it, on the
-     * line's continuation just past the outer face of a bar (the side with more page). [halfW]
-     * and [halfH]: half the text's width and height (workspace units).
+     * line, upright, just to the side of it away from the triangle, in the open stretch between
+     * the ring and a bar's inner face (the longer one). Null while the bars are too close for it
+     * to fit there: then it isn't shown (voidfemme, 12/21). [halfW] and [halfH]: half the text's
+     * width and height (workspace units).
      */
-    fun readingSpot(pose: Pose, halfW: Float, halfH: Float): ReadingSpot {
+    fun readingSpot(pose: Pose, halfW: Float, halfH: Float): ReadingSpot? {
         val axis = Vec2.fromAngle(pose.angle)
         val gap = 4f
         // the open stretch on each side of the ring: from the ring to the bar's inner face
         val from = kin.pivotRadius(pose) + gap
         fun to(i: Int) = (kin.halfSep(pose) + pose.ext(i) - dims.barHalfWidth) * pose.size - gap
         val roomy = (0..1).maxBy { to(it) }
-        val along = if (to(roomy) - from >= 2f * halfW) {
-            barDir(roomy) * (from + to(roomy)) / 2f
-        } else {
-            val b = bounds
-            val side = (0..1).maxBy { i -> b?.rayHit(pose.pivot, axis * barDir(i))?.distance ?: 0f }
-            barDir(side) * (kin.contactDistance(pose, side) + gap + halfW)
-        }
+        if (to(roomy) - from < 2f * halfW) return null
+        val along = barDir(roomy) * (from + to(roomy)) / 2f
         // upright text along the line
         var a = pose.angle
         while (a > HALF_PI_F + 1e-3f) a -= PI_F

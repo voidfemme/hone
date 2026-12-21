@@ -421,6 +421,16 @@ class OverlayView(context: Context) : View(context) {
     private var multi = false
     private var lastSpan = 0f
     private var lastFocusY = 0f
+    /**
+     * What this two-finger touch is, decided once and kept until the fingers lift: a scroll
+     * never resizes the writing. Every two-finger scroll changes the fingers' spread a little,
+     * and each of those changes used to count as a pinch, so a scroll changed the letter size
+     * and laid the page out again when the fingers lifted (the page jumped).
+     */
+    private enum class Two { UNDECIDED, SCROLL, PINCH }
+    private var twoIs = Two.UNDECIDED
+    private var startSpan = 0f
+    private var startFocusY = 0f
 
     private fun spanAndFocus(e: MotionEvent): Pair<Float, Float> {
         val dx = e.getX(0) - e.getX(1)
@@ -526,12 +536,23 @@ class OverlayView(context: Context) : View(context) {
                     removeCallbacks(longPress); tracking = false; multi = true
                     // a second finger turns a half-done move into a scroll: the selection goes back
                     if (draggingSelection) { if (dragging) onDrag?.invoke(0f, 0f, true); draggingSelection = false; dragging = false }
-                    spanAndFocus(e).let { (sp, fy) -> lastSpan = sp; lastFocusY = fy }
+                    spanAndFocus(e).let { (sp, fy) -> lastSpan = sp; lastFocusY = fy; startSpan = sp; startFocusY = fy }
+                    twoIs = Two.UNDECIDED
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> if (multi && e.pointerCount >= 2) {
                     val (sp, fy) = spanAndFocus(e)
-                    val scale = if (lastSpan > 10f && sp > 10f) sp / lastSpan else 1f
+                    var scale = if (lastSpan > 10f && sp > 10f) sp / lastSpan else 1f
+                    if (twoIs == Two.UNDECIDED && startSpan > 10f && sp > 10f) {
+                        // spread changed by an eighth before the fingers travelled together: a pinch,
+                        // which takes all of the spread so far; travelled first: a scroll, for good
+                        when (TwoFingers.decide(sp / startSpan, (fy - startFocusY) / density)) {
+                            true -> { twoIs = Two.PINCH; scale = sp / startSpan }
+                            false -> twoIs = Two.SCROLL
+                            null -> Unit
+                        }
+                    }
+                    if (twoIs != Two.PINCH) scale = 1f
                     // locked: two fingers don't move the page either (only the scrollbar does)
                     if (pageMoves != PageMoves.LOCKED) two(scale, fy - lastFocusY, (e.getX(0) + e.getX(1)) / 2, fy)
                     lastSpan = sp; lastFocusY = fy
@@ -697,4 +718,26 @@ const val UNDO_WITHIN_MS = 900L
 object CursorMotion {
     /** Sliding into the caret when let go. No lift, no shadow, no bounce anywhere: it's an instrument. */
     const val DROP_MS = 200L
+}
+
+/** Whether two fingers on the page pinch or scroll: decided once a touch, from how they moved so far. */
+object TwoFingers {
+    /** How much two fingers' spread has to change (an eighth) before they pinch rather than scroll. */
+    const val PINCH_SPREAD = 0.125f
+    /** How far two fingers travel together, dp, before they are a scroll (and can't become a pinch). */
+    const val SCROLL_TRAVEL_DP = 18f
+
+    /**
+     * [spreadRatio]: the fingers' spread now over at the start; [travelDp]: how far their middle
+     * moved. True: a pinch; false: a scroll; null: not clear yet (it scrolls meanwhile).
+     */
+    fun decide(spreadRatio: Float, travelDp: Float): Boolean? {
+        val spread = kotlin.math.abs(spreadRatio - 1f) / PINCH_SPREAD
+        val travel = kotlin.math.abs(travelDp) / SCROLL_TRAVEL_DP
+        return when {
+            spread >= 1f && spread > travel -> true
+            travel >= 1f -> false
+            else -> null
+        }
+    }
 }

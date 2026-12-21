@@ -160,6 +160,17 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("rootDoc", v).apply()
 
     /** The Hone notes pages already made (see HoneNotes), how many times making them was tried, and whether the Index was dealt with. */
+    /** The apparatus tutorial: steps met (ids, comma-separated) and closest readings ("id=mm;..."). */
+    var tutorialDone: String
+        get() = sp.getString("tutorialDone", "") ?: ""
+        set(v) = sp.edit().putString("tutorialDone", v).apply()
+    var tutorialBest: String
+        get() = sp.getString("tutorialBest", "") ?: ""
+        set(v) = sp.edit().putString("tutorialBest", v).apply()
+    var tutorialSkipped: String
+        get() = sp.getString("tutorialSkipped", "") ?: ""
+        set(v) = sp.edit().putString("tutorialSkipped", v).apply()
+
     var notesMade: Set<String>
         get() = sp.getStringSet("notesMade", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("notesMade", v.toSet()).apply()
@@ -234,7 +245,7 @@ class Prefs(context: Context) {
 
     /** Where the S Pen's side button sends a stroke: true = doodle. */
     var buttonDoodles: Boolean
-        get() = sp.getBoolean("buttonDoodles", true)
+        get() = sp.getBoolean("buttonDoodles", false)
         set(v) = sp.edit().putBoolean("buttonDoodles", v).apply()
 
     /** Ignore fingers on the page while the pen is near the screen (a resting palm can't scroll, zoom or swipe). */
@@ -243,6 +254,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("palmGuard", v).apply()
 
     /** A touch wider than this many mm is a hand, never a finger (0: touch size not used). */
+    /** How far, dp, a leg on a wall (or its measuring line) is pulled in before it lets go. */
+    var wallPullDp: Float
+        get() = sp.getFloat("wallPullDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.ANCHOR_RELEASE_PULL)
+        set(v) = sp.edit().putFloat("wallPullDp", v.coerceIn(4f, 60f)).apply()
+
     var palmMm: Float
         get() = sp.getFloat("palmMm", 18f)
         set(v) = sp.edit().putFloat("palmMm", v).apply()

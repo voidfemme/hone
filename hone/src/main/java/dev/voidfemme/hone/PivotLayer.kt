@@ -71,6 +71,11 @@ class PivotLayer(context: Context) : View(context) {
     /** Something worth a word in the status line ("joined", "put away"). */
     var onSay: ((String) -> Unit)? = null
 
+    /** A pen stroke rode the rails: the rails it was handed along, in order (for the tutorial). */
+    var onRide: ((List<Int>) -> Unit)? = null
+    /** A hand let go of the pieces (moved, met, parted, put away). */
+    var onChanged: (() -> Unit)? = null
+
     var inkWidth = 2.5f * density
     var inkColour = 0xff1b1a17.toInt()
 
@@ -227,9 +232,11 @@ class PivotLayer(context: Context) : View(context) {
         }
         ride?.let { r ->
             if (!cancel && r.points.size >= 2) onInk?.invoke(r.points.map { PointF(it.x * density, it.y * density) })
+            if (!cancel && r.points.size >= 2) onRide?.invoke(r.path.toList())
         }
         drag = null; ride = null; fresh = null; parting = null
         wake()
+        onChanged?.invoke()
     }
 
     /** Every piece back in the well. */

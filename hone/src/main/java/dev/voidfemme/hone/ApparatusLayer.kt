@@ -144,8 +144,8 @@ class ApparatusLayer(context: Context) : View(context) {
     private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val notch = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val hair = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    /** The red line on each leg's outer face: one device pixel wide, flat, butt ends. */
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
+    /** The red measuring tips under the legs' feet: flat fill. */
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val reading = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
     private val path = Path()
 
@@ -184,6 +184,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        engine.wallReleasePull = Prefs(context).wallPullDp
         // the page or the bars can change size without this view moving (the keyboard, a panel)
         viewTreeObserver.addOnGlobalLayoutListener(relayout)
         viewTreeObserver.addOnGlobalFocusChangeListener(focusWatch)
@@ -373,15 +374,17 @@ class ApparatusLayer(context: Context) : View(context) {
     private fun focusMoved(now: View?) {
         // a field with its own caret: the apparatus stays just as it is
         if (now != null && ownCursor.containsKey(now)) return
-        val f = (now as? EditText)?.takeIf { !leftAlone.containsKey(it) && it.isAttachedToWindow }
+        // (only a field you can see: a sheet that closes can hand the focus on to a field out of sight)
+        val f = (now as? EditText)?.takeIf { !leftAlone.containsKey(it) && it.isAttachedToWindow && it.isShown }
         if (f === field) return
         val had = field
         field?.let { unwatch(it) }
         field = f
         if (engine.bounds == null) refreshBounds()
         if (f != null) {
-            // where it came from: the tray, or out on the page (then that's where it goes back to)
-            if (had == null) cameFromPage = !(engine.mode == Mode.A && engine.bounds?.storageContains(engine.pivot.target, 0f) == true)
+            // where it came from, exactly (voidfemme, 12/21): the tray, parked, out in a pose, or the page's cursor.
+            // That's where it goes back to when the field lets it go. (Swinging back already, it is still going there.)
+            if (had == null) lentFrom = engine.place()
             // its own caret (and the teardrop handle that goes with it) stays hidden: the apparatus is the caret
             f.isCursorVisible = false
             watch(f)
@@ -389,11 +392,16 @@ class ApparatusLayer(context: Context) : View(context) {
             snapToCaret = false
             engine.enterCursorMode()      // out of the tray, or across from wherever the cursor was
         } else if (!puttingAway) {
-            // back to the page's caret if it has one; otherwise home to the tray
-            // (voidfemme, 12/20: out on the page it stays out: it opens back up there, folded, rather than going to the tray)
+            // back to the page's caret if it has one; otherwise back exactly where it was before the field
+            // took it (voidfemme, 12/21): into the tray, to the same parked spot, or swinging back out to the
+            // same place in the same pose, never left as the cursor in the way
+            val back = lentFrom
+            lentFrom = null
             if (caretRect() != null) engine.enterCursorMode()
-            else if (engine.cursorEntering) { if (cameFromPage || holdCursor) engine.leaveCursorMode() else engine.goHome() }
-        }
+            else if (engine.cursorEntering) {
+                if (holdCursor || back == null) engine.leaveCursorMode() else engine.returnTo(back)
+            }
+        } else lentFrom = null
         wake()
     }
 
@@ -453,8 +461,8 @@ class ApparatusLayer(context: Context) : View(context) {
     }
 
     private var puttingAway = false
-    /** The apparatus was out on the page (not in the tray) when a text field took it as its cursor. */
-    private var cameFromPage = false
+    /** Where the apparatus was when a text field took it as its cursor, to go back to when the field lets it go. */
+    private var lentFrom: ApparatusEngine.Place? = null
 
     /** The field lets the cursor go: its keyboard goes down and the focus comes here, so no other field picks it up. */
     private fun letGo(f: EditText) {
@@ -486,6 +494,8 @@ class ApparatusLayer(context: Context) : View(context) {
     }
 
     private fun cursorOff() {
+        // a tap on a field's cursor: it goes back where it came from, as when the field closes (voidfemme, 12/21)
+        if (field != null) lentFrom?.let { if (it.kind != ApparatusEngine.Place.Kind.CURSOR) engine.returnTo(it) }
         field?.let { letGo(it) }
         onCursorOff?.invoke()
     }
@@ -623,7 +633,8 @@ class ApparatusLayer(context: Context) : View(context) {
     private fun onReadout(x: Float, y: Float): Boolean {
         val r = readout ?: return false
         val p = dp(x, y)
-        if (engine.hitTest(p, InputDevice.TOUCH) != null) return false
+        // (the measuring line under it is a handle too, but the reading's own box wins over the line)
+        if (engine.hitTest(p, InputDevice.TOUCH, lines = false) != null) return false
         val local = (p - r.at).rotate(-r.angle)
         val pad = 6f
         return kotlin.math.abs(local.x) <= r.halfW + pad && kotlin.math.abs(local.y) <= r.halfH + pad
@@ -856,30 +867,26 @@ class ApparatusLayer(context: Context) : View(context) {
      */
     fun setCaliperWidth(px: Float): Float {
         if (engine.bounds == null) refreshBounds()
-        val got = engine.setOuterGap(px / density) * density
+        val got = engine.setTipGap(px / density) * density
         wake()
         return got
     }
 
-    /** The calipers' width now, px (outer face to outer face), or null while they can't be read. */
-    fun caliperWidth(): Float? = if (engine.measuring) engine.outerGap(engine.targetPose()) * density else null
+    /** The calipers' width now, px (tip to tip: voidfemme, 12/21), or null while they can't be read. */
+    fun caliperWidth(): Float? = if (engine.measuring) engine.tipGap(engine.targetPose()) * density else null
 
     /**
-     * Just under the calipers' legs, flush with their outer faces: the left and right of the
-     * outer faces and the bars' feet, px (bottom = top), or null while they can't be read.
+     * Just under the calipers' red tips: from one tip point to the other (what the calipers
+     * read), at the tips' points, px (bottom = top), or null while they can't be read.
      */
     fun underLegs(): RectF? {
         if (!engine.measuring) return null
         val pose = engine.targetPose()
-        val kin = engine.kin
-        val dims = engine.dims
-        val feet = (0..1).map { i ->
-            val x = dev.voidfemme.hone.core.apparatus.barDir(i) * (kin.halfSep(pose) + pose.ext(i) + dims.barHalfWidth)
-            kin.localToWorkspace(pose, Vec2(x, dims.barBottom))
-        }
-        val left = feet.minOf { it.x } * density
-        val right = feet.maxOf { it.x } * density
-        val top = feet.maxOf { it.y } * density
+        // from tip point to tip point (voidfemme, 12/21: the calipers measure tip to tip), just under the tips
+        val tips = (0..1).map { i -> engine.measuringTip(i, pose, out = 1f)[2] }
+        val left = tips.minOf { it.x } * density
+        val right = tips.maxOf { it.x } * density
+        val top = tips.maxOf { it.y } * density
         return RectF(left, top, right, top)
     }
 
@@ -1001,9 +1008,9 @@ class ApparatusLayer(context: Context) : View(context) {
         if (engine.techFade < 0.5f) return null
         val pose = engine.currentPose()
         val j = engine.jaws(pose) ?: return null
-        // the outer faces (voidfemme: what the legs read is the width of what fits flush outside them), or the inner ones
-        val a = if (outerJaws) engine.contactPoint(0, pose) else (j.first.first + j.first.second) * 0.5f
-        val b = if (outerJaws) engine.contactPoint(1, pose) else (j.second.first + j.second.second) * 0.5f
+        // the red tips, centred under the legs (voidfemme, 12/21: the legs read tip to tip), or the inner faces
+        val a = if (outerJaws) engine.tipPoint(0, pose) else (j.first.first + j.first.second) * 0.5f
+        val b = if (outerJaws) engine.tipPoint(1, pose) else (j.second.first + j.second.second) * 0.5f
         val pa = PointF(a.x * density, a.y * density)
         val pb = PointF(b.x * density, b.y * density)
         val text = read(pa, pb) ?: return null
@@ -1027,15 +1034,15 @@ class ApparatusLayer(context: Context) : View(context) {
     /**
      * Where the calipers' reading goes (voidfemme, 12/21): on the measuring line, never round the red
      * ring or the triangle, where it got in the way of handling the apparatus. It lies along the
-     * line, upright, just to the side of it away from the triangle: in the open stretch between
-     * the ring and a bar's inner face (the longer one), or, with the bars too close for it, on the
-     * line's continuation just past the outer face of a bar (the side with more page).
+     * line, upright, just to the side of it away from the triangle, in the open stretch between
+     * the ring and a bar's inner face (the longer one). Null, and not shown, while the bars are
+     * too close for it to fit there (voidfemme, 12/21).
      */
-    private fun placeReading(pose: dev.voidfemme.hone.core.apparatus.Pose, text: String): Readout {
+    private fun placeReading(pose: dev.voidfemme.hone.core.apparatus.Pose, text: String): Readout? {
         val halfW = reading.measureText(text) / 2f / density
         val fm = reading.fontMetrics
         val halfH = (fm.descent - fm.ascent) / 2f / density
-        val spot = engine.readingSpot(pose, halfW, halfH)
+        val spot = engine.readingSpot(pose, halfW, halfH) ?: return null
         return Readout(spot.at, spot.angle, text, halfW, halfH)
     }
 
@@ -1084,28 +1091,34 @@ class ApparatusLayer(context: Context) : View(context) {
     }
 
     /**
-     * voidfemme (12/21): a one-pixel red line on each leg's outer face, where the calipers measure to.
-     * Only once the legs are pulled out (or a leg is on a wall); it goes with the other technical
-     * lines as the apparatus turns into the cursor. Drawn half a pixel inside the face, so the
-     * whole pixel lies on the leg and its outline stays sharp. No glow, no shadow.
+     * voidfemme (12/21): a red equilateral tip slides down out of each leg's foot once the calipers
+     * count as open, its point straight under the outer face: what the calipers measure to.
+     * Only the part past the foot is drawn, so it comes out of the leg rather than over it. It
+     * goes with the other technical lines as the apparatus turns into the cursor. Flat: no glow,
+     * no shadow.
      */
     private fun drawOuterFaces(canvas: Canvas, pose: dev.voidfemme.hone.core.apparatus.Pose) {
-        if (!engine.outerFacesMarked) return
+        val out = engine.tipMarks.value.coerceIn(0f, 1f)
+        if (out < 0.01f) return
         val fade = engine.techFade
         if (fade < 0.01f) return
-        val px = 1f / density          // the canvas is in dp here
+        edge.style = Paint.Style.FILL
         edge.color = Ui.theme.signal
         edge.alpha = (fade * 255).toInt().coerceIn(0, 255)
-        edge.strokeWidth = px
         for (i in 0..1) {
-            val (a, b) = engine.outerFace(i, pose)
-            val poly = engine.barPolygon(i, pose)
-            val centre = poly.reduce { u, v -> u + v } / poly.size.toFloat()
-            // half a pixel in, toward the middle of the leg
-            val along = (b - a).normalized()
-            val n = Vec2(-along.y, along.x).let { if (it.dot(centre - a) < 0f) -it else it }
-            val ia = a + n * (px / 2f); val ib = b + n * (px / 2f)
-            canvas.drawLine(ia.x, ia.y, ib.x, ib.y, edge)
+            val (foot, down) = engine.tipClip(i, pose)
+            val across = down.perpendicular() * 1000f
+            val far = down * 1000f
+            val keep = canvas.save()
+            path.reset()
+            path.moveTo((foot + across).x, (foot + across).y)
+            path.lineTo((foot - across).x, (foot - across).y)
+            path.lineTo((foot - across + far).x, (foot - across + far).y)
+            path.lineTo((foot + across + far).x, (foot + across + far).y)
+            path.close()
+            canvas.clipPath(path)
+            polygon(canvas, engine.measuringTip(i, pose, out), edge)
+            canvas.restoreToCount(keep)
         }
     }
 

@@ -21,6 +21,12 @@ data class Pose(
     /** Uniform size of the whole apparatus around the pivot. 1 = normal, smaller in cursor mode. */
     val size: Float = 1f,
     /**
+     * 0 = the apparatus's own widths, 1 = the cursor's thin form (voidfemme, 12/21): the bars, the red
+     * dot and the triangle are [ApparatusGeometry.CURSOR_SLIM] as wide, and the red dot rides up
+     * to the top of the bars (the bars and triangle slide down under it).
+     */
+    val slim: Float = 0f,
+    /**
      * Which way [unfold] is heading. The parts don't move together: opening, the bars part
      * first, then the red circle grows, then the triangle slides down; folding, the triangle
      * comes up first, then the bars and circle close round it (the tray emblem's timing).
@@ -62,17 +68,30 @@ class ApparatusKinematics(val dims: ApparatusDims) {
 
     fun halfSep(unfold: Float) = lerp(dims.compactHalfSep, dims.openHalfSep, unfold)
 
+    /** How much of its width everything keeps in this pose: 1, or less as it thins into the cursor. */
+    fun widthFactor(pose: Pose) = lerp(1f, ApparatusGeometry.CURSOR_SLIM, pose.slim)
+
+    /** Half a bar's width (unscaled by [Pose.size]), thinner in the cursor's thin form. */
+    fun barHalfWidth(pose: Pose) = dims.barHalfWidth * widthFactor(pose)
+
+    /**
+     * How far the bars and the triangle have slid down under the red dot (unscaled by [Pose.size]):
+     * 0 normally; in the cursor's thin form, far enough that the dot sits at the top of the bars,
+     * its top edge level with theirs.
+     */
+    fun slimDrop(pose: Pose) = pose.slim * (-dims.barTop - dims.pivotRadius * ApparatusGeometry.CURSOR_SLIM)
+
     /** Bar centre distance from the pivot, including cursor mode's closing: at 1 the bars touch at the pivot line. */
-    fun halfSep(pose: Pose) = lerp(halfSep(pose.barUnfold), dims.barHalfWidth, pose.close)
+    fun halfSep(pose: Pose) = lerp(halfSep(pose.barUnfold), barHalfWidth(pose), pose.close)
     fun triBase(unfold: Float) = lerp(dims.triCompactBase, dims.triOpenBase, unfold)
 
     /** The red circle's radius: voidfemme's 12 units folded, a little bigger open (still clear of the bars). */
     fun pivotRadius(pose: Pose) =
         // as the bars close behind it into the cursor, it settles back to 12, the closed bars' half width
-        lerp(lerp(dims.pivotRadius, dims.openPivotRadius, pose.ringUnfold), dims.pivotRadius, pose.close) * pose.size
+        lerp(lerp(dims.pivotRadius, dims.openPivotRadius, pose.ringUnfold), dims.pivotRadius, pose.close) * widthFactor(pose) * pose.size
 
     /** Distance along the axis from the pivot to a bar's outer face (its contact edge). */
-    fun contactDistance(pose: Pose, i: Int) = (halfSep(pose) + pose.ext(i) + dims.barHalfWidth) * pose.size
+    fun contactDistance(pose: Pose, i: Int) = (halfSep(pose) + pose.ext(i) + barHalfWidth(pose)) * pose.size
 
     /** A free bar's outer face, on the axis line. This is the point that anchors on a wall. */
     fun freeContact(pose: Pose, i: Int): Vec2 =
@@ -87,11 +106,14 @@ class ApparatusKinematics(val dims: ApparatusDims) {
     fun freeBarCorners(pose: Pose, i: Int): List<Vec2> {
         val d = barDir(i)
         val center = halfSep(pose) + pose.ext(i)
-        val near = d * (center - dims.barHalfWidth)
-        val far = d * (center + dims.barHalfWidth)
+        val hw = barHalfWidth(pose)
+        val near = d * (center - hw)
+        val far = d * (center + hw)
+        val top = dims.barTop + slimDrop(pose)
+        val bottom = dims.barBottom + slimDrop(pose)
         return listOf(
-            Vec2(near, dims.barTop), Vec2(far, dims.barTop),
-            Vec2(far, dims.barBottom), Vec2(near, dims.barBottom),
+            Vec2(near, top), Vec2(far, top),
+            Vec2(far, bottom), Vec2(near, bottom),
         ).map { localToWorkspace(pose, it) }
     }
 
@@ -107,8 +129,9 @@ class ApparatusKinematics(val dims: ApparatusDims) {
     fun triangleVertices(pose: Pose): List<Vec2> {
         val u = Vec2.fromAngle(pose.triAngle)
         val n = u.perpendicular()
-        val base = triBase(pose.triUnfold) + pose.triExt
-        val halfBase = dims.triHalfBase * pose.size
+        // (in the cursor's thin form the triangle points straight down, so sliding it down is along its own axis)
+        val base = triBase(pose.triUnfold) + pose.triExt + slimDrop(pose)
+        val halfBase = dims.triHalfBase * widthFactor(pose) * pose.size
         return listOf(
             pose.pivot + u * (base * pose.size) + n * halfBase,
             pose.pivot + u * (base * pose.size) - n * halfBase,
@@ -116,7 +139,7 @@ class ApparatusKinematics(val dims: ApparatusDims) {
         )
     }
 
-    fun tipDistance(pose: Pose) = (triBase(pose.triUnfold) + pose.triExt + dims.triHeight) * pose.size
+    fun tipDistance(pose: Pose) = (triBase(pose.triUnfold) + pose.triExt + slimDrop(pose) + dims.triHeight) * pose.size
     fun tip(pose: Pose): Vec2 = pose.pivot + Vec2.fromAngle(pose.triAngle) * tipDistance(pose)
 
     /** Points that must stay inside the workspace. Anchored bars are already on the wall, so they're skipped. */

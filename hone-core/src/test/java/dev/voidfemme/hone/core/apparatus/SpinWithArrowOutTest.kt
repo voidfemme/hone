@@ -146,7 +146,11 @@ class ReadingSpotTest {
 
     private fun check(e: ApparatusEngine, halfW: Float, halfH: Float, what: String) {
         val pose = e.currentPose()
+        val stretch = (e.kin.halfSep(pose) + maxOf(pose.ext0, pose.ext1) - e.dims.barHalfWidth) * pose.size - 4f - (e.kin.pivotRadius(pose) + 4f)
         val s = e.readingSpot(pose, halfW, halfH)
+        if (stretch < 2f * halfW) { assertNull(s, "$what: no room between the bars, so no reading"); return }
+        assertTrue(s != null, "$what: room between the bars, so the reading shows")
+        s!!
         val box = corners(s, halfW, halfH)
         val ring = e.kin.pivotRadius(pose)
         // nowhere near the ring
@@ -162,6 +166,8 @@ class ReadingSpotTest {
         // upright
         assertTrue(kotlin.math.cos(s.angle) > -1e-3f, "$what: upright")
     }
+
+    private val seen = HashSet<Boolean>()
 
     @org.junit.Test fun theReadingSitsOnTheLineClearOfRingAndTriangle() {
         for (barOut in listOf(0f, 20f, 60f, 150f)) for (turn in listOf(0f, 0.7f, 2.4f, -1.9f)) for (arrow in listOf(0f, 60f)) {
@@ -185,6 +191,8 @@ class ReadingSpotTest {
                 drag(bar, bar + Vec2.fromAngle(e.angle.value) * barDir(1) * barOut)
             }
             check(e, 45f, 8f, "bar $barOut, turn $turn, arrow $arrow")
+            seen += e.readingSpot(e.currentPose(), 45f, 8f) != null
         }
+        assertEquals(setOf(true, false), seen, "both cases came up: hidden with the bars close, shown with them open")
     }
 }

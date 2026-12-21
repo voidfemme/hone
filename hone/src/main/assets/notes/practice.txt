@@ -1,0 +1,11 @@
+title: Apparatus practice
+# Apparatus practice
+This page is for trying the apparatus. The band above the page gives one small goal at a time. The apparatus itself checks each goal, so the squares fill only when it really happened.
+There is no timer and no score. Do the goals in any order: tap a square to try that one, and tap the lesson's name for the next lesson.
+Draw anywhere on this page. Nothing here is graded, and your lines stay.
+## Lessons
+- First minute: unfold, write, cursor and back.
+- Calipers: open, measure 5 cm, type a width, close, resize.
+- Compass: the arrow, a circle, a crossing, drawing twice.
+- The wall: lean on it, an arc, both walls, a ruled line, pulling off by the line.
+- Pivots: two pivots, tip to tip, one smooth curve, the apparatus as a pivot.

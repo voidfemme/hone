@@ -545,9 +545,12 @@ object Aligner {
         acceptWeak: Boolean = false, marks: List<InkStroke> = emptyList(),
         /** Whether you checked the text (a word you fixed); by default, prompted samples are. */
         confirmed: Boolean? = null,
+        /** Only this letter (by its index in [a]); null: every letter worth keeping. */
+        only: Int? = null,
     ): List<LetterSample> {
         val owners = if (marks.isEmpty()) emptyMap() else markOwners(ink, a, marks)
         return a.letters.withIndex()
+            .filter { (i, _) -> only == null || i == only }
             .filter { (_, l) -> l.status == LetterStatus.GOOD || (acceptWeak && l.status == LetterStatus.WEAK) }
             .mapNotNull { (i, l) ->
                 val seg = ink.segment(l.start, l.end)
