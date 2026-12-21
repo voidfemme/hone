@@ -25,7 +25,7 @@ class DocSearch(
     private val cards: CardLayer,
     private val engine: Engine,
     private val prefs: Prefs,
-    private val currentId: () -> String,
+    private val current: () -> Doc,
     private val open: (String) -> Unit,
     private val create: (String) -> Unit,
 ) {
@@ -33,6 +33,8 @@ class DocSearch(
     class Entry(val id: String, val stamp: Long, val title: String, val tags: String, val text: String) {
         val lower = text.lowercase()
     }
+
+    private fun currentId() = current().id
 
     /** Words of a query, lowercase; every one must be somewhere in the document. */
     private fun terms(q: String) = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -138,7 +140,8 @@ class DocSearch(
 
         // after any save already asked for; only documents that changed since are read again
         val store = engine.store
-        val here = currentId()
+        val open = current()
+        val here = open.id
         val saved = File(activity.cacheDir, "search-index.tsv")
         // the first time since starting: what was found last run, shown at once
         if (Cache.entries.isEmpty()) DocIo.run({
@@ -152,7 +155,9 @@ class DocSearch(
             for (id in DocIo.ids(store)) {
                 val stamp = store.docModified(id)
                 val old = Cache.entries[id]
-                fresh[id] = if (old != null && old.stamp == stamp && id != here) old else {
+                // the open document is taken as it is on screen, not read from its file again
+                fresh[id] = if (id == here && open.paragraphs.isNotEmpty()) index(open, if (stamp > 0) stamp else System.currentTimeMillis())
+                else if (old != null && old.stamp == stamp && id != here) old else {
                     val d = DocIo.load(store, id)
                     index(d, if (stamp > 0) stamp else System.currentTimeMillis())
                 }

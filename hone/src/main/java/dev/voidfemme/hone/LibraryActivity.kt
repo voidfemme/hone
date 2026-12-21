@@ -72,6 +72,9 @@ class LibraryActivity : ComponentActivity() {
     private var samples: List<LetterSample> = emptyList()
     private var wordForms: List<Pair<String, Int>> = emptyList()
     private var wordSamples: List<WordSample> = emptyList()
+    private lateinit var sheets: CardLayer
+    /** The word list's sheet, while it's open (it redraws itself after a tap on a word). */
+    private var closeWordList: (() -> Unit)? = null
     /** Where the grid sits: a letter sample opens over it ([LetterTrimPanel]). */
     private lateinit var gridFrame: FrameLayout
     /** The sample open for trimming, if one is. */
@@ -95,7 +98,7 @@ class LibraryActivity : ComponentActivity() {
             }
         }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (trimPanel != null) { closeTrim(); return }; if (!controls.back()) { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true } }
+            override fun handleOnBackPressed() { if (sheets.isOpen) { sheets.closeTop(); return }; if (trimPanel != null) { closeTrim(); return }; if (!controls.back()) { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true } }
         })
         val bar = Ui.bar(this).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
@@ -144,7 +147,19 @@ class LibraryActivity : ComponentActivity() {
             }), LinearLayout.LayoutParams(-1, 0, 1f))
         }
         // the apparatus lies over the library, folded in its slot: the search box's cursor comes out of it
-        val (frame, _) = ApparatusDock.around(root)
+        // its questions are sheets on this screen, under the apparatus, so the cursor works in them
+        sheets = CardLayer(this).apply {
+            onChange = {
+                if (!isOpen) {
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+                }
+            }
+        }
+        val screenAndSheets = FrameLayout(this).apply {
+            addView(root, FrameLayout.LayoutParams(-1, -1))
+            addView(sheets, FrameLayout.LayoutParams(-1, -1))
+        }
+        val (frame, _) = ApparatusDock.around(screenAndSheets)
         setContentView(frame)
         grid.onLongPress = { startEditing() }
         grid.onDelete = { i -> deleteAt(i) }
@@ -386,13 +401,14 @@ class LibraryActivity : ComponentActivity() {
                 addView(list)
                 addView(field, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dpi(context, 10f) })
             }
-            Ui.dialog(this).setTitle("“$c” looks like…").setView(body)
-                .setPositiveButton("Link typed letter") { _, _ ->
+            sheets.sheet("“$c” looks like…", ScrollView(this).apply { addView(body) }, listOf(
+                CardLayer.Action("Done"),
+                CardLayer.Action("Link typed letter", primary = true) {
                     val o = field.text.toString().trim().take(1)
                     if (o.isNotEmpty() && o != c) busy.run(engine, "Saving…", { engine.setLookAlike(c, o, true) }, name = "engine.set_lookalike") { showLetter(c) }
-                }
-                .setNegativeButton("Done", null)
-                .show()
+                    true
+                },
+            ))
         }
     }
 
@@ -420,16 +436,16 @@ class LibraryActivity : ComponentActivity() {
         }
     }
 
+    private fun confirmDelete(question: String, delete: () -> Unit) {
+        sheets.sheet(question, null, listOf(CardLayer.Action("Keep"), CardLayer.Action("Delete", primary = true) { delete(); true }))
+    }
+
     private fun deleteAllShown() {
         val c = showing ?: return
-        Ui.dialog(this)
-            .setMessage("Delete every sample of “$c”?")
-            .setPositiveButton("Delete") { _, _ ->
-                val gone = samples
-                busy.run(engine, "Deleting…", { engine.removeLetter(c) }) { undoLetters = gone; undoWords = emptyList(); showLetters() }
-            }
-            .setNegativeButton("Keep", null)
-            .show()
+        confirmDelete("Delete every sample of “$c”?") {
+            val gone = samples
+            busy.run(engine, "Deleting…", { engine.removeLetter(c) }) { undoLetters = gone; undoWords = emptyList(); showLetters() }
+        }
     }
 
     // ---------------- words ----------------
@@ -501,28 +517,30 @@ class LibraryActivity : ComponentActivity() {
         if (grid.selected.isEmpty()) { header.text = "Tap the samples to move first."; return }
         val field = Ui.field(this, "")
         val word = screen == Screen.WORD
-        Ui.dialog(this).setTitle(if (word) "Rename ${grid.selected.size} sample(s) to…" else "Move ${grid.selected.size} sample(s) to letter…")
-            .setView(field)
-            .setPositiveButton("Move") { _, _ ->
+        val move = move@{
                 val target = field.text.toString().trim().let { if (word) it else it.take(1) }
-                if (target.isEmpty()) return@setPositiveButton
+                if (target.isEmpty()) return@move
                 if (word) {
                     val chosen = grid.selected.mapNotNull { wordSamples.getOrNull(it - grid.firstDeletable) }
-                    val from = showing ?: return@setPositiveButton
+                    val from = showing ?: return@move
                     busy.run(engine, "Moving…", { engine.relabelWordSamples(chosen, target) }, name = "engine.relabel_words") { res ->
                         grid.selected = emptySet(); header.text = "Moved ${res.getOrDefault(0)} sample(s) to “$target”."
                         showWord(if (wordSamples.size > chosen.size) from else target)
                     }
                 } else {
                     val chosen = grid.selected.mapNotNull { samples.getOrNull(it - 1) }
-                    val from = showing ?: return@setPositiveButton
+                    val from = showing ?: return@move
                     busy.run(engine, "Moving…", { engine.relabelSamples(chosen, target) }, name = "engine.relabel") { res ->
                         grid.selected = emptySet(); header.text = "Moved ${res.getOrDefault(0)} sample(s) to “$target”."
                         showLetter(from)
                     }
                 }
-            }
-            .setNegativeButton("Cancel", null).show()
+        }
+        sheets.sheet(if (word) "Rename ${grid.selected.size} sample(s) to…" else "Move ${grid.selected.size} sample(s) to letter…", field, listOf(
+            CardLayer.Action("Cancel"),
+            CardLayer.Action("Move", primary = true) { move(); true },
+        ))
+        field.requestFocus()
     }
 
     /** Average everything again from the samples: for after deleting or moving a lot. */
@@ -538,7 +556,7 @@ class LibraryActivity : ComponentActivity() {
     private fun askWordList() {
         busy.run(engine, "Loading…", { engine.dictionaryState() }, name = "engine.dictionary") { res ->
             val (mine, turned) = res.getOrNull() ?: return@run
-            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(Ui.dpi(context, 20f), Ui.dpi(context, 8f), Ui.dpi(context, 20f), 0) }
+            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             body.addView(Ui.check(this, "Only keep words that are in the word list", engine.dictionaryOnly) { engine.dictionaryOnly = it })
             body.addView(Ui.muted(this, "Stops misreadings (like “ammon”) from becoming word forms. English and Russian lists are built in; add your own words below."))
             val field = Ui.field(this, "").apply { hint = "Add a word" }
@@ -554,12 +572,15 @@ class LibraryActivity : ComponentActivity() {
             }
             chips("Turned away lately (tap to add):", turned, true)
             chips("Your own words (tap to remove):", mine, false)
-            Ui.dialog(this).setTitle("Word list").setView(ScrollView(this).apply { addView(body) })
-                .setPositiveButton("Add word") { _, _ ->
+            closeWordList?.invoke()
+            closeWordList = sheets.sheet("Word list", ScrollView(this).apply { addView(body) }, listOf(
+                CardLayer.Action("Done"),
+                CardLayer.Action("Add word", primary = true) {
                     val w = field.text.toString().trim()
                     if (w.isNotEmpty()) busy.run(engine, "Saving…", { engine.setDictionaryWord(w, true) }, name = "engine.dictionary_set") { header.text = "Added “$w” to your words." }
-                }
-                .setNegativeButton("Done", null).show()
+                    true
+                },
+            ))
         }
     }
 
@@ -577,29 +598,21 @@ class LibraryActivity : ComponentActivity() {
             }
             Screen.LETTERS -> {
                 val t = templates.getOrNull(i) ?: return
-                Ui.dialog(this)
-                    .setMessage("Delete this form of “${t.char}” and the ${t.count} sample(s) it was averaged from?")
-                    .setPositiveButton("Delete") { _, _ ->
+                confirmDelete("Delete this form of “${t.char}” and the ${t.count} sample(s) it was averaged from?") {
                         busy.run(engine, "Deleting…", { val gone = engine.samplesOfVariant(t); engine.removeVariant(t); gone }) { res ->
                             undoLetters = res.getOrNull().orEmpty(); undoWords = emptyList()
                             showLetters(); grid.editing = true; buttons()
                         }
-                    }
-                    .setNegativeButton("Keep", null)
-                    .show()
+                }
             }
             Screen.WORDS -> {
                 val (w, n) = wordForms.getOrNull(i) ?: return
-                Ui.dialog(this)
-                    .setMessage("Delete all $n sample(s) of “$w”?")
-                    .setPositiveButton("Delete") { _, _ ->
+                confirmDelete("Delete all $n sample(s) of “$w”?") {
                         busy.run(engine, "Deleting…", { val gone = engine.wordSamplesOf(w); engine.removeWordSamples(gone); gone }) { res ->
                             undoWords = res.getOrNull().orEmpty(); undoLetters = emptyList()
                             showWords(); grid.editing = true; buttons()
                         }
-                    }
-                    .setNegativeButton("Keep", null)
-                    .show()
+                }
             }
             Screen.WORD -> {
                 // with the heat map on, the average comes first and isn't a sample
@@ -702,19 +715,26 @@ class LibraryActivity : ComponentActivity() {
             val cols = columns()
             // one scale for every cell, so forms stay comparable, chosen so the tallest
             // ascender, the deepest descender and (letters) the widest form all fit
-            val all = cells.flatMap { it.paths + it.ghosts }.flatten()
-            val up = maxOf(1.6, all.maxOfOrNull { -it.y } ?: 1.6)
-            val down = maxOf(0.6, all.maxOfOrNull { it.y } ?: 0.6)
+            if (measured !== cells) measureCells()
+            val up = maxOf(1.6, highest)
+            val down = maxOf(0.6, lowest)
             // whole words: sized to fit most of them, so one long word doesn't shrink every
             // other one; a form wider than that gets a smaller scale of its own
-            val widths = cells.map { cl -> (cl.paths + cl.ghosts).flatten().maxOfOrNull { it.x } ?: 0.0 }.sorted()
+            val widths = sortedWidths
             val typical = if (wide && widths.isNotEmpty()) widths[((widths.size - 1) * 0.8).toInt()] else widths.lastOrNull() ?: 0.0
             val widest = maxOf(1.2, typical)
             val pad = 10 * d
             val labelRoom = 20 * d
             val scale = minOf((cellH - 2 * pad - labelRoom) / (up + down), (cellW - 2 * pad) / widest).toFloat()
-            cells.forEachIndexed { i, cl ->
-                val own = (cl.paths + cl.ghosts).flatten().maxOfOrNull { it.x } ?: 0.0
+            // only the rows on screen, and half a screen either side: thousands of words were all drawn each time
+            if (!getLocalVisibleRect(seen)) seen.set(0, 0, width, height)
+            val spare = seen.height() / 2
+            drawnTop = seen.top - spare; drawnBottom = seen.bottom + spare
+            val first = maxOf(0, (drawnTop / cellH).toInt() * cols)
+            val last = minOf(cells.size - 1, ((drawnBottom / cellH).toInt() + 1) * cols - 1)
+            for (i in first..last) {
+                val cl = cells[i]
+                val own = own[i]
                 val cs = if (own * scale > cellW - 2 * pad) ((cellW - 2 * pad) / own).toFloat() else scale
                 val left = (i % cols) * cellW
                 val top = (i / cols) * cellH
@@ -755,6 +775,33 @@ class LibraryActivity : ComponentActivity() {
                 c.restoreToCount(save)
             }
         }
+
+        private var measured: List<Cell>? = null
+        private var own = DoubleArray(0)
+        private var sortedWidths: List<Double> = emptyList()
+        private var highest = 0.0
+        private var lowest = 0.0
+        private val seen = android.graphics.Rect()
+        private var drawnTop = 0
+        private var drawnBottom = 0
+
+        private fun measureCells() {
+            measured = cells
+            highest = 0.0; lowest = 0.0
+            own = DoubleArray(cells.size) { i ->
+                var w = 0.0
+                for (p in cells[i].paths + cells[i].ghosts) for (v in p) { if (v.x > w) w = v.x; if (-v.y > highest) highest = -v.y; if (v.y > lowest) lowest = v.y }
+                w
+            }
+            sortedWidths = own.sorted()
+        }
+
+        /** Draws again once scrolling reaches the edge of what was drawn. */
+        private val scrolled = android.view.ViewTreeObserver.OnScrollChangedListener {
+            if (getLocalVisibleRect(seen) && (seen.top < drawnTop && drawnTop > 0 || seen.bottom > drawnBottom && drawnBottom < height)) invalidate()
+        }
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); viewTreeObserver.addOnScrollChangedListener(scrolled) }
+        override fun onDetachedFromWindow() { viewTreeObserver.removeOnScrollChangedListener(scrolled); super.onDetachedFromWindow() }
 
         private fun path(pts: List<Vec>, ox: Float, base: Float, scale: Float) = Path().apply {
             pts.forEachIndexed { k, v ->

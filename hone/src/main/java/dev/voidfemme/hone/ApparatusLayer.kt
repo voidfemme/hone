@@ -18,6 +18,7 @@ import android.widget.EditText
 import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.apparatus.ApparatusConfig
 import dev.voidfemme.hone.core.apparatus.ApparatusEngine
+import dev.voidfemme.hone.core.apparatus.ApparatusGeometry
 import dev.voidfemme.hone.core.apparatus.InputDevice
 import dev.voidfemme.hone.core.apparatus.LineSnapper
 import dev.voidfemme.hone.core.apparatus.Mode
@@ -57,6 +58,18 @@ class ApparatusLayer(context: Context) : View(context) {
     var trayRect: () -> RectF? = { null }
     /** The caret on the page, in this view's px, or null when there isn't one. */
     var caretRect: () -> RectF? = { null }
+
+    /** The two ends of the page's selected text, or null when no text is selected there. */
+    var pageSelection: () -> SelectionEnds? = { null }
+    /** One half of the split cursor is being dragged ([start]: the dot's half): [at] is the point in the text it stands for. */
+    var onSelectionDrag: ((start: Boolean, at: PointF, done: Boolean) -> Unit)? = null
+    /** The cursor is never drawn shorter than this, dp, however small the text is (hone.conf cursor-min-height). */
+    var cursorMinDp = 0f
+        set(v) { field = v; wake() }
+
+    /** The resting cursor blinks, as a text caret does (hone.conf cursor-blink). */
+    var blink = true
+        set(v) { field = v; wake() }
 
     /** A tap turned it into the cursor: put the caret in, near [at] (this view's px). */
     var onCursorOn: ((at: PointF) -> Unit)? = null
@@ -148,6 +161,7 @@ class ApparatusLayer(context: Context) : View(context) {
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val reading = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
     private val path = Path()
+    private val keyline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.MITER }
 
     /** Width of the apparatus's own ink, px. */
     var inkWidth = 2.5f * density
@@ -174,6 +188,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     /** Wakes the animation (it sleeps when nothing moves). */
     fun wake() {
+        movedAt = SystemClock.uptimeMillis()
         if (running || !isAttachedToWindow) { invalidate(); return }
         running = true
         lastFrameNs = 0L
@@ -184,7 +199,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        Prefs(context).let { engine.wallReleasePull = it.wallPullDp; engine.flickHomeSpeed = it.flickHomeSpeed }
+        Prefs(context).let { engine.wallReleasePull = it.wallPullDp; engine.flickHomeSpeed = it.flickHomeSpeed; cursorMinDp = it.cursorMinDp; blink = it.cursorBlink }
         // the page or the bars can change size without this view moving (the keyboard, a panel)
         viewTreeObserver.addOnGlobalLayoutListener(relayout)
         viewTreeObserver.addOnGlobalFocusChangeListener(focusWatch)
@@ -200,6 +215,9 @@ class ApparatusLayer(context: Context) : View(context) {
         Choreographer.getInstance().removeFrameCallback(frame)
         velocity?.recycle(); velocity = null
         running = false
+        removeCallbacks(release)
+        releaseWaiting = false
+        unmagnify()
         removeCallbacks(hold)
         super.onDetachedFromWindow()
     }
@@ -220,7 +238,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     /** Fixed physics steps, then the host's caret. */
     private fun tick(dt: Float) {
-        followCaret()
+        followCaret(dt)
         carry += dt
         val step = ApparatusConfig.STEP_SECONDS
         while (carry >= step) { engine.step(step); carry -= step }
@@ -281,16 +299,49 @@ class ApparatusLayer(context: Context) : View(context) {
     }
 
     private fun followingCaret() = engine.cursorEntering && !engine.isHeld && caretNow() != null &&
-        engine.pivot.value.distanceTo(engine.pivot.target) > 0.05f
+        (glideTo != null || engine.pivot.value.distanceTo(engine.pivot.target) > 0.05f)
 
-    private fun followCaret() {
-        if (!engine.cursorEntering || engine.isHeld) return
-        val c = caretNow() ?: return
+    // a move to somewhere else on the page is one eased glide, height and all, not a leap
+    private var glideTo: Vec2? = null
+    private var glideFrom = Vec2.Zero
+    private var glideFromHeight = 0f
+    private var glideTime = 0f
+    private var glideSeconds = 0f
+
+    private fun followCaret(dt: Float) {
+        val c = if (!engine.cursorEntering || engine.isHeld) null else caretNow()
+        if (c == null) { glideTo = null; return }
+        val from = engine.textHeight
         // while it's being stretched the finger sets its height; the text catches up
-        if (stretching) engine.setTextHeight(stretchHeight / density) else engine.setTextHeight(c.height() / density)
-        val at = engine.cursorPivotFor(Vec2(c.left / density, c.top / density))
-        engine.moveCursorTo(at, snap = snapToCaret && engine.cursorT >= 1f)
+        val h = if (stretching) stretchHeight / density else maxOf(c.height() / density, cursorMinDp)
+        engine.setTextHeight(h)
+        val at = engine.cursorPivotFor(Vec2(c.left / density, c.centerY() / density - h / 2f))
+        val settled = engine.cursorT >= 1f
+        if (stretching || (snapToCaret && settled)) {
+            // the page scrolled: it stays with its text
+            glideTo = null
+            engine.moveCursorTo(at, snap = snapToCaret && settled)
+            snapToCaret = false
+            return
+        }
         snapToCaret = false
+        val to = glideTo
+        if (to == null || to.distanceTo(at) > 0.5f) {
+            val far = engine.pivot.value.distanceTo(at)
+            if (far < GLIDE_FROM_DP && kotlin.math.abs(h - from) < 1f) { glideTo = null; engine.moveCursorTo(at, snap = false); return }
+            glideFrom = engine.pivot.value
+            glideFromHeight = from
+            glideTo = at
+            glideTime = 0f
+            // coming out of the tray it travels while it folds; as the cursor it is quicker
+            glideSeconds = if (settled) (0.14f + far / 4000f).coerceAtMost(0.3f) else 0.5f
+        }
+        glideTime += dt
+        val x = (glideTime / glideSeconds).coerceIn(0f, 1f)
+        val k = x * x * (3f - 2f * x)
+        engine.setTextHeight(glideFromHeight + (h - glideFromHeight) * k)
+        engine.moveCursorTo(glideFrom + (at - glideFrom) * k, snap = true)
+        if (x >= 1f) glideTo = null
     }
 
     // ---------- text fields: the cursor in every text box ----------
@@ -320,6 +371,16 @@ class ApparatusLayer(context: Context) : View(context) {
     private var lastField = RectF()
     private var lastScroll = 0L
     private val drawWatch = ViewTreeObserver.OnPreDrawListener {
+        // the selection came, moved or went: draw the halves where it is now
+        val ends = selectionNow()
+        if (ends != shownEnds) {
+            shownEnds = ends
+            invalidate()
+        }
+        if (field == null) {
+            val now = rootView.findFocus() as? EditText
+            if (now != null && now.isShown && !leftAlone.containsKey(now)) post { focusMoved(rootView.findFocus()) }
+        }
         field?.let { f ->
             // a focused field taken away (its sheet closed) doesn't always say so
             if (!f.isAttachedToWindow || !f.isFocused) post { focusMoved(rootView.findFocus()) }
@@ -361,22 +422,49 @@ class ApparatusLayer(context: Context) : View(context) {
     private fun watch(f: EditText) {
         f.text?.let { watchSelection(it) }
         f.addTextChangedListener(textWatch)
+        // and its floating bar gives way to our keys
+        keptModes = f.customSelectionActionModeCallback to f.customInsertionActionModeCallback
+        f.customSelectionActionModeCallback = noBar
+        f.customInsertionActionModeCallback = noBubble
+        // the system's selection handles give way to the two halves of the cursor
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            keptHandles = f.textSelectHandleLeft to f.textSelectHandleRight
+            val none = android.graphics.drawable.GradientDrawable().apply { setColor(0); setSize(1, 1) }
+            f.setTextSelectHandleLeft(none)
+            f.setTextSelectHandleRight(none)
+        }
     }
 
     private fun unwatch(f: EditText) {
         f.text?.removeSpan(selectionWatch)
         f.removeTextChangedListener(textWatch)
+        keptModes?.let { (s, i) -> f.customSelectionActionModeCallback = s; f.customInsertionActionModeCallback = i }
+        keptModes = null
+        keysAt = -1
+        if (android.os.Build.VERSION.SDK_INT >= 29) keptHandles?.let { (l, r) ->
+            l?.let { f.setTextSelectHandleLeft(it) }
+            r?.let { f.setTextSelectHandleRight(it) }
+        }
+        keptHandles = null
     }
 
     /** The caret: in the field that has it, if one does, otherwise the host's. */
     private fun caretNow(): RectF? = field.let { f -> if (f != null) fieldCaret(f) else caretRect() }
 
     /** Focus went to [now]: a text field takes the cursor; anything else gives it back. */
-    private fun focusMoved(now: View?) {
+    private fun focusMoved(now: View?, settled: Boolean = false) {
         // a field with its own caret: the apparatus stays just as it is
         if (now != null && ownCursor.containsKey(now)) return
         // (only a field you can see: a sheet that closes can hand the focus on to a field out of sight)
         val f = (now as? EditText)?.takeIf { !leftAlone.containsKey(it) && it.isAttachedToWindow && it.isShown }
+        // focus dropped for a moment (a sheet rebuilding, a button taking it) is not the field being done with:
+        // wait before giving the cursor back, so the apparatus doesn't unfold and fold again (voidfemme, 12/21)
+        if (f == null && field != null && now !== this && !puttingAway && !settled) {
+            if (!releaseWaiting) { releaseWaiting = true; postDelayed(release, RELEASE_MS) }
+            return
+        }
+        releaseWaiting = false
+        removeCallbacks(release)
         if (f === field) return
         val had = field
         field?.let { unwatch(it) }
@@ -405,6 +493,9 @@ class ApparatusLayer(context: Context) : View(context) {
         } else lentFrom = null
         wake()
     }
+
+    private var releaseWaiting = false
+    private val release = Runnable { releaseWaiting = false; focusMoved(rootView.findFocus(), settled = true) }
 
     /** Where [f]'s caret (the end of its selection) is, in this view's px, or null while it's scrolled out of sight. */
     private fun fieldCaret(f: EditText): RectF? {
@@ -520,7 +611,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     private fun cursorHold(at: PointF) {
         val f = field
-        if (f == null) onCursorHold?.invoke(at) else fieldMenu(f)
+        if (f == null) onCursorHold?.invoke(at) else openKeys(f)
     }
 
     private var textSizeFrom = 0f
@@ -536,35 +627,114 @@ class ApparatusLayer(context: Context) : View(context) {
         if (done) { textSizeFrom = 0f; onFieldTextSize?.invoke(f, px) }
     }
 
-    /** Held still in a field: cut, copy, paste, the word, everything, in the system's floating bar beside the cursor. */
-    private fun fieldMenu(f: EditText) {
-        val word = 0x484f4e45   // "HONE": a menu id of our own
-        val clip = context.getSystemService(android.content.ClipboardManager::class.java)
-        f.startActionMode(object : android.view.ActionMode.Callback2() {
-            override fun onCreateActionMode(m: android.view.ActionMode, menu: android.view.Menu): Boolean {
-                if (f.hasSelection()) {
-                    menu.add(0, android.R.id.cut, 0, android.R.string.cut)
-                    menu.add(0, android.R.id.copy, 1, android.R.string.copy)
-                }
-                if (clip?.hasPrimaryClip() == true) menu.add(0, android.R.id.paste, 2, android.R.string.paste)
-                if (!f.hasSelection() && f.length() > 0) menu.add(0, word, 3, "Word")
-                if (f.length() > 0) menu.add(0, android.R.id.selectAll, 4, android.R.string.selectAll)
-                return menu.size() > 0
-            }
-            override fun onPrepareActionMode(m: android.view.ActionMode, menu: android.view.Menu) = false
-            override fun onActionItemClicked(m: android.view.ActionMode, item: android.view.MenuItem): Boolean {
-                if (item.itemId == word) selectWord(f) else f.onTextContextMenuItem(item.itemId)
-                m.finish()
-                return true
-            }
-            override fun onDestroyActionMode(m: android.view.ActionMode) {}
-            override fun onGetContentRect(m: android.view.ActionMode, view: View, out: android.graphics.Rect) {
-                val c = fieldCaret(f)
-                val o = rectOf(f)
-                if (c == null) out.set(0, 0, f.width, f.height)
-                else out.set((c.left - o.left).toInt() - 1, (c.top - o.top).toInt(), (c.left - o.left).toInt() + 1, (c.bottom - o.top).toInt())
-            }
-        }, android.view.ActionMode.TYPE_FLOATING)
+    // ---------- cut, copy, paste: our own keys, not Android's floating bar ----------
+
+    /** Where the caret was when the keys were asked for (a hold on the cursor or in the field), or -1. */
+    private var keysAt = -1
+    private class Key(val id: Int, val label: String, val box: RectF)
+    private var keys: List<Key> = emptyList()
+    private var keysShown = 0f
+    private var keysDrawn = 0L
+    private var keyHeld: Int? = null
+    private val keyText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val keyFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var keptModes: Pair<android.view.ActionMode.Callback?, android.view.ActionMode.Callback?>? = null
+
+    /** Android's own bar over a selection, emptied: the selecting goes on, nothing is shown. */
+    private val noBar = object : android.view.ActionMode.Callback {
+        override fun onCreateActionMode(m: android.view.ActionMode, menu: android.view.Menu) = true
+        override fun onPrepareActionMode(m: android.view.ActionMode, menu: android.view.Menu): Boolean { menu.clear(); return true }
+        override fun onActionItemClicked(m: android.view.ActionMode, item: android.view.MenuItem) = false
+        override fun onDestroyActionMode(m: android.view.ActionMode) {}
+    }
+    /** Android wanting its Paste bubble at a bare caret: ours comes up instead. */
+    private val noBubble = object : android.view.ActionMode.Callback {
+        override fun onCreateActionMode(m: android.view.ActionMode, menu: android.view.Menu): Boolean {
+            field?.let { openKeys(it) }
+            return false
+        }
+        override fun onPrepareActionMode(m: android.view.ActionMode, menu: android.view.Menu) = false
+        override fun onActionItemClicked(m: android.view.ActionMode, item: android.view.MenuItem) = false
+        override fun onDestroyActionMode(m: android.view.ActionMode) {}
+    }
+
+    private fun openKeys(f: EditText) { keysAt = f.selectionEnd; invalidate() }
+
+    /** The keys that make sense now, or none. */
+    private fun keysWanted(): List<Pair<Int, String>> {
+        val f = field ?: return emptyList()
+        if (halfHeld != null || (pointerId >= 0 && keyHeld == null)) return emptyList()
+        if (!f.hasSelection() && keysAt != f.selectionEnd) return emptyList()
+        val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.hasPrimaryClip() == true
+        return buildList {
+            if (f.hasSelection()) { add(android.R.id.cut to "cut"); add(android.R.id.copy to "copy") }
+            if (clip) add(android.R.id.paste to "paste")
+            if (!f.hasSelection() && f.length() > 0) add(KEY_WORD to "word")
+            if (f.length() > 0) add(android.R.id.selectAll to "all")
+        }
+    }
+
+    /** Above the text they act on (clear of the red dot), or below it where there's no room above. */
+    private fun layKeys(f: EditText, wanted: List<Pair<Int, String>>): List<Key> {
+        val ends = selectionNow()
+        val first = ends?.start ?: ends?.end ?: fieldCaret(f) ?: return emptyList()
+        val last = ends?.end ?: first
+        val dot = HANDLE_DOT_DP * 2f * density
+        val h = 40f * density
+        keyText.textSize = 14f * resources.displayMetrics.scaledDensity
+        keyText.typeface = Ui.sans
+        val widths = wanted.map { maxOf(keyText.measureText(it.second) + 24f * density, 48f * density) }
+        val total = widths.sum()
+        val edge = 8f * density
+        var x = ((first.left + last.left) / 2f - total / 2f).coerceIn(edge, maxOf(edge, width - total - edge))
+        var top = first.top - dot - h - 8f * density
+        if (top < edge) top = last.bottom + dot + 8f * density
+        return wanted.mapIndexed { i, (id, label) -> Key(id, label, RectF(x, top, x + widths[i], top + h)).also { x += widths[i] } }
+    }
+
+    private fun drawKeys(canvas: Canvas) {
+        val wanted = keysWanted()
+        val f = field
+        if (f != null && wanted.isNotEmpty()) keys = layKeys(f, wanted)
+        val on = wanted.isNotEmpty() && keys.isNotEmpty()
+        if (!on && keysShown <= 0f) { keys = emptyList(); keysDrawn = 0L; return }
+        val now = SystemClock.uptimeMillis()
+        val dt = if (keysDrawn == 0L) 16f else (now - keysDrawn).coerceIn(0L, 64L).toFloat()
+        keysDrawn = now
+        keysShown = if (on) minOf(1f, keysShown + dt / KEYS_MS) else maxOf(0f, keysShown - dt / KEYS_MS)
+        if (keysShown > 0f && keysShown < 1f || !on) postInvalidateOnAnimation()
+        if (keys.isEmpty() || keysShown <= 0f) return
+        val box = RectF(keys.first().box.left, keys.first().box.top, keys.last().box.right, keys.last().box.bottom)
+        val rise = (1f - keysShown) * 6f * density
+        val save = canvas.saveLayerAlpha(box.left - 4 * density, box.top - 4 * density, box.right + 4 * density, box.bottom + rise + 4 * density, (keysShown * 255).toInt())
+        canvas.translate(0f, rise)
+        val t = Ui.theme
+        keyFill.style = Paint.Style.FILL
+        keyFill.color = t.page
+        canvas.drawRect(box, keyFill)
+        keyText.color = HexColor.withAlpha(t.text, 0xff)
+        val fm = keyText.fontMetrics
+        for (k in keys) {
+            if (k.id == keyHeld) { keyFill.color = HexColor.withAlpha(t.text, 0x22); canvas.drawRect(k.box, keyFill) }
+            canvas.drawText(k.label, k.box.centerX(), k.box.centerY() - (fm.ascent + fm.descent) / 2f, keyText)
+        }
+        // flat, ruled: a hard edge and hairlines between the keys
+        keyFill.style = Paint.Style.STROKE
+        keyFill.color = HexColor.withAlpha(t.text, 0xff)
+        keyFill.strokeWidth = 1.5f * density
+        canvas.drawRect(box, keyFill)
+        keyFill.strokeWidth = 0.75f * density
+        for (k in keys.drop(1)) canvas.drawLine(k.box.left, k.box.top, k.box.left, k.box.bottom, keyFill)
+        canvas.restoreToCount(save)
+    }
+
+    private fun keyAt(x: Float, y: Float): Int? = if (keysWanted().isEmpty()) null else keys.firstOrNull { it.box.contains(x, y) }?.id
+
+    private fun press(id: Int) {
+        val f = field ?: return
+        keysAt = -1
+        if (id == KEY_WORD) selectWord(f) else f.onTextContextMenuItem(id)
+        invalidate()
     }
 
     /** Selects the word the cursor is in or beside. */
@@ -579,6 +749,311 @@ class ApparatusLayer(context: Context) : View(context) {
     }
 
 
+    // ---------- selected text: the cursor comes apart ----------
+
+    /**
+     * The lines at the two ends of a selection, in this view's px: left = right = the x of that end,
+     * top and bottom its line's. An end scrolled out of sight is null.
+     */
+    data class SelectionEnds(val start: RectF?, val end: RectF?)
+
+    private var shownEnds: SelectionEnds? = null
+    private var keptHandles: Pair<android.graphics.drawable.Drawable?, android.graphics.drawable.Drawable?>? = null
+    /** The half in hand: true the start's, false the end's, null neither. */
+    private var halfHeld: Boolean? = null
+    private var halfGrab = PointF()
+    /** In a field, the end of the selection that stays put while the other is dragged. */
+    private var fieldAnchor = 0
+    /** 0 the cursor whole, 1 come apart to the two ends; and where each end is drawn, easing after the text. */
+    private var apart = 0f
+    private var startAt: RectF? = null
+    private var endAt: RectF? = null
+    private var splitDrawn = 0L
+
+    private fun selectionNow(): SelectionEnds? {
+        val f = field ?: return if (hostCursor()) pageSelection() else null
+        if (!f.hasSelection()) return null
+        val a = minOf(f.selectionStart, f.selectionEnd)
+        val b = maxOf(f.selectionStart, f.selectionEnd)
+        return SelectionEnds(fieldLine(f, a), fieldLine(f, b))
+    }
+
+    /** The line of [f] at text offset [off], as an end of a selection. */
+    private fun fieldLine(f: EditText, off: Int): RectF? {
+        if (!f.isShown) return null
+        val lay = f.layout ?: return null
+        val line = lay.getLineForOffset(off)
+        val x = lay.getPrimaryHorizontal(off) + f.totalPaddingLeft - f.scrollX
+        val top = lay.getLineTop(line) + f.totalPaddingTop - f.scrollY.toFloat()
+        val bottom = lay.getLineBottom(line) + f.totalPaddingTop - f.scrollY.toFloat()
+        val seen = android.graphics.Rect()
+        if (!f.getLocalVisibleRect(seen) || x < seen.left - 2 || x > seen.right + 2 || bottom <= seen.top || top >= seen.bottom) return null
+        val o = rectOf(f)
+        return RectF(o.left + x, o.top + top, o.left + x, o.top + bottom)
+    }
+
+    /** One end's cursor, px: its top and bottom, its width, and the radius of its grown red dot. */
+    private class Half(val top: Float, val bottom: Float, val width: Float, val dot: Float)
+
+    private fun halfFor(line: RectF): Half {
+        val d = engine.dims
+        val h = maxOf(line.height(), cursorMinDp * density)
+        val u = h / (d.barBottom - d.barTop + d.triBarGap + d.triHeight)
+        val width = maxOf(4f * d.barHalfWidth * ApparatusGeometry.CURSOR_SLIM * u, 2.5f * density)
+        return Half(line.centerY() - h / 2f, line.centerY() + h / 2f, width, maxOf(width, HANDLE_DOT_DP * density))
+    }
+
+    /** The middle of an end's red dot: above the start's cursor, below the end's. */
+    private fun dotCentre(line: RectF, start: Boolean): PointF {
+        val s = halfFor(line)
+        return PointF(line.left, if (start) s.top - s.dot else s.bottom + s.dot)
+    }
+
+    /** [a] moved [k] of the way to [b]. */
+    private fun between(a: RectF, b: RectF, k: Float) = RectF(a.left + (b.left - a.left) * k, a.top + (b.top - a.top) * k,
+        a.right + (b.right - a.right) * k, a.bottom + (b.bottom - a.bottom) * k)
+
+    /**
+     * A cursor at each end of the selection (voidfemme, 12/21): upright at the start with its red dot
+     * grown out of the top, upside down at the end with the dot below. The dots are whole circles,
+     * and are what you drag. They leave from the cursor's place, turning and growing on the way,
+     * and go back to it the same way when the selection clears.
+     */
+    private fun drawSplit(canvas: Canvas) {
+        val ends = selectionNow()
+        val now = SystemClock.uptimeMillis()
+        val dt = if (splitDrawn == 0L) 16f else (now - splitDrawn).coerceIn(0L, 64L).toFloat()
+        if (ends == null && apart <= 0f) { startAt = null; endAt = null; splitDrawn = 0L; return }
+        splitDrawn = now
+        apart = if (ends != null) minOf(1f, apart + dt / SPLIT_MS) else maxOf(0f, apart - dt / SPLIT_MS)
+        var moving = apart > 0f && apart < 1f || ends == null
+        // towards where the text's end is now: quickly, but never in one leap
+        fun ease(shown: RectF?, to: RectF?): RectF? {
+            if (ends == null) return shown
+            if (to == null) return null
+            if (shown == null) return RectF(to)
+            if (kotlin.math.abs(shown.left - to.left) + kotlin.math.abs(shown.top - to.top) < 1f) return RectF(to)
+            moving = true
+            return between(shown, to, 1f - kotlin.math.exp(-dt / EASE_MS))
+        }
+        startAt = ease(startAt, ends?.start)
+        endAt = ease(endAt, ends?.end)
+        val home = caretNow()?.takeIf { engine.mode == Mode.CURSOR }
+        val k = apart * apart * (3f - 2f * apart)
+        for (start in listOf(true, false)) {
+            val r = (if (start) startAt else endAt) ?: continue
+            drawHalf(canvas, between(home ?: r, r, k), start, k)
+        }
+        if (moving) postInvalidateOnAnimation()
+    }
+
+    private fun drawHalf(canvas: Canvas, line: RectF, start: Boolean, k: Float) {
+        val s = halfFor(line)
+        val d = engine.dims
+        val u = (s.bottom - s.top) / (d.barBottom - d.barTop + d.triBarGap + d.triHeight)
+        val barLong = (d.barBottom - d.barTop) * u
+        val tri = d.triHeight * u
+        val x = line.left
+        keyline.color = Ui.theme.page
+        keyline.alpha = 0xff
+        keyline.strokeWidth = KEYLINE_DP * 2f * density
+        val save = canvas.save()
+        // drawn upright; the end's turns over as it goes (the shape is the same either side of its middle)
+        if (!start) canvas.rotate(180f * k, x, (s.top + s.bottom) / 2f)
+        val w = s.width / 2f
+        path.reset()
+        path.moveTo(x - w, s.bottom - tri)
+        path.lineTo(x + w, s.bottom - tri)
+        path.lineTo(x, s.bottom)
+        path.close()
+        val radius = w + (s.dot - w) * k
+        val cy = (s.top + w) + ((s.top - s.dot) - (s.top + w)) * k
+        canvas.drawRect(x - w, s.top, x + w, s.top + barLong, keyline)
+        canvas.drawPath(path, keyline)
+        canvas.drawCircle(x, cy, radius, keyline)
+        canvas.drawRect(x - w, s.top, x + w, s.top + barLong, body)
+        canvas.drawPath(path, body)
+        canvas.drawCircle(x, cy, radius, red)
+        canvas.restoreToCount(save)
+    }
+
+    /** Which end's red dot is under a press. */
+    private fun halfAt(x: Float, y: Float): Boolean? {
+        val ends = selectionNow() ?: return null
+        fun distance(r: RectF?, start: Boolean): Float? {
+            if (r == null) return null
+            val c = dotCentre(r, start)
+            return kotlin.math.hypot(x - c.x, y - c.y).takeIf { it <= HANDLE_REACH_DP * density }
+        }
+        val a = distance(ends.start, true)
+        val b = distance(ends.end, false)
+        return when {
+            a != null && (b == null || a <= b) -> true
+            b != null -> false
+            else -> null
+        }
+    }
+
+    /** A press beside the resting cursor rather than on it. */
+    private fun besideCursor(x: Float, y: Float): Boolean {
+        if (engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f) return false
+        val (top, tip, mid) = cursorSpan()
+        val reach = TAP_OFF_DP * density
+        return kotlin.math.abs(x - mid) > reach || y < top - reach || y > tip + reach
+    }
+
+    private fun grabHalf(start: Boolean, x: Float, y: Float) {
+        val ends = selectionNow() ?: return
+        val r = (if (start) ends.start else ends.end) ?: return
+        halfHeld = start
+        // the point in the text follows the finger from the middle of the line, not from the knob
+        halfGrab = PointF(r.left - x, r.centerY() - y)
+        field?.let { f -> fieldAnchor = if (start) maxOf(f.selectionStart, f.selectionEnd) else minOf(f.selectionStart, f.selectionEnd) }
+    }
+
+    private fun dragHalf(start: Boolean, x: Float, y: Float, done: Boolean) {
+        val at = PointF(x + halfGrab.x, y + halfGrab.y)
+        val f = field
+        if (f == null) onSelectionDrag?.invoke(start, at, done)
+        else {
+            val p = pointIn(f, at)
+            val off = f.getOffsetForPosition(p.x, p.y)
+            // never down to nothing: the halves would rejoin under the finger
+            if (off >= 0 && off != fieldAnchor) f.setSelection(minOf(off, fieldAnchor), maxOf(off, fieldAnchor))
+        }
+        invalidate()
+    }
+
+    /** The page's cursor whose caret has scrolled off the page: not drawn, and not there to touch. */
+    private fun caretOffPage(): Boolean {
+        if (field != null || engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.isHeld) return false
+        val c = caretRect() ?: return false
+        val page = pageRect() ?: return false
+        return c.centerY() < page.top || c.centerY() > page.bottom
+    }
+
+    /** The cursor isn't there as a whole: it's in two halves round a selection, or off the page. */
+    private fun cursorAway() = engine.mode == Mode.CURSOR && !engine.isHeld && (selectionNow() != null || apart > 0f || caretOffPage())
+
+    // ---------- the rest of what a system cursor does: blink, magnify, pointer ----------
+
+    /** When the cursor last moved or was touched: it stays solid for a moment after. */
+    private var movedAt = 0L
+
+    /** Solid, then a soft blink, then solid again once left alone for a long while. */
+    private fun blinkAlpha(): Float {
+        if (!blink || engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f || inHand) return 1f
+        val idle = SystemClock.uptimeMillis() - movedAt - BLINK_AFTER_MS
+        if (idle >= BLINK_FOR_MS) return 1f
+        if (idle < 0) { postInvalidateDelayed(-idle); return 1f }
+        // half a period dim, half solid, with a short fade between
+        val t = idle % (2 * BLINK_MS)
+        val into = t % BLINK_MS
+        val k = (into / BLINK_FADE_MS).coerceAtMost(1f)
+        if (into < BLINK_FADE_MS) postInvalidateOnAnimation() else postInvalidateDelayed(BLINK_MS - into)
+        val dim = if (t < BLINK_MS) k else 1f - k
+        return 1f - (1f - BLINK_LOW) * dim
+    }
+
+    /** The loupe while the cursor or a red dot is dragged: flat, no shadow. */
+    private val lens by lazy {
+        android.widget.Magnifier.Builder(this)
+            .setSize((110 * density).toInt(), (52 * density).toInt())
+            .setCornerRadius(6 * density)
+            .setElevation(0f)
+            .setInitialZoom(1.4f)
+            .setDefaultSourceToMagnifierOffset(0, (-72 * density).toInt())
+            .build()
+    }
+    private var lensUp = false
+
+    private fun magnify(line: RectF?) {
+        if (line == null) { unmagnify(); return }
+        lens.show(line.left, line.centerY())
+        lensUp = true
+    }
+
+    private fun unmagnify() { if (lensUp) { lens.dismiss(); lensUp = false } }
+
+    private val pointers = HashMap<Pointing, android.view.PointerIcon>()
+    private var pointersFor = 0
+
+    private enum class Pointing { ARROW, TEXT, HAND, GRAB, GRABBING }
+
+    /** A mouse (or, where Android shows one, a hovering pen) gets the apparatus's pointers, not the system's. */
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): android.view.PointerIcon {
+        val x = event.getX(pointerIndex); val y = event.getY(pointerIndex)
+        val onIt = engine.bounds != null && !cursorAway() && engine.hitTest(dp(x, y), InputDevice.MOUSE) != null
+        return pointer(when {
+            pointerId >= 0 -> Pointing.GRABBING
+            keyAt(x, y) != null -> Pointing.HAND
+            halfAt(x, y) != null || onIt -> Pointing.GRAB
+            else -> {
+                val at = IntArray(2); getLocationInWindow(at)
+                val v = viewAt(rootView, x + at[0], y + at[1])
+                when {
+                    v is EditText -> Pointing.TEXT
+                    v != null && v.isClickable -> Pointing.HAND
+                    pageRect()?.contains(x, y) == true -> Pointing.TEXT
+                    else -> Pointing.ARROW
+                }
+            }
+        })
+    }
+
+    /** The topmost field or clickable thing (not a container) at a window point. */
+    private fun viewAt(v: View, x: Float, y: Float): View? {
+        if (v === this || v.visibility != VISIBLE) return null
+        val at = IntArray(2); v.getLocationInWindow(at)
+        if (x < at[0] || y < at[1] || x > at[0] + v.width || y > at[1] + v.height) return null
+        if (v is ViewGroup) {
+            for (i in v.childCount - 1 downTo 0) viewAt(v.getChildAt(i), x, y)?.let { return it }
+            return null
+        }
+        return v.takeIf { it is EditText || it.isClickable }
+    }
+
+    private fun pointer(kind: Pointing): android.view.PointerIcon {
+        val dark = Ui.theme.text
+        val rim = Ui.theme.page
+        if (pointersFor != dark xor (rim * 31)) { pointers.clear(); pointersFor = dark xor (rim * 31) }
+        return pointers.getOrPut(kind) {
+            val n = (32 * density).toInt()
+            val bitmap = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = Canvas(bitmap)
+            c.scale(density, density)
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HexColor.withAlpha(dark, 0xff) }
+            val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.theme.signal }
+            val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = rim; style = Paint.Style.STROKE; strokeWidth = 2.5f }
+            fun shape(p: Path) { c.drawPath(p, edge); c.drawPath(p, fill) }
+            fun circle(x: Float, y: Float, r: Float) { c.drawCircle(x, y, r, edge); c.drawCircle(x, y, r, dot) }
+            var hot = 16f to 16f
+            when (kind) {
+                // the cursor itself: bar, triangle, red dot on top
+                Pointing.TEXT -> {
+                    shape(Path().apply { addRect(14.5f, 6f, 17.5f, 20f, Path.Direction.CW) })
+                    shape(Path().apply { moveTo(14.5f, 22f); lineTo(17.5f, 22f); lineTo(16f, 28f); close() })
+                    circle(16f, 6f, 2.5f)
+                }
+                // the triangle as an arrow, its tip the point, the red dot behind it
+                // voidfemme's mouse (12/21): a red circle with a triangle coming out of it up and to the left
+                Pointing.ARROW, Pointing.HAND -> {
+                    shape(Path().apply { moveTo(3f, 3f); lineTo(19f, 9f); lineTo(9f, 19f); close() })
+                    circle(18f, 18f, 7f)
+                    // over something to press: a ring round the dot's middle
+                    if (kind == Pointing.HAND) c.drawCircle(18f, 18f, 3f, Paint(edge).apply { strokeWidth = 1.5f })
+                    hot = 3f to 3f
+                }
+                Pointing.GRAB -> {
+                    c.drawCircle(16f, 16f, 8f, Paint(edge).apply { strokeWidth = 5f })
+                    c.drawCircle(16f, 16f, 8f, Paint(dot).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f })
+                }
+                Pointing.GRABBING -> circle(16f, 16f, 7f)
+            }
+            android.view.PointerIcon.create(bitmap, hot.first * density, hot.second * density)
+        }
+    }
+
     // ---------- touch ----------
 
     private var pointerId = -1
@@ -586,6 +1061,7 @@ class ApparatusLayer(context: Context) : View(context) {
     val inHand: Boolean get() = pointerId >= 0 || stretching
     private var downAt = PointF()
     private var heldCursor = false
+    private var nearMiss = false
     private var movedFar = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var heldPivot = false
@@ -694,6 +1170,24 @@ class ApparatusLayer(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 if (engine.bounds == null) refreshBounds()
                 val device = deviceOf(e, 0) ?: return false
+                keyAt(e.x, e.y)?.let { id ->
+                    keyHeld = id
+                    pointerId = e.getPointerId(0)
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+                    return true
+                }
+                halfAt(e.x, e.y)?.let { start ->
+                    grabHalf(start, e.x, e.y)
+                    pointerId = e.getPointerId(0)
+                    downAt = PointF(e.x, e.y)
+                    movedFar = false
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                if (cursorAway()) return false
+                // only a tap on the cursor itself turns it back; a near miss is a tap in the text beside it
+                nearMiss = besideCursor(e.x, e.y)
                 // the red dot's tap is cursor mode, and only that: it needs somewhere to put the cursor
                 engine.cursorEnabled = hostCursor() || fields().isNotEmpty()
                 if (onCursorFoot(e.x, e.y)) {
@@ -735,6 +1229,7 @@ class ApparatusLayer(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                if (halfHeld != null || keyHeld != null) return true
                 // a second finger on the calipers (out on the page, free): squeeze or pull to resize the whole apparatus
                 if (pointerId < 0 || stretching || heldCursor || tapping != null || pinch != null || pinchSpent) return pointerId >= 0
                 val j = e.actionIndex
@@ -763,6 +1258,10 @@ class ApparatusLayer(context: Context) : View(context) {
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 val gone = e.getPointerId(e.actionIndex)
+                halfHeld?.let {
+                    if (gone == pointerId) { unmagnify(); dragHalf(it, e.getX(e.actionIndex), e.getY(e.actionIndex), true); halfHeld = null; pointerId = -1 }
+                    return true
+                }
                 if (pinch != null && (gone == pinchIds.first || gone == pinchIds.second)) {
                     pinch = null
                     pinchSpent = true
@@ -779,6 +1278,7 @@ class ApparatusLayer(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (keyHeld != null) return true
                 pinch?.let { r ->
                     val d = spread(e)
                     if (d != null && pinchFrom > 0f) engine.resizeTo(r, d / pinchFrom)
@@ -788,6 +1288,17 @@ class ApparatusLayer(context: Context) : View(context) {
                 if (pinchSpent) return true
                 val i = e.findPointerIndex(pointerId)
                 if (i < 0) return pointerId >= 0
+                halfHeld?.let { start ->
+                    if (!movedFar && kotlin.math.hypot(e.getX(i) - downAt.x, e.getY(i) - downAt.y) > slop) movedFar = true
+                    if (movedFar) {
+                        dragHalf(start, e.getX(i), e.getY(i), false)
+                        // the end under the finger (the two swap when they cross)
+                        val ends = selectionNow()
+                        val px = e.getX(i) + halfGrab.x; val py = e.getY(i) + halfGrab.y
+                        magnify(listOfNotNull(ends?.start, ends?.end).minByOrNull { kotlin.math.hypot(it.left - px, it.centerY() - py) })
+                    }
+                    return true
+                }
                 tapping?.let {
                     if (kotlin.math.hypot(e.getX(i) - downAt.x, e.getY(i) - downAt.y) > slop) movedFar = true
                     return true
@@ -808,11 +1319,29 @@ class ApparatusLayer(context: Context) : View(context) {
                     movedFar = true
                     removeCallbacks(hold)
                 }
-                if (heldCursor && movedFar) cursorDragged(cursorMiddle(target = true), false)
+                if (heldCursor && movedFar) {
+                    cursorDragged(cursorMiddle(target = true), false)
+                    magnify(caretNow())
+                }
                 wake()
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                keyHeld?.let { id ->
+                    if (keyAt(e.x, e.y) == id) press(id)
+                    keyHeld = null
+                    pointerId = -1
+                    invalidate()
+                    return true
+                }
+                unmagnify()
+                movedAt = SystemClock.uptimeMillis()
+                halfHeld?.let {
+                    if (movedFar) dragHalf(it, e.x, e.y, true)
+                    halfHeld = null
+                    pointerId = -1
+                    return true
+                }
                 if (pinch != null || pinchSpent) {
                     pinch = null; pinchSpent = false; pointerId = -1
                     engine.evaluateState()
@@ -831,6 +1360,7 @@ class ApparatusLayer(context: Context) : View(context) {
                     stretching = false
                     pointerId = -1
                     if (stretchMoved) cursorStretch(stretchHeight / stretchStart, true)
+                    else if (nearMiss) cursorDragged(downAt, true)
                     else {
                         // not drawn out: a tap on the cursor, as anywhere else on it (back to the apparatus)
                         val at = dp(downAt.x, downAt.y)
@@ -843,6 +1373,12 @@ class ApparatusLayer(context: Context) : View(context) {
                     return true
                 }
                 removeCallbacks(hold)
+                if (heldCursor && nearMiss && !movedFar) {
+                    engine.cancelPointer()
+                    cursorDragged(downAt, true)
+                    wake()
+                    return true
+                }
                 val wasCursor = engine.cursorEntering
                 val wasMode = engine.mode
                 // a flick toward the tray sends it home (from the page, or as the cursor)
@@ -869,7 +1405,10 @@ class ApparatusLayer(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                keyHeld = null
+                unmagnify()
                 removeCallbacks(hold)
+                halfHeld?.let { dragHalf(it, e.x, e.y, true); halfHeld = null; pointerId = -1; return true }
                 pinch = null; pinchSpent = false; tapping = null
                 if (stretching) { stretching = false; if (stretchMoved) cursorStretch(stretchHeight / stretchStart, true) }
                 if (pointerId >= 0) engine.cancelPointer()
@@ -950,7 +1489,15 @@ class ApparatusLayer(context: Context) : View(context) {
         val guideXh = if (engine.measuring) sizeGuide()?.takeIf { it > 0f }?.let { it / density } else null
         if (guideXh != null) drawGuides(canvas, guideXh, under = true)
         val shownReading = drawJaws(canvas)
-        drawApparatus(canvas)
+        if (!cursorAway()) {
+            val alpha = blinkAlpha()
+            // (only the cursor's own patch of the screen is faded)
+            val at = engine.currentPose().pivot
+            val h = engine.textHeight + 8f
+            val layer = if (alpha < 1f) canvas.saveLayerAlpha(at.x - h, at.y - h, at.x + h, at.y + 2f * h, (alpha * 255).toInt()) else -1
+            drawApparatus(canvas)
+            if (layer >= 0) canvas.restoreToCount(layer)
+        }
         if (guideXh != null) drawGuides(canvas, guideXh, under = false)
         canvas.restoreToCount(save)
         for ((p, s) in labels) canvas.drawText(s, p.x * density, p.y * density, label)
@@ -964,6 +1511,8 @@ class ApparatusLayer(context: Context) : View(context) {
             canvas.drawText(r.text, 0f, -(fm.ascent + fm.descent) / 2f, reading)
             canvas.restoreToCount(keep)
         }
+        drawSplit(canvas)
+        drawKeys(canvas)
     }
 
     /** The storage square, when it lies on the page: a hairline square, the apparatus's slot. */
@@ -1077,6 +1626,15 @@ class ApparatusLayer(context: Context) : View(context) {
     private fun drawApparatus(canvas: Canvas) {
         val pose = engine.currentPose()
         val kin = engine.kin
+        // as the cursor: a thin rim of the page's colour, so it stands clear of the ink behind it
+        if (engine.cursorT > 0f) {
+            keyline.color = Ui.theme.page
+            keyline.alpha = (engine.cursorT * 255).toInt().coerceIn(0, 255)
+            keyline.strokeWidth = KEYLINE_DP * 2f
+            for (i in 0..1) polygon(canvas, engine.barPolygon(i, pose), keyline)
+            polygon(canvas, kin.triangleVertices(pose), keyline)
+            canvas.drawCircle(pose.pivot.x, pose.pivot.y, kin.pivotRadius(pose), keyline)
+        }
         for (i in 0..1) polygon(canvas, engine.barPolygon(i, pose), body)
         drawOuterFaces(canvas, pose)
         polygon(canvas, kin.triangleVertices(pose), body)
@@ -1220,6 +1778,28 @@ class ApparatusLayer(context: Context) : View(context) {
     }
 
     companion object {
+        /** A caret move longer than this (dp) is an eased glide. */
+        private const val GLIDE_FROM_DP = 24f
+        private const val KEYS_MS = 140f
+        /** Our own "word" key, beside Android's ids for cut, copy, paste and select all. */
+        private const val KEY_WORD = 0x484f4e45
+        private const val BLINK_AFTER_MS = 600L
+        private const val BLINK_FOR_MS = 20_000L
+        private const val BLINK_MS = 530L
+        private const val BLINK_FADE_MS = 120f
+        private const val BLINK_LOW = 0.2f
+        private const val RELEASE_MS = 250L
+        /** How far outside the cursor, dp, a tap still counts as a tap on it. */
+        private const val TAP_OFF_DP = 5f
+        /** The grown red dot of a selection's end, its least radius and how near a press must be, dp. */
+        private const val HANDLE_DOT_DP = 9f
+        private const val HANDLE_REACH_DP = 24f
+        /** How long the cursor takes to come apart or rejoin, and how quickly an end eases after its text. */
+        private const val SPLIT_MS = 220f
+        private const val EASE_MS = 45f
+        /** The width of the rim round the cursor, dp. */
+        private const val KEYLINE_DP = 1.25f
+
         private val leftAlone = java.util.WeakHashMap<View, Boolean>()
 
         /**

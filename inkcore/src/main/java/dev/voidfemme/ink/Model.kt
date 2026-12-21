@@ -35,6 +35,14 @@ class InkStroke(
     /** Free-form tags for later stages, e.g. "doodle", "text", a recognized word. */
     val tags: Map<String, String> = emptyMap(),
 ) {
+    /** The box round the points (min x, min y, max x, max y), worked out once: layout asks for it on every edit. */
+    val extent: FloatArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        var a = Float.POSITIVE_INFINITY; var b = Float.POSITIVE_INFINITY
+        var c = Float.NEGATIVE_INFINITY; var d = Float.NEGATIVE_INFINITY
+        for (p in points) { if (p.x < a) a = p.x; if (p.x > c) c = p.x; if (p.y < b) b = p.y; if (p.y > d) d = p.y }
+        floatArrayOf(a, b, c, d)
+    }
+
     val durationMs: Long
         get() = if (points.size < 2) 0 else points.last().timeMs - points.first().timeMs
 

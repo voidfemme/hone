@@ -255,10 +255,17 @@ object Synth {
     /** One character of a typeface as pen paths (normalized: baseline 0, a letter's height 1, up negative), and how far the next one starts. */
     class Glyph(val paths: List<List<Vec>>, val advance: Double)
     /** Where a typeface's characters come from (the device's fonts, on Android). */
-    fun interface GlyphSource { fun invoke(c: Char): Glyph? }
+    fun interface GlyphSource {
+        fun invoke(c: Char): Glyph?
+        /** A whole word as the typeface lays it out (kerning); null: put it together letter by letter. */
+        fun word(token: String): Glyph? = null
+        /** The typeface's space, in x-heights. */
+        fun space(): Double = 0.5
+    }
 
     /** [token] set in a typeface rather than your hand: its characters one after another. Null if a character has no glyph. */
     fun fontWord(token: String, glyphs: GlyphSource): Typed {
+        glyphs.word(token)?.let { return Typed(it.paths, emptySet()) }
         val paths = ArrayList<List<Vec>>()
         var x = 0.0
         val missing = LinkedHashSet<Char>()

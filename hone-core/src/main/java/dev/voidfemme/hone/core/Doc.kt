@@ -1788,7 +1788,7 @@ fun Doc.steadyMetrics(): Doc {
         val out = items.map { item ->
             if (item !is DocWord) return@map item
             val ratio = item.metrics.xHeight / usual
-            val w = if (ratio in 0.8..1.6) item else {
+            val w = if (ratio in 0.8..1.6 || TypedText.isTypeface(item.main)) item else {
                 any = true
                 item.copy(metrics = Steady.fit(item, usual, prev))
             }

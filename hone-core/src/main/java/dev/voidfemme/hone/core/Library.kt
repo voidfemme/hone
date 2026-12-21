@@ -482,12 +482,7 @@ class LetterLibrary {
             return lib
         }
 
-        private fun parsePath(s: String): List<Vec> = s.split(';').mapNotNull { pair ->
-            val xy = pair.split(',')
-            val x = xy.getOrNull(0)?.toDoubleOrNull()
-            val y = xy.getOrNull(1)?.toDoubleOrNull()
-            if (xy.size != 2 || x == null || y == null) null else Vec(x, y)
-        }
+        private fun parsePath(s: String): List<Vec> = PathText.parse(s, 0, s.length, strict = true)
 
         private fun escape(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
         private fun unescape(s: String): String {

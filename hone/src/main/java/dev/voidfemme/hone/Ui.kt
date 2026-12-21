@@ -294,6 +294,7 @@ object Ui {
         typeface = if (monospace) Typeface.MONOSPACE else sans
         setPadding(dpi(c, 2f), dpi(c, 8f), dpi(c, 2f), dpi(c, 8f))
         style(this)
+        SystemCursor.dress(this)
     }
 
     /**
@@ -323,11 +324,6 @@ object Ui {
         }
         return r to { v: Int -> quiet = true; text.setText(HexColor.format(v)); swatch.color = v; quiet = false }
     }
-
-    /** A dialog builder that matches the theme's light or dark mode. */
-    fun dialog(c: Context) = android.app.AlertDialog.Builder(
-        c, if (theme.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert,
-    )
 
     /** Dims and disables a control (and everything in it) when it can't do anything right now. */
     fun enable(v: View, on: Boolean) {

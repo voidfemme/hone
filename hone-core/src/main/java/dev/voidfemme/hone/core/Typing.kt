@@ -27,7 +27,11 @@ object Typing {
         val missing = made.flatMapTo(LinkedHashSet()) { it.missing }
         if (missing.isNotEmpty() || made.isEmpty()) return Result(emptyList(), missing)
         val baseline = Line(0.0, baseY)
-        val tan = kotlin.math.tan(slant)
+        // a typeface stands as it was drawn: your lean is for your own letters
+        val set = fontOnly && glyphs != null
+        val lean = if (set) 0.0 else slant
+        val tan = kotlin.math.tan(lean)
+        val extra = if (set) mark + TypedText.tags(glyphs!!) else mark
         var x = 0.0
         var t = System.currentTimeMillis()
         val words = tokens.indices.map { k ->
@@ -37,10 +41,10 @@ object Typing {
             val strokes = placed.filter { it.isNotEmpty() }.map { path ->
                 val pts = (if (path.size == 1) listOf(path[0], Vec(path[0].x + 0.3, path[0].y + 0.2)) else path)
                     .map { v -> InkPoint(v.x.toFloat(), v.y.toFloat(), 0.55f, 0f, 0f, t.also { t += 8 }) }
-                InkStroke(pts, color, width, tags = mapOf(Tags.SYNTHETIC to "1", Tags.TYPED to "1") + mark)
+                InkStroke(pts, color, width, tags = mapOf(Tags.SYNTHETIC to "1", Tags.TYPED to "1") + extra)
             }
             x = placed.flatten().maxOf { it.x } + 1.2 * xHeight
-            DocWord(Doc.newId(), strokes, emptyList(), LineMetrics(baseline, xHeight, slant, true),
+            DocWord(Doc.newId(), strokes, emptyList(), LineMetrics(baseline, xHeight, lean, true),
                 WordText(tokens[k], language(tokens[k]), 1.0, confirmed = true))
         }
         return Result(words, emptySet())

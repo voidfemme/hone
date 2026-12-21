@@ -52,12 +52,15 @@ object Cleanup {
                 if (g > 0) gaps.add(g / l.metrics.xHeight)
             }
         }
-        val pressures = words.flatMap { w -> w.strokes.flatMap { s -> s.points.map { it.pressure.toDouble() } } }
+        // summed in place: a list of every point's pressure was tens of MB on a long page, on every edit
+        var pressureSum = 0.0
+        var points = 0
+        for (w in words) for (s in w.strokes) for (p in s.points) { pressureSum += p.pressure; points++ }
         return StyleTarget(
             xHeight = xh,
             slant = median(slants),
             wordGap = if (gaps.isEmpty()) 1.2 else median(gaps),
-            pressure = if (pressures.isEmpty()) 0.5 else pressures.average(),
+            pressure = if (points == 0) 0.5 else pressureSum / points,
         )
     }
 

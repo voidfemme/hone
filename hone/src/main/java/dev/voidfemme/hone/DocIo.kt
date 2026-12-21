@@ -83,6 +83,15 @@ object DocIo {
     private val packer = Executors.newSingleThreadExecutor { r -> Thread(r, "doc-pack").apply { priority = Thread.MIN_PRIORITY } }
     @Volatile private var packing = false
 
+    /**
+     * Brings documents and checkpoints to the form the compress-files setting asks for, one
+     * file at a time on the documents' thread so no save crosses it. Content and times stay.
+     */
+    fun repack(store: PageStore) = packer.execute {
+        io.execute { runCatching { store.thinAllCheckpoints() } }
+        for (f in store.unpackedFiles()) io.execute { Perf.span("repack", cause = null) { _ -> runCatching { store.repack(f) } } }
+    }
+
     fun packOld(store: PageStore) {
         if (packing) return
         packing = true

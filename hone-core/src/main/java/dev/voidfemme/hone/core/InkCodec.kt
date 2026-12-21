@@ -77,13 +77,23 @@ object InkCodec {
             val nt = r.uvar().toInt()
             val tags = if (nt == 0) emptyMap() else LinkedHashMap<String, String>(nt * 2).also { m -> repeat(nt) { m[r.text()] = r.text() } }
             val np = r.uvar().toInt()
-            val points = ArrayList<InkPoint>(np)
+            // straight into arrays (see PackedPoints): one object a point was most of a long document's memory
+            val f = FloatArray(np * 5)
+            val t = IntArray(np)
+            var t0 = 0L
+            var wide: MutableList<InkPoint>? = null
             var px = 0L; var py = 0L; var pp = 0L; var pt = 0L; var po = 0L; var pm = 0L
-            repeat(np) {
+            for (k in 0 until np) {
                 px += r.svar(); py += r.svar(); pp += r.svar(); pt += r.svar(); po += r.svar(); pm += r.svar()
-                points.add(InkPoint(px / 10f, py / 10f, pp / 1000f, pt / 1000f, po / 1000f, pm))
+                val i = k * 5
+                f[i] = px / 10f; f[i + 1] = py / 10f; f[i + 2] = pp / 1000f; f[i + 3] = pt / 1000f; f[i + 4] = po / 1000f
+                if (k == 0) t0 = pm
+                val d = pm - t0
+                // 24 days or more into one stroke: not from a pen, but kept exactly, one object a point
+                if (wide == null && (d < Int.MIN_VALUE || d > Int.MAX_VALUE)) { val packed = PackedPoints(f, t, t0); wide = MutableList(k) { packed[it] } }
+                if (wide == null) t[k] = d.toInt() else wide.add(InkPoint(f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], pm))
             }
-            strokes.add(InkStroke(points, color, width, id, tags))
+            strokes.add(InkStroke(wide ?: PackedPoints(f, t, t0), color, width, id, tags))
         }
         return strokes
     }

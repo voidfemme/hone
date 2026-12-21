@@ -91,6 +91,9 @@ class OverlayView(context: Context) : View(context) {
     val isFlinging: Boolean get() = flingV != 0f
     /** A tap on a word with nothing selected; return true if it did something (ticked a to-do box). */
     var onTapWord: ((ShownWord) -> Boolean)? = null
+    /** Where the tap [onTapWord] was told about landed. */
+    var tapX = 0f
+    var tapY = 0f
     /** A tap on empty space with nothing selected (where to put the caret). */
     var onTapEmpty: ((x: Float, y: Float) -> Unit)? = null
     /** To-do boxes on screen and whether each is ticked; and the words of ticked items, struck through. */
@@ -717,6 +720,7 @@ class OverlayView(context: Context) : View(context) {
                 if (tracking && !dragging) {
                     val w = wordAt(e.x, e.y)
                     if (w == null && selected.isEmpty()) onTapEmpty?.invoke(e.x, e.y)
+                    tapX = e.x; tapY = e.y
                     if (w != null && selected.isEmpty() && onTapWord?.invoke(w) == true) { tracking = false; return true }
                     selected = if (w == null) emptySet() else if (w.key in selected) selected - w.key else selected + w.key
                 }

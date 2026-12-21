@@ -25,16 +25,21 @@ class WordLibrary {
 
     val size get() = samples.size
     val words: Set<String> get() = samples.mapTo(sortedSetOf()) { it.text }
-    fun samples(text: String) = samples.filter { it.text == text }
+    fun samples(text: String): List<WordSample> = byText()[text]?.toList() ?: emptyList()
+
+    /** Samples by word, in the order of [samples]; thrown away when anything changes other than an add. */
+    private var index: HashMap<String, ArrayList<WordSample>>? = null
+    private fun byText() = index ?: HashMap<String, ArrayList<WordSample>>().also { m -> for (s in samples) m.getOrPut(s.text) { ArrayList() }.add(s); index = m }
 
     fun add(s: WordSample): Boolean = store(s, resampled = false)
 
     /** [resampled]: points are already at [spacing] (loading from disk), so don't resample again. */
     private fun store(s: WordSample, resampled: Boolean): Boolean {
         if (s.synthetic || s.text.isBlank() || s.strokes.isEmpty() || s.strokes.any { it.size < 2 }) return false
-        samples.add(if (resampled) s else s.copy(strokes = s.strokes.map { resampleSpacing(it, spacing) }))
-        val mine = samples.filter { it.text == s.text }
-        if (mine.size > maxPerWord) samples.remove(mine.first())
+        val kept = if (resampled) s else s.copy(strokes = s.strokes.map { resampleSpacing(it, spacing) })
+        val mine = byText().getOrPut(s.text) { ArrayList() }
+        samples.add(kept); mine.add(kept)
+        if (mine.size > maxPerWord) { samples.remove(mine.first()); index = null }
         changed(s.text)
         return true
     }
@@ -52,6 +57,7 @@ class WordLibrary {
     fun remove(predicate: (WordSample) -> Boolean) {
         val gone = samples.filter(predicate)
         samples.removeAll(gone.toSet())
+        index = null
         gone.forEach { changed(it.text) }
     }
 
@@ -149,13 +155,13 @@ class WordLibrary {
                 if (line.isBlank() || line.startsWith("#")) continue
                 val f = line.split('\t')
                 if (f.size < 3) continue
-                val strokes = f[2].split('|').map { st ->
-                    st.split(';').mapNotNull { pair ->
-                        val xy = pair.split(',')
-                        val x = xy.getOrNull(0)?.toDoubleOrNull()
-                        val y = xy.getOrNull(1)?.toDoubleOrNull()
-                        if (x == null || y == null) null else Vec(x, y)
-                    }
+                val path = f[2]
+                val strokes = ArrayList<List<Vec>>(2)
+                var from = 0
+                while (from <= path.length) {
+                    val bar = path.indexOf('|', from).let { if (it < 0) path.length else it }
+                    strokes.add(PathText.parse(path, from, bar, strict = false))
+                    from = bar + 1
                 }
                 lib.store(WordSample(f[0], strokes, f[1]), resampled = true)
             }

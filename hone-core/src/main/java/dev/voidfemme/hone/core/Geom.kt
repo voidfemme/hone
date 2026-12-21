@@ -36,10 +36,11 @@ fun inkBox(strokes: List<InkStroke>): Box? {
     var minX = Double.POSITIVE_INFINITY; var minY = Double.POSITIVE_INFINITY
     var maxX = Double.NEGATIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
     var any = false
-    for (st in strokes) for (p in st.points) {
-        val x = p.x.toDouble(); val y = p.y.toDouble()
-        if (x < minX) minX = x; if (x > maxX) maxX = x
-        if (y < minY) minY = y; if (y > maxY) maxY = y
+    for (st in strokes) {
+        if (st.points.isEmpty()) continue
+        val e = st.extent
+        if (e[0] < minX) minX = e[0].toDouble(); if (e[2] > maxX) maxX = e[2].toDouble()
+        if (e[1] < minY) minY = e[1].toDouble(); if (e[3] > maxY) maxY = e[3].toDouble()
         any = true
     }
     return if (any) Box(minX, minY, maxX, maxY) else null

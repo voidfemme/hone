@@ -69,7 +69,8 @@ class Page(val id: String, val created: Long) {
  *   style-history.tsv    your measured style per page
  * All plain text, so `adb pull` and a script can read them.
  */
-class PageStore(root: File) {
+class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are written gzipped. */ val compress: () -> Boolean = { true },
+                /** Whether old daily checkpoints are thinned by age (see Thinning). */ val thin: () -> Boolean = { false }) {
     private val base = root
     private val pagesDir = File(root, "pages").apply { mkdirs() }
     private val docsDir = File(root, "docs").apply { mkdirs() }
@@ -142,8 +143,8 @@ class PageStore(root: File) {
         if (lib.lookAlikePairs().isNotEmpty() || lookAlikesFile.isFile) atomicWrite(lookAlikesFile, lib.lookAlikesTsv())
     }
 
-    fun loadWords(): WordLibrary = if (wordsFile.isFile) WordLibrary.fromTsv(wordsFile.readText()) else WordLibrary()
-    fun saveWords(w: WordLibrary) = atomicWrite(wordsFile, w.toTsv())
+    fun loadWords(): WordLibrary = if (wordsFile.isFile) WordLibrary.fromTsv(dev.voidfemme.hone.core.Packed.read(wordsFile)) else WordLibrary()
+    fun saveWords(w: WordLibrary) = dev.voidfemme.hone.core.Packed.write(wordsFile, w.toTsv(), compress())
 
     /** Adds one line to another file of the corpus folder (files/corpus/[name]). */
     fun appendCorpusFile(name: String, line: String) {
@@ -203,7 +204,7 @@ class PageStore(root: File) {
 
     private fun loadDocFile(f: File): Doc {
         val id = f.name.removeSuffix(".json")
-        val root = Perf.part("read") { JSONObject(f.readText()) }
+        val root = Perf.part("read") { JSONObject(dev.voidfemme.hone.core.Packed.read(f)) }
         val paras = root.getJSONArray("paragraphs")
         val boxes = root.optJSONArray("boxes") ?: JSONArray()
         return Doc(
@@ -238,6 +239,7 @@ class PageStore(root: File) {
             // sliders, switches and the like placed on it
             dev.voidfemme.hone.core.ControlCodec.decode(if (root.isNull("controls")) null else root.optString("controls", "")),
         ).withLayersNormalized()
+            .let { d -> dev.voidfemme.hone.core.TypedText.refresh(d) { FontGlyphs.source(it) } }
     }
 
     /** When [id] was last written (ms), or 0. */
@@ -252,11 +254,7 @@ class PageStore(root: File) {
 
     /** Whether [id] is saved with its ink spelled out point by point (before the packed format). */
     fun isOldFormat(id: String): Boolean = runCatching {
-        File(docsDir, "$id.json").inputStream().use { s ->
-            val head = ByteArray(160)
-            val n = s.read(head)
-            String(head, 0, maxOf(0, n)).contains("\"version\":1,")
-        }
+        dev.voidfemme.hone.core.Packed.head(File(docsDir, "$id.json"), 160).contains("\"version\":1,")
     }.getOrDefault(false)
 
     /** Forgets every cached picture of [id] (an older one goes when a newer is made). */
@@ -325,7 +323,7 @@ class PageStore(root: File) {
             sb.append("}}")
         }
         Perf.current()?.put("bytes", sb.length)
-        Perf.part("write") { atomicWrite(File(docsDir, "${doc.id}.json"), sb.toString()) }
+        Perf.part("write") { dev.voidfemme.hone.core.Packed.write(File(docsDir, "${doc.id}.json"), sb.toString(), compress()) }
         // forget words that are gone
         if (inkCache.size > doc.words.size + 64) {
             val live = doc.items.mapTo(HashSet()) { it.id }
@@ -473,6 +471,7 @@ class PageStore(root: File) {
         val f = File(dir, if (tag.isEmpty()) "$at.json" else "${at}_$tag.json")
         src.copyTo(f, overwrite = true)
         checkpoints(docId).drop(keep).forEach { it.file.delete() }
+        thinCheckpoints(docId)
         return Checkpoint(docId, at, f, note)
     }
 
@@ -482,6 +481,25 @@ class PageStore(root: File) {
         c.file.copyTo(tmp, overwrite = true)
         return try { loadDocFile(tmp).copy(id = asId) } finally { tmp.delete() }
     }
+
+    /** Documents and checkpoints not yet in the form the compress-files setting asks for. */
+    fun unpackedFiles(): List<File> {
+        val on = compress()
+        val all = docsDir.listFiles().orEmpty().toList() + checkpointsDir.listFiles().orEmpty().flatMap { it.listFiles().orEmpty().toList() }
+        return all.filter { it.name.endsWith(".json") && !it.name.startsWith(".") && runCatching { dev.voidfemme.hone.core.Packed.isGzip(it) != on }.getOrDefault(false) }
+    }
+
+    fun repack(f: File) = dev.voidfemme.hone.core.Packed.convert(f, compress())
+
+    /** Drops old daily copies, if asked to. Ones saved by hand or before restoring always stay. */
+    fun thinCheckpoints(docId: String) {
+        if (!thin()) return
+        val daily = checkpoints(docId).filter { it.note == "daily" }
+        val gone = dev.voidfemme.hone.core.Thinning.drop(daily.map { it.at }, System.currentTimeMillis())
+        daily.filter { it.at in gone }.forEach { it.file.delete() }
+    }
+
+    fun thinAllCheckpoints() = checkpointsDir.listFiles().orEmpty().forEach { thinCheckpoints(it.name) }
 
     fun deleteCheckpoints(docId: String) { File(checkpointsDir, docId).deleteRecursively() }
 
@@ -519,7 +537,7 @@ class PageStore(root: File) {
     private fun thinFont(list: List<InkStroke>): List<InkStroke> {
         if (list.none { it.points.size >= 24 && it.tags[dev.voidfemme.hone.core.Tags.FONT] != null }) return list
         return list.map { st ->
-            if (st.points.size < 24 || st.tags[dev.voidfemme.hone.core.Tags.FONT] == null) st
+            if (st.points.size < 24 || st.tags[dev.voidfemme.hone.core.Tags.FONT] == null || dev.voidfemme.hone.core.TypedText.FACE in st.tags) st
             else InkStroke(thin(st.points, 0.5f), st.color, st.width, st.id, st.tags)
         }
     }

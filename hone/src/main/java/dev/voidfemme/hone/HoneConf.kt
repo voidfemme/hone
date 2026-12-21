@@ -125,6 +125,9 @@ object HoneConf {
         Setting("dot-wait-ms", "extra wait for i dots and t crosses, ms; 0 turns it off (0 to 3000)", { it.markWaitMs.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in 0..3000 }?.let { p.markWaitMs = it; OK } ?: "a whole number from 0 to 3000" }, Effect.NONE, ValueSpec.Number(0.0, 3000.0, whole = true)),
         // the apparatus
+        floatSetting("cursor-min-height", "the cursor is never drawn shorter than this, dp, however small the text; 0 = exactly the text's height", 0.0, 64.0,
+            { it.cursorMinDp }, { p, v -> p.cursorMinDp = v }, Effect.NONE),
+        boolSetting("cursor-blink", "the resting cursor blinks, like a text caret", { it.cursorBlink }, { p, v -> p.cursorBlink = v }, Effect.NONE),
         floatSetting("wall-pull", "how far, dp, you pull a leg on a wall (or its measuring line) toward the red dot or the middle of the page before it lets go", 4.0, 60.0,
             { it.wallPullDp }, { p, v -> p.wallPullDp = v }, Effect.NONE),
         floatSetting("flick-home", "flick the red dot toward the tray at least this fast, dp a second, and the apparatus flies home; lower is easier, 0 turns it off", 0.0, 6000.0,
@@ -157,6 +160,8 @@ object HoneConf {
             { p, v -> v.toIntOrNull()?.takeIf { it in 0..64 }?.let { p.analysisCacheRamMb = it; OK } ?: "a whole number from 0 to 64" }, Effect.CACHE, ValueSpec.Number(0.0, 64.0, whole = true)),
         Setting("analysis-cache-disk-mb", "storage those may take, MB; 0 keeps nothing between runs (0 to 512)", { it.analysisCacheDiskMb.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in 0..512 }?.let { p.analysisCacheDiskMb = it; OK } ?: "a whole number from 0 to 512" }, Effect.CACHE, ValueSpec.Number(0.0, 512.0, whole = true)),
+        boolSetting("compress-files", "store documents, checkpoints and word samples compressed (existing files change over when the app next starts)", { it.compressFiles }, { p, v -> p.compressFiles = v }, Effect.NONE),
+        boolSetting("thin-checkpoints", "delete old daily checkpoints: all kept for 7 days, then weekly to 2 months, then monthly (back up first; done when the app starts)", { it.thinCheckpoints }, { p, v -> p.thinCheckpoints = v }, Effect.NONE),
         boolSetting("timing-log", "keep a timing log in files/perf/ to find what's slow", { it.perfLog }, { p, v -> p.perfLog = v }, Effect.TIMING),
         // ---- cleanup: how hard it pulls, and toward what
         cleanup("cleanup.baseline", "how hard cleanup straightens the baseline", { it.cleanup.baseline }, { t, v -> t.copy(cleanup = t.cleanup.copy(baseline = v)) }),

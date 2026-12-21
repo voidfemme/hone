@@ -356,6 +356,11 @@ object Flow {
         val pages = settings.pages
         val cell = (settings.grid ?: 0.0) * X
         val gap = if (cell > 0) cell else (settings.wordGap ?: wordGapXh) * X
+        // a typeface's words are all exactly the letter size; your writing keeps its sizes relative to each other
+        fun scaleOf(strokes: List<InkStroke>, frame: WordFrame?): Double =
+            if (frame != null && TypedText.isTypeface(strokes)) X / maxOf(frame.xHeight, 1e-6) else s
+        fun natural(w: FlowItem.Word): Double = if (TypedText.isTypeface(w.group.strokes)) w.size
+            else (frames[w.group.key]?.xHeight ?: sourceXHeight) / sourceXHeight * w.size
         val out = ArrayList<InkStroke>()
         val placed = ArrayList<Placed>()
         val clearance = 0.25 * X
@@ -506,7 +511,7 @@ object Flow {
                             val b = inkBox(st) ?: continue
                             val fr = frames[item.group.key] ?: WordFrame(b.maxY - 0.3 * sourceXHeight, sourceXHeight)
                             // a word wider than its column shrinks to fit it
-                            val kw = minOf(s * item.size * shrink, room / maxOf(b.width, 1e-6))
+                            val kw = minOf(scaleOf(st, fr) * item.size * shrink, room / maxOf(b.width, 1e-6))
                             CellItem(item.group.key, st, b, fr.baseline, kw, item.look, item.number)
                         }
                         is FlowItem.Figure -> {
@@ -634,7 +639,7 @@ object Flow {
             val inRun = ArrayList<Int>()
             fun close() {
                 val sizes = inRun.flatMap { i -> (blocks[i] as FlowBlock.Paragraph).items.filterIsInstance<FlowItem.Word>().filter { it.look.todo == 0 } }
-                    .map { w -> (frames[w.group.key]?.xHeight ?: sourceXHeight) / sourceXHeight * w.size }.sorted()
+                    .map { w -> natural(w) }.sorted()
                 val scale = if (sizes.isEmpty()) 1.0 else sizes[sizes.size / 2].coerceIn(0.6, 2.5)
                 for (i in inRun) todoScales[i] = scale
                 inRun.clear()
@@ -647,7 +652,7 @@ object Flow {
         }
         /** How wide [item] comes out in a line of text, px; null if it has no ink. */
         fun widthOf(item: FlowItem, block: Int = -1): Double? = when (item) {
-            is FlowItem.Word -> if (item.look.todo != 0) todoWidth(item.look, X * (todoScales[block] ?: 1.0)) else inkBox(item.group.strokes.mapNotNull { shown[it.id] })?.let { it.width * s * item.size }
+            is FlowItem.Word -> if (item.look.todo != 0) todoWidth(item.look, X * (todoScales[block] ?: 1.0)) else inkBox(item.group.strokes.mapNotNull { shown[it.id] })?.let { it.width * scaleOf(item.group.strokes, frames[item.group.key]) * item.size }
             is FlowItem.Figure -> inkBox(item.strokes.mapNotNull { shown[it.id] })?.let { b ->
                 b.width * figureScale(b, item.scale, right - left)
             }
@@ -718,7 +723,7 @@ object Flow {
                     // a heading comes out at least [Look.headingScale] times the usual letter size;
                     // one you already wrote big (or made larger) stays as it is
                     val natural = if (heading == 0) 1.0 else block.items.filterIsInstance<FlowItem.Word>().map { w ->
-                        (frames[w.group.key]?.xHeight ?: sourceXHeight) / sourceXHeight * w.size
+                        natural(w)
                     }.sorted().let { if (it.isEmpty()) 1.0 else it[it.size / 2] }
                     val boost = if (heading == 0) 1.0 else maxOf(1.0, Look.headingScale(heading) / maxOf(natural, 1e-6))
                     val hs = if (heading == 0) 1.0 else natural * boost
@@ -847,7 +852,7 @@ object Flow {
                                 } else {
                                 val box = inkBox(strokes) ?: continue
                                 val frame = frames[item.group.key] ?: WordFrame(box.maxY - 0.3 * sourceXHeight, sourceXHeight)
-                                Item(item.group.key, strokes, box, frame.baseline, s * item.size * boost, look = item.look, size = item.size * boost)
+                                Item(item.group.key, strokes, box, frame.baseline, scaleOf(strokes, frame) * item.size * boost, look = item.look, size = item.size * boost)
                                 }
                             }
                             is FlowItem.Figure -> {
@@ -880,7 +885,9 @@ object Flow {
                         it.x = if (it.look.todo == 3) x else snap(x)
                         row.add(it)
                         // a further piece of a to-do's marker is drawn with the first: no gap of its own
-                        x = it.x + (if (it.look.todo == 3) width else cells(width)) + if (it.look.todo == 3) 0.0 else gap
+                        // after a typeface's word, its own space
+                        val space = if (cell > 0) null else it.strokes.firstOrNull()?.tags?.get(TypedText.GAP)?.toDoubleOrNull()
+                        x = it.x + (if (it.look.todo == 3) width else cells(width)) + if (it.look.todo == 3) 0.0 else space?.let { g -> g * X * it.size } ?: gap
                         placedItems++
                         // after a list marker, the text (and every later line) starts at least 2 letters in
                         if (block.listItem && placedItems == block.markerItems) {

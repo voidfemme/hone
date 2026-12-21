@@ -25,6 +25,7 @@ import dev.voidfemme.hone.core.Box
 import dev.voidfemme.hone.core.Doc
 import dev.voidfemme.hone.core.corrected
 import dev.voidfemme.hone.core.steadyMetrics
+import dev.voidfemme.hone.core.TypedText
 import dev.voidfemme.hone.core.DocBox
 import dev.voidfemme.hone.core.addLayer
 import dev.voidfemme.hone.core.holderOf
@@ -69,7 +70,6 @@ import dev.voidfemme.hone.core.attachMarks
 import dev.voidfemme.hone.core.tidyStrayMarks
 import dev.voidfemme.hone.core.todos
 import dev.voidfemme.hone.core.headings
-import dev.voidfemme.hone.core.linksTo
 import dev.voidfemme.hone.core.FlowResult
 import dev.voidfemme.hone.core.FlowCache
 import dev.voidfemme.hone.core.FlowSettings
@@ -361,6 +361,8 @@ class DocActivity : ComponentActivity() {
         val ids = DocIo.ids(engine.store)
         val asked = intent?.getStringExtra(DOC)
         startup.put("docs", ids.size)
+        // once the app is up: files still in the other form (see compress-files) change over
+        android.os.Handler(mainLooper).postDelayed({ DocIo.repack(engine.store) }, 8000)
         // the app opens on the root document (the index of the wiki), every time
         val first = asked ?: rootId(ids)
 
@@ -378,7 +380,7 @@ class DocActivity : ComponentActivity() {
             onScroll = { dy -> Perf.input("scroll", mergeMs = 500); userScroll(dy) }
             onScrollEnd = { endTagPull() }
             onSwipe = { step -> Perf.input("swipe_docs", "step" to step); switchDoc(step) }
-            onTapWord = { w -> putInWriting(); tapLink(w.key) || toggleTodo(w.key) }
+            onTapWord = { w -> putInWriting(); tapLink(w.key) || toggleTodo(w.key) || tapTypedText(w.key) }
             onTwoFinger = { scale, dy, fx, fy -> twoFinger(scale, dy, fx, fy) }
             onTwoFingerEnd = { pinchDone() }
             onTouchStart = { touchStartScroll = scroll }
@@ -1038,6 +1040,8 @@ class DocActivity : ComponentActivity() {
         apparatus.inkColour = penColour(Mode.DOODLE)
         apparatus.inkWidth = Ui.dp(this, prefs.strokeWidthDp)
         apparatus.engine.wallReleasePull = prefs.wallPullDp
+        apparatus.cursorMinDp = prefs.cursorMinDp
+        apparatus.blink = prefs.cursorBlink
         apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
         if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth }
         canvas?.color = penColour(mode)
@@ -1339,6 +1343,52 @@ class DocActivity : ComponentActivity() {
         return RectF(l, t, l + v.width, t + v.height)
     }
 
+    /** The words and drawings the selection's ends can go to, in reading order. */
+    private fun inReadingOrder() = wordLayer.words.filter { it.key !in wordLayer.passThrough }
+        .sortedWith(compareBy<ShownWord>({ it.line }, { it.box.left }))
+
+    /** The two ends of the selected text on the page, for the cursor's two halves; null when none is selected. */
+    private fun selectionEnds(): ApparatusLayer.SelectionEnds? {
+        val keys = wordLayer.selected
+        if (keys.isEmpty() || rewriting != null || dragOffset != null || cards.isOpen) return null
+        // text only: a drawing picked on its own has its own menu, not a text selection
+        if (keys.none { doc.wordByKey(it) != null }) return null
+        val picked = inReadingOrder().filter { it.key in keys }
+        val first = picked.firstOrNull() ?: return null
+        val last = picked.last()
+        val page = rectIn(wordLayer)
+        fun end(w: ShownWord, x: Float): RectF? {
+            val row = wordLayer.words.filter { it.line == w.line }
+            val top = row.minOf { it.box.top }
+            val bottom = row.maxOf { it.box.bottom }
+            if (bottom < 0f || top > wordLayer.height) return null
+            return RectF(page.left + x, page.top + top, page.left + x, page.top + bottom)
+        }
+        return ApparatusLayer.SelectionEnds(end(first, first.box.left - 6f), end(last, last.box.right + 6f))
+    }
+
+    /** While a half of the cursor is dragged: the word at the other end of the selection, which stays. */
+    private var selectionAnchor: String? = null
+
+    /** A half of the cursor dragged to [p] (the page's px): the selection runs from there to the other end. */
+    private fun dragSelectionEnd(start: Boolean, p: android.graphics.PointF, done: Boolean) {
+        val order = inReadingOrder()
+        val picked = order.filter { it.key in wordLayer.selected }
+        val anchor = selectionAnchor ?: (if (start) picked.lastOrNull() else picked.firstOrNull())?.key
+        selectionAnchor = if (done) null else anchor
+        val j = order.indexOfFirst { it.key == anchor }
+        // the line counts for more than the distance along it
+        val i = order.indices.minByOrNull { k ->
+            val b = order[k].box
+            val dx = maxOf(b.left - p.x, 0f, p.x - b.right)
+            val dy = maxOf(b.top - p.y, 0f, p.y - b.bottom)
+            dx + 4f * dy
+        } ?: return
+        if (j < 0) return
+        val next = order.subList(minOf(i, j), maxOf(i, j) + 1).mapTo(HashSet()) { it.key }
+        if (next != wordLayer.selected) wordLayer.selected = next
+    }
+
     /** From the apparatus layer's px to the page's (the word layer's). */
     private fun toPage(p: android.graphics.PointF): android.graphics.PointF {
         val r = rectIn(wordLayer)
@@ -1376,6 +1426,8 @@ class DocActivity : ComponentActivity() {
         onCursorDrag = { at, done -> val p = toPage(at); if (p.y >= 0 || done) dropCaret(p.x, p.y, done) }
         onCursorHold = { at -> val p = toPage(at); caretMenu(p.x, p.y) }
         onCursorStretch = { ratio, done -> stretchCursor(ratio, done) }
+        pageSelection = { selectionEnds() }
+        onSelectionDrag = { start, at, done -> dragSelectionEnd(start, toPage(at), done) }
         // the red dot's tap goes into the settings file while one is open, not the page under it
         hostCursor = { confPage == null }
         onFieldTextSize = { f, px ->
@@ -1614,6 +1666,7 @@ class DocActivity : ComponentActivity() {
     private fun deleteAtCaret(behind: Boolean) {
         putInWriting()
         Perf.input(if (behind) "delete_behind" else "delete_ahead")
+        if (deleteTyped(behind)) return
         val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
         if (c == null) {
             if (!behind) return status("Nothing ahead: the cursor is at the end")
@@ -2033,6 +2086,7 @@ class DocActivity : ComponentActivity() {
         rail.update(docHeight, h, scroll, l.headings)
         if (outline.visibility == View.VISIBLE && outlineFor !== l) fillOutline()
         wordLayer.caret = lastFlow?.let { caretRect(it) }
+        syncTypeField()
         if (::apparatus.isInitialized) {
             apparatus.caretChanged(caret != null)   // however the caret came or went
             if (scroll != apparatusScroll) { apparatusScroll = scroll; apparatus.pageScrolled() }
@@ -2055,7 +2109,7 @@ class DocActivity : ComponentActivity() {
         val shown = HashMap(rawStrokes(doc))
         val frames = HashMap(doc.rawFrames())
         if (useClean) {
-            for (s in r!!.strokes) if (shown.containsKey(s.id)) shown[s.id] = s
+            for (s in r!!.strokes) if (shown.containsKey(s.id) && Tags.FONT !in s.tags) shown[s.id] = s
             frames.putAll(r.frames)
         }
         // on paper: centred on the screen, a strip of desk above the first page
@@ -2590,7 +2644,7 @@ class DocActivity : ComponentActivity() {
         }
         list.addView(Ui.muted(this, "Looking…"))
         val here = doc.id
-        DocIo.run({ docIds().map { id -> DocIo.load(engine.store, id).let { d -> Triple(id, d.title(), d.headings().map { h -> h.first.id to h.text }) } } }) { r ->
+        DocIo.run({ DocBriefs.all(engine.store, cacheDir, docIds()).map { (id, b) -> Triple(id, b.title, b.heads) } }) { r ->
             list.removeAllViews()
             val docs = r.getOrNull().orEmpty()
             for ((id, title, heads) in docs) {
@@ -2627,21 +2681,20 @@ class DocActivity : ComponentActivity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         list.addView(Ui.muted(this, "Looking through your documents…"))
         var close: () -> Unit = {}
-        DocIo.run<List<Triple<String, String, List<DocWord>>>>({
-            docIds().filter { it != here }.mapNotNull { id ->
-                val d = DocIo.load(engine.store, id)
-                val ws = d.linksTo(here)
-                if (ws.isEmpty()) null else Triple(id, d.title(), ws)
+        DocIo.run<List<Triple<String, String, List<DocBriefs.Link>>>>({
+            DocBriefs.all(engine.store, cacheDir, docIds()).mapNotNull { (id, b) ->
+                val ws = b.links.filter { it.target == here }
+                if (id == here || ws.isEmpty()) null else Triple(id, b.title, ws)
             }
         }) { r ->
             list.removeAllViews()
             val found = r.getOrNull().orEmpty()
             if (found.isEmpty()) list.addView(Ui.muted(this, "No other document links here yet."))
             for ((id, title, ws) in found) {
-                val said = ws.joinToString(" ") { it.text?.text ?: "…" }.take(80)
+                val said = ws.joinToString(" ") { it.said }.take(80)
                 list.addView(Ui.button(this, "$title  ·  “$said”") {
                     close()
-                    trail.add(doc.id to scroll); jumpTo = ws.first().id; updateBack()
+                    trail.add(doc.id to scroll); jumpTo = ws.first().word; updateBack()
                     openDoc(id)
                 }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dpi(this@DocActivity, 4f) })
             }
@@ -3463,8 +3516,151 @@ class DocActivity : ComponentActivity() {
         syncCursorStrip()
     }
 
-    /** The caret moved one word back or on, through paragraphs (staying in the document). */
+    // ---------- typed text: edited a character at a time, like any editor ----------
+
+    /** The character the cursor is at, good only while [caret] is the very place it was set with. */
+    private var textAt: Pair<Where, TypedText.Spot>? = null
+    private var lastTyped: Doc? = null
+
+    /** Where the cursor is in typed text, or null (handwriting, a drawing, no cursor). */
+    private fun textSpot(): TypedText.Spot? {
+        val c = caret ?: return null
+        textAt?.let { (w, spot) -> if (w === c && TypedText.word(doc, spot.word)?.let { TypedText.isTypeface(it) } == true) return spot }
+        val w = when (c) { is Where.Before -> TypedText.word(doc, c.id); is Where.After -> TypedText.word(doc, c.id); else -> null }
+        if (w == null || !TypedText.isTypeface(w)) return null
+        return TypedText.Spot(w.id, if (c is Where.Before) 0 else w.text!!.text!!.length)
+    }
+
+    private fun setSpot(spot: TypedText.Spot) {
+        val c = if (spot.index == 0 && !spot.spaced) Where.Before(spot.word) else Where.After(spot.word)
+        caret = c
+        textAt = c to spot
+    }
+
+    /** Keys go in one at a time: in typed text, or when new words are to be set in a typeface. */
+    private fun liveTyping() = textSpot() != null || prefs.typeFont != "hand"
+
+    /** A change made by a key; a run of them undoes in one go, up to the last space. */
+    private fun keyEdit(change: () -> Unit) {
+        val run = lastTyped === doc
+        val before = doc
+        edit(change)
+        if (run && doc !== before) undo.removeLastOrNull()
+        lastTyped = doc
+    }
+
+    private fun typeKey(ch: Char) {
+        if (ch == '\r') return
+        val spot = textSpot()?.takeIf { returns == 0 }
+        if (ch == '\n') return typeReturn(spot)
+        if (ch.isWhitespace()) {
+            lastTyped = null
+            if (spot == null) return
+            val (d, s) = TypedText.space(doc, spot) { FontGlyphs.source(it) }
+            if (d !== doc) keyEdit { doc = d }
+            setSpot(s)
+            return display()
+        }
+        if (spot != null) {
+            val (d, s) = TypedText.type(doc, spot, ch) { FontGlyphs.source(it) } ?: return
+            keyEdit { doc = d; setSpot(s) }
+        } else {
+            val (xh, slant, color, width0) = typeStyle()
+            val font = prefs.typeFont.takeIf { it != "hand" } ?: "sans"
+            val face = FontGlyphs.source(font)
+            val baseY = -1.0e6 + (doc.words.size % 2000) * xh * 6
+            val word = dev.voidfemme.hone.core.Typing.words(ch.toString(), emptyLetters, null, xh, slant, color, maxOf(0.5f, width0 * prefs.typeWeight),
+                baseY, { null }, mapOf(Tags.FONT to font), glyphs = face, fontOnly = true).words.singleOrNull() ?: return
+            keyEdit {
+                val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+                doc = when {
+                    c != null -> doc.insert(c, listOf(word))
+                    returns > 0 -> doc.appendParagraph(listOf(word), returns - 1)
+                    else -> doc.insert(Where.End, listOf(word))
+                }
+                if (returns > 0 && c != null) doc = doc.breakBefore(word.id, returns - 1)
+                returns = 0
+                setSpot(TypedText.Spot(word.id, 1))
+            }
+        }
+        updateBack(); display()
+    }
+
+    private fun typeReturn(spot: TypedText.Spot?) {
+        lastTyped = null
+        if (spot != null) {
+            val w = TypedText.word(doc, spot.word) ?: return
+            val n = w.text!!.text!!.length
+            if (!spot.spaced && spot.index in 1 until n) {
+                val (d, right) = TypedText.space(doc, spot) { FontGlyphs.source(it) }
+                edit { doc = d.breakBefore(right.word) }
+                setSpot(right)
+                return display()
+            }
+            caret = if (spot.index == 0) Where.Before(w.id) else Where.After(w.id)
+        }
+        paragraphBreak()
+    }
+
+    /** Backspace or Delete inside typed text. False: nothing typed to take there, so it goes as for writing. */
+    private fun deleteTyped(behind: Boolean): Boolean {
+        if (returns > 0) {
+            // ↵ not written after yet: Backspace takes it back
+            if (!behind || !liveTyping()) return false
+            returns--; status("One ↵ taken away"); updateBack(); display()
+            return true
+        }
+        var spot = textSpot()
+        if (spot == null && caret == null && behind) {
+            val last = doc.paragraphs.lastOrNull()?.items?.lastOrNull() as? DocWord
+            if (last != null && TypedText.isTypeface(last)) spot = TypedText.Spot(last.id, last.text!!.text!!.length)
+        }
+        if (spot == null) return false
+        val (d, s) = TypedText.delete(doc, spot, behind) { FontGlyphs.source(it) } ?: return false
+        val (p, i) = doc.position(spot.word) ?: (null to null)
+        if (d !== doc) keyEdit { doc = d }
+        if (s != null) setSpot(s) else {
+            // the word went and there's no typed word beside it: the cursor stays in its place
+            val items = p?.let { doc.paragraphs.getOrNull(it)?.items }.orEmpty()
+            caret = items.getOrNull((i ?: 0) - 1)?.let { Where.After(it.id) } ?: items.getOrNull(i ?: 0)?.let { Where.Before(it.id) }
+        }
+        updateBack(); display()
+        return true
+    }
+
+    /** One character left or right. False at the edge of the typed text. */
+    private fun nudgeTyped(by: Int): Boolean {
+        val spot = textSpot() ?: return false
+        val n = TypedText.word(doc, spot.word)?.text?.text?.length ?: return false
+        val to = if (spot.spaced) (if (by < 0) spot.copy(spaced = false) else null)
+            else (spot.index + by).takeIf { it in 0..n }?.let { spot.copy(index = it) }
+        val next = to ?: TypedText.neighbour(doc, spot.word, by)?.let { TypedText.Spot(it.id, if (by < 0) it.text!!.text!!.length else 0) } ?: return false
+        setSpot(next)
+        returns = 0
+        lastTyped = null
+        display()
+        return true
+    }
+
+    /** A keyboard with no field open types straight into typed text at the cursor. */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (currentFocus !is EditText && !event.isCtrlPressed && !event.isMetaPressed && !cards.isOpen && textSpot() != null) {
+            when (keyCode) {
+                android.view.KeyEvent.KEYCODE_DEL -> { deleteAtCaret(behind = true); return true }
+                android.view.KeyEvent.KEYCODE_FORWARD_DEL -> { deleteAtCaret(behind = false); return true }
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { nudgeCaret(-1); return true }
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { nudgeCaret(1); return true }
+                android.view.KeyEvent.KEYCODE_ENTER -> { typeKey('\n'); return true }
+            }
+            val c = event.unicodeChar
+            if (c in 32..0xffff) { typeKey(c.toChar()); return true }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    /** The caret moved one word back or on (one character in typed text), staying in the document. */
     private fun nudgeCaret(by: Int) {
+        if (nudgeTyped(by)) return
         val c = caret ?: return
         val flat = doc.paragraphs.flatMap { it.items }
         if (flat.isEmpty()) return
@@ -3487,9 +3683,17 @@ class DocActivity : ComponentActivity() {
         updateBack(); display()
     }
 
+    /** A tap on a typed word puts the cursor between its characters (hold it to select it). */
+    private fun tapTypedText(key: String): Boolean {
+        if (doc.wordByKey(key)?.let { TypedText.isTypeface(it) } != true) return false
+        if (!tapTable(wordLayer.tapX, wordLayer.tapY) || caret != null) placeCaret(wordLayer.tapX, wordLayer.tapY)
+        apparatus.pageTookCaret()
+        return true
+    }
+
     /** Puts the caret in the gap nearest a tap in the text; a tap away from the text removes it. */
     private fun placeCaret(x: Float, y: Float, onlyIfMoved: Boolean = false) {
-        val was = caret to returns
+        val was = Triple(caret, textSpot(), returns)
         val rows = touchFlow?.placed.orEmpty().filter { it.line >= 0 && itemIdForKey(it.key) != null }.groupBy { it.line }.values
         val X = docXf()
         val row = rows.minByOrNull { r ->
@@ -3508,12 +3712,24 @@ class DocActivity : ComponentActivity() {
             val next = sorted.firstOrNull { it.box.centerX > x }
             caret = if (next != null) Where.Before(itemIdForKey(next.key)!!) else Where.After(itemIdForKey(sorted.last().key)!!)
             returns = 0
+            // inside a typed word: between its characters
+            sorted.firstOrNull { x >= it.box.minX - 0.3 * X && x <= it.box.maxX + 0.3 * X }?.let { p ->
+                val w = doc.wordByKey(p.key)?.takeIf { TypedText.isTypeface(it) } ?: return@let
+                val text = w.text!!.text!!
+                val face = FontGlyphs.source(TypedText.faceOf(w))
+                val at = ((x - p.box.minX) / maxOf(p.box.width, 1.0)).toFloat()
+                val i = (0..text.length).minByOrNull { kotlin.math.abs(face.fraction(text, it) - at) } ?: 0
+                val old = was.first
+                setSpot(TypedText.Spot(w.id, i))
+                // the same place as before: not a move
+                if (textAt?.second == was.second && old != null) caret = old.also { textAt = it to textAt!!.second }
+            }
             status("Writing goes in at the caret. Tap below the text, or Back, to stop.")
         }
         updateBack()
         // carrying the cursor asks for the caret on every move ([onlyIfMoved]): the page only needs
         // drawing again when the caret lands somewhere new
-        if (!onlyIfMoved || caret to returns != was) display()
+        if (!onlyIfMoved || Triple(caret, textSpot(), returns) != was) display()
     }
 
     /** The word or drawing the flow calls [key]. */
@@ -3546,7 +3762,13 @@ class DocActivity : ComponentActivity() {
         val top = row.minOf { it.box.minY }.toFloat()
         val bottom = row.maxOf { it.box.maxY }.toFloat()
         val X = docXf()
-        val x = if (c is Where.Before) p.box.minX.toFloat() - 0.35f * X else p.box.maxX.toFloat() + 0.35f * X
+        var x = if (c is Where.Before) p.box.minX.toFloat() - 0.35f * X else p.box.maxX.toFloat() + 0.35f * X
+        val spot = textSpot()
+        if (spot != null && item is DocWord && spot.word == item.id) {
+            val text = item.text!!.text!!
+            x = if (spot.spaced) p.box.maxX.toFloat() + 0.55f * X
+                else p.box.minX.toFloat() + p.box.width.toFloat() * FontGlyphs.source(TypedText.faceOf(item)).fraction(text, spot.index)
+        }
         return RectF(x, top, x, bottom)
     }
 
@@ -3674,7 +3896,11 @@ class DocActivity : ComponentActivity() {
             cleaned = r
             cleanedFor = d
             recent.remove(d.id); recent[d.id] = d to r
-            while (recent.size > 4) recent.remove(recent.keys.first())
+            // each entry holds a whole cleaned copy of its ink, so long documents don't stay: the one open, and short ones
+            var held = recent.values.sumOf { e -> e.second.strokes.sumOf { it.points.size } }
+            while (recent.size > 1 && (recent.size > 4 || held > RECENT_POINTS)) {
+                held -= recent.remove(recent.keys.first())!!.second.strokes.sumOf { it.points.size }
+            }
             display()
         }
     }
@@ -5103,6 +5329,8 @@ class DocActivity : ComponentActivity() {
     private val typeQueue = java.util.ArrayDeque<Pair<String, Boolean>>()
     private var typeBusy = false
     private var typeSplitting = false
+    private val SENTINEL = "\u200B"
+    private val emptyLetters by lazy { dev.voidfemme.hone.core.LetterLibrary() }
 
     private val fontNames = listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono", "cursive" to "Cursive", "hand" to "In my hand")
     /** The face a font key is drawn in, so each key shows what it makes. */
@@ -5171,7 +5399,24 @@ class DocActivity : ComponentActivity() {
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
             override fun afterTextChanged(e: android.text.Editable) {
                 if (typeSplitting) return
-                val t = e.toString()
+                var t = e.toString()
+                // typed text and typefaces: the field holds one unseen character, so a backspace shows
+                if (liveTyping() || t.startsWith(SENTINEL)) {
+                    if (t.isEmpty()) { deleteAtCaret(behind = true); syncTypeField(); return }
+                    if (liveTyping()) {
+                        val keys = t.replace(SENTINEL, "")
+                        if (keys.isEmpty()) return
+                        typeSplitting = true
+                        e.replace(0, e.length, SENTINEL)
+                        typeSplitting = false
+                        keys.forEach { typeKey(it) }
+                        return
+                    }
+                    t = t.replace(SENTINEL, "")
+                    typeSplitting = true
+                    e.replace(0, e.length, t)
+                    typeSplitting = false
+                }
                 val cut = t.indexOfLast { it.isWhitespace() }
                 if (cut < 0) return
                 typeSplitting = true
@@ -5180,9 +5425,18 @@ class DocActivity : ComponentActivity() {
                 enqueueTyped(t.substring(0, cut + 1))
             }
         })
-        // backspace with nothing typed waiting: the word before the cursor goes
+        // backspace with nothing typed waiting: what's before the cursor goes; Delete and arrows move in typed text
         field.setOnKeyListener { _, code, ev ->
-            if (code == android.view.KeyEvent.KEYCODE_DEL && ev.action == android.view.KeyEvent.ACTION_DOWN && field.text.isEmpty()) { deleteAtCaret(behind = true); true } else false
+            if (ev.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val idle = field.text.toString().replace(SENTINEL, "").isEmpty()
+            when {
+                code == android.view.KeyEvent.KEYCODE_DEL && idle -> { deleteAtCaret(behind = true); true }
+                !idle -> false
+                code == android.view.KeyEvent.KEYCODE_FORWARD_DEL -> { deleteAtCaret(behind = false); true }
+                code == android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { nudgeCaret(-1); true }
+                code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { nudgeCaret(1); true }
+                else -> false
+            }
         }
         val bar = Ui.bar(c).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 4f))
@@ -5192,16 +5446,35 @@ class DocActivity : ComponentActivity() {
         }
         strip.put(StripHost.Slot.TASK, bar)
         typeBar = bar; typeField = field
+        syncTypeField()
         updateBack()
         val ime = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
         field.post { field.requestFocus(); ime.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
+    }
+
+    /** The type field set up for how its keys go in: one by one, or a word at each space. */
+    private fun syncTypeField() {
+        val field = typeField ?: return
+        val live = liveTyping()
+        val t = field.text.toString()
+        // (a keyboard set this way commits each key as it's pressed, rather than holding a word back)
+        val type = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            (if (live) android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else 0)
+        if (field.inputType != type) { field.inputType = type; field.typeface = Ui.serif }
+        val want = if (live) SENTINEL else if (t == SENTINEL) "" else return
+        if (t == want) return
+        if (live && t.replace(SENTINEL, "").isNotBlank()) enqueueTyped("${t.replace(SENTINEL, "")} ")
+        typeSplitting = true
+        field.setText(want)
+        field.setSelection(want.length)
+        typeSplitting = false
     }
 
     private fun closeTypeBar() {
         val bar = typeBar ?: return
         val field = typeField
         // what's still in the field is a word too
-        field?.text?.toString()?.takeIf { it.isNotBlank() }?.let { enqueueTyped("$it ") }
+        field?.text?.toString()?.replace(SENTINEL, "")?.takeIf { it.isNotBlank() }?.let { enqueueTyped("$it ") }
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(field?.windowToken, 0)
         if (strip.get(StripHost.Slot.TASK) === bar) strip.put(StripHost.Slot.TASK, null)
         typeBar = null; typeField = null
@@ -5555,7 +5828,7 @@ class DocActivity : ComponentActivity() {
 
     private fun searchDocs() {
         save()
-        DocSearch(this, cards, engine, prefs, { doc.id }, { id -> trail.add(doc.id to scroll); updateBack(); openDoc(id) },
+        DocSearch(this, cards, engine, prefs, { doc }, { id -> trail.add(doc.id to scroll); updateBack(); openDoc(id) },
             { title -> openNew(title, followFrom = true) }).show()
     }
 
@@ -6223,6 +6496,12 @@ class DocActivity : ComponentActivity() {
         Perf.paused()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // short of memory, or out of sight: other documents' cleaned copies can be made again
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) recent.clear()
+    }
+
     override fun onDestroy() {
         if (makingNotes) return super.onDestroy()
         if (DocIo.open == doc.id) DocIo.open = null
@@ -6240,6 +6519,8 @@ class DocActivity : ComponentActivity() {
     internal companion object {
         /** Copied ink: kept while the app runs, so it pastes into any of your documents. */
         private var inkClip: InkClip? = null
+        /** Most ink points kept in [recent] for documents other than the one just cleaned. */
+        const val RECENT_POINTS = 300_000
         val INK_COLOURS = listOf(null to "Theme", 0xffd84343.toInt() to "Red", 0xffe08a1e.toInt() to "Orange",
             0xff3f9b4f.toInt() to "Green", 0xff3d7bd9.toInt() to "Blue", 0xff9a5bd6.toInt() to "Purple")
         val HIGHLIGHTS = listOf(null to "None", 0x66ffd54f to "Yellow", 0x5581e07a to "Green", 0x55ff8fb6 to "Pink", 0x5576b8ff to "Blue")

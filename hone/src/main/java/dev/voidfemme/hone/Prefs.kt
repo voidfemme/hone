@@ -85,6 +85,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("spellGuess", true)
         set(v) = sp.edit().putBoolean("spellGuess", v).apply()
 
+    /** Documents, checkpoints and word samples are stored gzipped. */
+    var compressFiles: Boolean
+        get() = sp.getBoolean("compressFiles", true)
+        set(v) = sp.edit().putBoolean("compressFiles", v).apply()
+
+    /** Old daily checkpoints are thinned by age. Off until you have a backup and turn it on. */
+    var thinCheckpoints: Boolean
+        get() = sp.getBoolean("thinCheckpoints", false)
+        set(v) = sp.edit().putBoolean("thinCheckpoints", v).apply()
+
     /** Whole-word recognizer ([dev.voidfemme.hone.core.WordRecognizers.names]). */
     var wordRecognizer: String
         get() = sp.getString("wordRecognizer", dev.voidfemme.hone.core.WordRecognizers.DEFAULT) ?: dev.voidfemme.hone.core.WordRecognizers.DEFAULT
@@ -274,6 +284,14 @@ class Prefs(context: Context) {
     var flickHomeSpeed: Float
         get() = sp.getFloat("flickHomeSpeed", dev.voidfemme.hone.core.apparatus.ApparatusConfig.FLICK_HOME_SPEED)
         set(v) = sp.edit().putFloat("flickHomeSpeed", if (v <= 0f) 0f else v.coerceIn(300f, 6000f)).apply()
+
+    var cursorBlink: Boolean
+        get() = sp.getBoolean("cursorBlink", true)
+        set(v) = sp.edit().putBoolean("cursorBlink", v).apply()
+
+    var cursorMinDp: Float
+        get() = sp.getFloat("cursorMinDp", 32f)
+        set(v) = sp.edit().putFloat("cursorMinDp", v.coerceIn(0f, 64f)).apply()
 
     var wallPullDp: Float
         get() = sp.getFloat("wallPullDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.ANCHOR_RELEASE_PULL)

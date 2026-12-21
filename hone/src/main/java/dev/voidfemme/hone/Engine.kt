@@ -75,7 +75,9 @@ class Engine private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val settings get() = appContext.getSharedPreferences("hone", Context.MODE_PRIVATE)
 
-    val store = PageStore(context.filesDir)
+    val store = PageStore(context.filesDir,
+        compress = { context.getSharedPreferences("hone", Context.MODE_PRIVATE).getBoolean("compressFiles", true) },
+        thin = { context.getSharedPreferences("hone", Context.MODE_PRIVATE).getBoolean("thinCheckpoints", false) })
     /**
      * One worker, two kinds of job: ones you started (urgent) always go before automatic
      * ones (reading after a pause), whatever order they were asked for in.
@@ -352,7 +354,13 @@ class Engine private constructor(context: Context) {
     fun clean(doc: Doc, tuning: Tuning, wantAlignments: Boolean): CleanResult {
         val layout = Perf.part("layout") { doc.layout() }
         val visible = layout.lines.flatMap { l -> l.words.flatMap { it.strokes } } + layout.doodles
-        val pageTarget = Perf.part("target") { Cleanup.target(layout) }
+        // typeface words aren't your writing: they don't count toward your average, and are never cleaned
+        val fontKeys = doc.words.filter { dev.voidfemme.hone.core.TypedText.isTypeface(it.main) }.mapTo(HashSet()) { it.group.key }
+        val pageTarget = Perf.part("target") {
+            Cleanup.target(if (fontKeys.isEmpty()) layout else PageLayout(layout.lines.mapNotNull { l ->
+                l.words.filter { it.key !in fontKeys }.takeIf { it.isNotEmpty() }?.let { TextLine(it, l.metrics) }
+            }, emptyList(), emptyList()))
+        }
         val resolved = Targets.resolve(pageTarget, history(), tuning.target, System.currentTimeMillis())
         // words not read, or read without a clear fit: tidied gently, never reshaped by a guess
         val cautious = doc.words.filter { it.text?.let { t -> t.handsOff || (t.unsure && !t.confirmed) } == true }.mapTo(HashSet()) { it.group.key }
@@ -368,6 +376,7 @@ class Engine private constructor(context: Context) {
         }
         val target = cleanTarget
         val todo = doc.words.filter { w ->
+            if (w.group.key in fontKeys) return@filter false
             val c = cleanedWords[w.id]
             c == null || c.word !== w || c.cautious != (w.group.key in cautious)
         }
@@ -376,7 +385,8 @@ class Engine private constructor(context: Context) {
             val subStrokes = todo.flatMap { it.group.strokes }
             val subFrames = HashMap<String, WordFrame>()
             val out = Perf.part("cleanup") { Cleanup.apply(subStrokes, tuning.cleanup, sub, target, cautious, subFrames) }.associateBy { it.id }
-            for (w in todo) cleanedWords[w.id] = CleanedWord(w, w.group.key in cautious, w.group.strokes.map { out[it.id] ?: it }, subFrames[w.group.key])
+            for (w in todo) cleanedWords[w.id] = CleanedWord(w, w.group.key in cautious,
+                w.group.strokes.map { st -> val c = out[st.id]; if (c == null || c === st) st else c.withPoints(dev.voidfemme.hone.core.PackedPoints.of(c.points)) }, subFrames[w.group.key])
         }
         if (cleanedWords.size > doc.words.size + 200) { val live = doc.words.mapTo(HashSet()) { it.id }; cleanedWords.keys.retainAll(live) }
         val frames = HashMap<String, WordFrame>()
@@ -389,7 +399,11 @@ class Engine private constructor(context: Context) {
         staleBudget = 12
         if (wantAlignments || tuning.cleanup.monospace > 0) {
             for (w in doc.words) {
+                // letter boundaries on a long page took minutes, with every other screen waiting behind:
+                // when something else is asked for, stop here (what's done is kept for next time)
+                if (tuning.cleanup.monospace == 0.0 && urgentWaiting.get() > 0) break
                 val text = w.text?.text ?: continue
+                if (w.group.key in fontKeys) continue
                 aligns[w.group.key] = Perf.part("align") { alignCached(w.group, w.metrics, text) }
             }
             // how the analysis cache is doing, for the timing log
@@ -399,6 +413,7 @@ class Engine private constructor(context: Context) {
             val byId = cleaned.associateBy { it.id }
             val moved = HashMap<Long, InkStroke>()
             for (w in doc.words) {
+                if (w.group.key in fontKeys) continue
                 moved.putAll(Monospace.applyLine(listOf(Monospace.LineWord(w.group, aligns[w.group.key]?.second)), byId, tuning.cleanup.cellWidth, tuning.cleanup.monospace))
             }
             cleaned = cleaned.map { moved[it.id] ?: it }
@@ -406,7 +421,8 @@ class Engine private constructor(context: Context) {
         }
         var dist = 0.0
         var n = 0
-        for ((a, b) in visible.zip(cleaned)) for ((p, q) in a.points.zip(b.points)) {
+        for (i in visible.indices) for (j in 0 until minOf(visible[i].points.size, cleaned[i].points.size)) {
+            val p = visible[i].points[j]; val q = cleaned[i].points[j]
             dist += kotlin.math.hypot((p.x - q.x).toDouble(), (p.y - q.y).toDouble()); n++
         }
         val moved = if (n == 0 || target == null) 0.0 else dist / n / target.xHeight
@@ -1197,70 +1213,8 @@ class Engine private constructor(context: Context) {
         // each typing a little different, unless you turned that off
         val vary = if (settings.getBoolean("typedVariation", true)) kotlin.random.Random(System.nanoTime()) else null
         // set in a typeface of the device's when asked; otherwise it fills in letters you haven't written
-        val face = fontFace(font ?: "serif")
         return Typing.words(text, library(), words(), xHeight, slant, color, width, baseY, ::languageOf, mark + (if (font != null) mapOf(Tags.FONT to font) else emptyMap()), vary,
-            glyphs = glyphSource(face), fontOnly = font != null)
-    }
-
-    private val faceOf = HashMap<String, android.graphics.Typeface>()
-    /** The device's typeface called [name]: "serif", "sans", "mono" or "cursive". */
-    private fun fontFace(name: String): android.graphics.Typeface = faceOf.getOrPut(name) {
-        android.graphics.Typeface.create(when (name) { "sans" -> "sans-serif"; "mono" -> "monospace"; "cursive" -> "cursive"; else -> "serif" }, android.graphics.Typeface.NORMAL)
-    }
-
-    private val glyphCache = HashMap<android.graphics.Typeface, HashMap<Char, dev.voidfemme.hone.core.Synth.Glyph?>>()
-
-    /**
-     * Characters of [face] as pen paths: each outline walked round (a letter's height is 1),
-     * so a typeface's words are ink like any other, drawn as outlines.
-     */
-    private fun glyphSource(face: android.graphics.Typeface) = dev.voidfemme.hone.core.Synth.GlyphSource { c ->
-        glyphCache.getOrPut(face) { HashMap() }.getOrPut(c) {
-            val paint = android.graphics.Paint().apply { typeface = face; textSize = 100f; isAntiAlias = true }
-            val bounds = android.graphics.Rect()
-            paint.getTextBounds("x", 0, 1, bounds)
-            val xh = maxOf(1f, bounds.height().toFloat())
-            val path = android.graphics.Path()
-            paint.getTextPath(c.toString(), 0, 1, 0f, 0f, path)
-            val advance = paint.measureText(c.toString()) / xh
-            val paths = ArrayList<List<dev.voidfemme.hone.core.Vec>>()
-            val pm = android.graphics.PathMeasure(path, false)
-            val pos = FloatArray(2)
-            do {
-                val len = pm.length
-                if (len < 1f) continue
-                val n = maxOf(4, (len / 5f).toInt())
-                val pts = (0..n).map { i -> pm.getPosTan(len * i / n, pos, null); dev.voidfemme.hone.core.Vec((pos[0] / xh).toDouble(), (pos[1] / xh).toDouble()) }
-                paths.add(simplify(pts, 0.012))
-            } while (pm.nextContour())
-            if (paths.isEmpty() && !c.isWhitespace()) null else dev.voidfemme.hone.core.Synth.Glyph(paths, advance.toDouble())
-        }
-    }
-
-    /**
-     * [pts] with the points that sit within [eps] of the line between their neighbours left out.
-     * A typeface's outlines are drawn as filled shapes, so a page of them needn't carry a point
-     * every few pixels: they were most of the memory of a long typed page.
-     */
-    private fun simplify(pts: List<Vec>, eps: Double): List<Vec> {
-        if (pts.size < 4) return pts
-        val keep = BooleanArray(pts.size)
-        keep[0] = true; keep[pts.lastIndex] = true
-        val stack = ArrayDeque<IntArray>()
-        stack.addLast(intArrayOf(0, pts.lastIndex))
-        while (stack.isNotEmpty()) {
-            val (a, b) = stack.removeLast()
-            var far = -1; var fd = eps
-            val dx = pts[b].x - pts[a].x; val dy = pts[b].y - pts[a].y
-            val len = Math.hypot(dx, dy)
-            for (i in a + 1 until b) {
-                val d = if (len < 1e-9) Math.hypot(pts[i].x - pts[a].x, pts[i].y - pts[a].y)
-                    else Math.abs(dy * (pts[i].x - pts[a].x) - dx * (pts[i].y - pts[a].y)) / len
-                if (d > fd) { fd = d; far = i }
-            }
-            if (far >= 0) { keep[far] = true; stack.addLast(intArrayOf(a, far)); stack.addLast(intArrayOf(far, b)) }
-        }
-        return pts.filterIndexed { i, _ -> keep[i] }
+            glyphs = FontGlyphs.source(font ?: "serif"), fontOnly = font != null)
     }
 
     /** Worker side. What [char] is linked to. */
