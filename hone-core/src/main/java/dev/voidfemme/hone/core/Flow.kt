@@ -972,7 +972,8 @@ object Flow {
 
     /** Scales [st] by [k] about (fromX, fromY) and puts that point at (toX, toY). */
     private fun move(st: InkStroke, k: Double, fromX: Double, fromY: Double, toX: Double, toY: Double): InkStroke {
-        val pts = st.points.map { p ->
+        // long strokes (typeface letters, long scribbles) are moved lazily: see MovedPoints
+        val pts = if (st.points.size >= 12) MovedPoints(st.points, k, fromX, fromY, toX, toY) else st.points.map { p ->
             p.copy(x = (toX + (p.x - fromX) * k).toFloat(), y = (toY + (p.y - fromY) * k).toFloat())
         }
         return InkStroke(pts, st.color, (st.width * k).toFloat(), st.id, st.tags)

@@ -2081,8 +2081,7 @@ class DocActivity : ComponentActivity() {
             if (s.id in faded) col = HexColor.withAlpha(col, 0x38)
             val c = themedCache[s.id]
             val e = if (c != null && c.src === s && c.color == col) c else {
-                var a = Float.MAX_VALUE; var b = -Float.MAX_VALUE
-                for (p in s.points) { if (p.y < a) a = p.y; if (p.y > b) b = p.y }
+                val (a, b) = dev.voidfemme.hone.core.MovedPoints.yRange(s.points)
                 Themed(s, col, if (s.color == col) s else InkStroke(s.points, col, s.width, s.id, s.tags), a, b)
             }
             next[s.id] = e
