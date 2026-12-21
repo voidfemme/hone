@@ -29,6 +29,11 @@ object ApparatusConfig {
     // Extra grab radius around parts, for fingers.
     const val HIT_SLOP = 6f
 
+    // DEFAULT (voidfemme, 12/21): a leg on a wall comes off when the measuring line between its foot
+    // and the red dot is pulled toward the red dot (finger or mouse; the pen writes). The line is
+    // a hairline, so a finger may land this far either side of it.
+    const val WALL_LINE_HIT_SLOP = 10f
+
     // Gap kept between the triangle tip and the border at full extension.
     const val TRIANGLE_TIP_MARGIN = 2f
 

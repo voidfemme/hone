@@ -822,8 +822,53 @@ class ApparatusEngine {
         for (i in 0..1) {
             if (distanceToPolygon(barPolygon(i, pose), p) <= slop) return if (i == 0) DragTarget.BAR0 else DragTarget.BAR1
         }
+        wallLineHit(p, pose)?.let { return if (it == 0) DragTarget.BAR0 else DragTarget.BAR1 }
         return null
     }
+
+    /**
+     * A press on the measuring line where it runs from a leg on a wall to the red dot (voidfemme,
+     * 12/21): the leg on that wall, as if the press were on the leg itself. Pulled toward the red
+     * dot past [ApparatusConfig.ANCHOR_RELEASE_PULL], the leg lets go and slides in, just as when
+     * the leg is pulled; the line itself never bends or stretches. Then nobody has to start a
+     * pull right at the page's edge, where Android's back, recent apps and notification swipes
+     * start too. Returns the leg's index, or null. Fingers and mouse only (callers skip the pen).
+     */
+    fun wallLineHit(p: Vec2, pose: Pose = currentPose()): Int? {
+        if (mode != Mode.C && mode != Mode.D) return null
+        var best: Int? = null
+        var bestD = Cfg.WALL_LINE_HIT_SLOP
+        for (i in 0..1) {
+            val bar = bars[i]
+            if (!bar.anchored) continue
+            // only between the foot and the red dot: past the dot the line belongs to the other leg
+            val d = distanceToSegment(p, bar.hinge, pose.pivot)
+            if (d <= bestD) { best = i; bestD = d }
+        }
+        return best
+    }
+
+    /**
+     * The outer face of leg [i], from its top to its foot (workspace units): what the calipers
+     * measure to. On a wall it is the face lying on the wall.
+     */
+    fun outerFace(i: Int, pose: Pose = currentPose()): Pair<Vec2, Vec2> {
+        val bar = bars[i]
+        val side = bar.side
+        if (bar.anchored && side != null) {
+            val c = kin.anchoredBarCorners(bar.hinge, side, bar.tangentOffset)
+            return c[0] to c[3]
+        }
+        val far = barDir(i) * (kin.halfSep(pose) + pose.ext(i) + dims.barHalfWidth)
+        return kin.localToWorkspace(pose, Vec2(far, dims.barTop)) to kin.localToWorkspace(pose, Vec2(far, dims.barBottom))
+    }
+
+    /**
+     * True when the red lines on the legs' outer faces are shown (voidfemme, 12/21): only once the
+     * legs are pulled out (State B.1), or a leg is on a wall (C, D). Never closed or folded.
+     */
+    val outerFacesMarked: Boolean
+        get() = visualMode == Mode.B1 || visualMode == Mode.C || visualMode == Mode.D
 
     // ------------------------------------------------------------------
     // Pivot

@@ -144,6 +144,8 @@ class ApparatusLayer(context: Context) : View(context) {
     private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val notch = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val hair = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    /** The red line on each leg's outer face: one device pixel wide, flat, butt ends. */
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
     private val reading = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
     private val path = Path()
 
@@ -1049,6 +1051,7 @@ class ApparatusLayer(context: Context) : View(context) {
         val pose = engine.currentPose()
         val kin = engine.kin
         for (i in 0..1) polygon(canvas, engine.barPolygon(i, pose), body)
+        drawOuterFaces(canvas, pose)
         polygon(canvas, kin.triangleVertices(pose), body)
         // hinge markers where a bar meets the page's edge
         for (bar in engine.bars) if (bar.anchored) canvas.drawCircle(bar.hinge.x, bar.hinge.y, 2.5f, red)
@@ -1077,6 +1080,32 @@ class ApparatusLayer(context: Context) : View(context) {
             }
         } else {
             canvas.drawCircle(pose.pivot.x, pose.pivot.y, r, red)
+        }
+    }
+
+    /**
+     * voidfemme (12/21): a one-pixel red line on each leg's outer face, where the calipers measure to.
+     * Only once the legs are pulled out (or a leg is on a wall); it goes with the other technical
+     * lines as the apparatus turns into the cursor. Drawn half a pixel inside the face, so the
+     * whole pixel lies on the leg and its outline stays sharp. No glow, no shadow.
+     */
+    private fun drawOuterFaces(canvas: Canvas, pose: dev.voidfemme.hone.core.apparatus.Pose) {
+        if (!engine.outerFacesMarked) return
+        val fade = engine.techFade
+        if (fade < 0.01f) return
+        val px = 1f / density          // the canvas is in dp here
+        edge.color = Ui.theme.signal
+        edge.alpha = (fade * 255).toInt().coerceIn(0, 255)
+        edge.strokeWidth = px
+        for (i in 0..1) {
+            val (a, b) = engine.outerFace(i, pose)
+            val poly = engine.barPolygon(i, pose)
+            val centre = poly.reduce { u, v -> u + v } / poly.size.toFloat()
+            // half a pixel in, toward the middle of the leg
+            val along = (b - a).normalized()
+            val n = Vec2(-along.y, along.x).let { if (it.dot(centre - a) < 0f) -it else it }
+            val ia = a + n * (px / 2f); val ib = b + n * (px / 2f)
+            canvas.drawLine(ia.x, ia.y, ib.x, ib.y, edge)
         }
     }
 
