@@ -121,6 +121,8 @@ object HoneConf {
         // the apparatus
         floatSetting("wall-pull", "how far, dp, you pull a leg on a wall (or its measuring line) toward the red dot or the middle of the page before it lets go", 4.0, 60.0,
             { it.wallPullDp }, { p, v -> p.wallPullDp = v }, Effect.NONE),
+        floatSetting("flick-home", "flick the red dot toward the tray at least this fast, dp a second, and the apparatus flies home; lower is easier, 0 turns it off", 0.0, 6000.0,
+            { it.flickHomeSpeed }, { p, v -> p.flickHomeSpeed = v }, Effect.NONE),
         // words kept on screen where you wrote them, so a late dot or cross still finds its word
         Setting("hold-words", "words kept on screen before they go into the document; 0 turns it off (0 to 6)", { it.holdWords.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in 0..6 }?.let { p.holdWords = it; OK } ?: "a whole number from 0 to 6" }, Effect.NONE, ValueSpec.Number(0.0, 6.0, whole = true)),

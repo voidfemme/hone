@@ -1036,6 +1036,7 @@ class DocActivity : ComponentActivity() {
         apparatus.inkColour = penColour(Mode.DOODLE)
         apparatus.inkWidth = Ui.dp(this, prefs.strokeWidthDp)
         apparatus.engine.wallReleasePull = prefs.wallPullDp
+        apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
         if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth }
         canvas?.color = penColour(mode)
         sizeLabel?.text = sizeText()

@@ -131,6 +131,16 @@ class ApparatusEngine {
      */
     var wallReleasePull = Cfg.ANCHOR_RELEASE_PULL
 
+    /**
+     * A flick of the red dot toward the tray at least this fast (dp a second) sends the apparatus
+     * home (voidfemme, 12/21); 0 turns flicking off. hone.conf's flick-home sets it.
+     */
+    var flickHomeSpeed = Cfg.FLICK_HOME_SPEED
+
+    /** How many times a flick has sent it home (the tutorial watches this). */
+    var homeFlicks = 0L
+        private set
+
     private var drag: DragSession? = null
     private var inkSource: InkSource? = null
 
@@ -689,6 +699,11 @@ class ApparatusEngine {
         val first = bounds == null
         if (newBounds == bounds) return
         val wasParked = parked
+        // on its way into the tray (from the cursor, or put away) when the tray moved (the keyboard went
+        // down, voidfemme 12/21): it follows the tray instead of stopping where the tray used to be
+        val oldHome = bounds?.let { homePosition(it) }
+        val headingHome = oldHome != null && pivot.target.distanceTo(oldHome) < 0.5f &&
+            (mode != Mode.CURSOR || cursorDir < 0) && !parkAfterCursor && restoring == null && drag == null
         val oldScale = kin.dims.scale
         bounds = newBounds
         kin = ApparatusKinematics(ApparatusDims(newBounds.apparatusScale * scale.value))
@@ -707,6 +722,7 @@ class ApparatusEngine {
         }
         // Resized while deployed: walls moved, so let go of anchors and keep everything inside.
         for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
+        if (headingHome) { pivot.target = homePosition(newBounds); return }
         // (swinging back to where it was lent from: it keeps going there, or as near as the page now allows)
         val back = restoring?.takeIf { returning }
         if (back != null) { pivot.target = returnPivot(back); return }
@@ -956,8 +972,15 @@ class ApparatusEngine {
         if (d.mode != mode) rebaseline(d, p)
     }
 
-    fun pointerUp() {
+    fun pointerUp(velocity: Vec2? = null): Boolean {
         val d = drag
+        if (d != null && velocity != null && flicksHome(d, velocity)) {
+            drag = null
+            snapped = null
+            homeFlicks++
+            goHome()
+            return true
+        }
         drag = null
         snapped = null
         // the red dot lags the pen a little: the line goes on until it has caught up with where the pen lifted
@@ -970,9 +993,32 @@ class ApparatusEngine {
                 deployed -> putAway()
                 cursorEnabled -> toggleCursorMode()
             }
-            return
+            return false
         }
         evaluateState()
+        return false
+    }
+
+    /**
+     * A flick toward the tray (voidfemme, 12/21): the red dot carried (folded, open, or as the cursor)
+     * and let go at [velocity] (dp a second) at least [flickHomeSpeed] fast, within
+     * [Cfg.FLICK_HOME_CONE_DEGREES] of the way to the tray. Not while a leg is on a wall (the dot
+     * then swings or slides), not when a pen on the dot is drawing, and not a tap.
+     */
+    fun flicksHome(velocity: Vec2): Boolean = drag?.let { flicksHome(it, velocity) } ?: false
+
+    private fun flicksHome(d: DragSession, velocity: Vec2): Boolean {
+        if (flickHomeSpeed <= 0f || d.target != DragTarget.PIVOT) return false
+        if (d.travel < Cfg.tapSlop(d.device) || !pivotPressCanTap(d)) return false
+        if (mode != Mode.A && mode != Mode.B && mode != Mode.B1 && mode != Mode.CURSOR) return false
+        val b = bounds ?: return false
+        if (b.storageContains(pivot.target, Cfg.STORAGE_HYSTERESIS)) return false
+        val speed = velocity.length()
+        if (speed < flickHomeSpeed) return false
+        val toHome = homePosition(b) - pivot.value
+        if (toHome.length() < 1f) return false
+        val cos = velocity.dot(toHome) / (speed * toHome.length())
+        return cos >= kotlin.math.cos(Math.toRadians(Cfg.FLICK_HOME_CONE_DEGREES.toDouble())).toFloat()
     }
 
     /** A stylus pressed on the pivot in C or D is drawing, so a tap there is a dot of ink, not a mode change. */

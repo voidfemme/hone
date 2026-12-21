@@ -34,6 +34,10 @@ object Lessons {
             "Tap the red dot: it becomes the text cursor. Tap the cursor to bring the apparatus back.",
             goal = { o, m -> if (o.any<Event.CursorIn>()) m.mark("in"); m.has("in") && o.any<Event.CursorOut>() },
             demo = { tap(pivot); tap(pivot) }),
+        Step("first.flick", setOf(Feature.FLICK_HOME), "Flick it home",
+            "Take the apparatus out, then flick the red dot toward the tray: it flies home.",
+            goal = { o, _ -> o.any<Event.FlickHome>() },
+            demo = { if (engine.mode == Mode.A) deploy(); flickHome() }),
     ))
 
     val calipers = Lesson("calipers", "Calipers", Stamp.BAR, listOf(
@@ -46,18 +50,27 @@ object Lessons {
             reading = { o -> o.widthMm?.let { abs(it - MEASURE_MM) } },
             goal = { o, _ -> !o.engine.isHeld && o.widthMm?.let { abs(it - MEASURE_MM) <= MEASURE_TOLERANCE_MM } == true },
             demo = {
+                // by hand, reading tip to tip as the reading on the line does
                 repeat(4) {
-                    val now = engine.outerGap(engine.targetPose())
+                    val now = engine.tipGap(engine.targetPose())
                     val want = (MEASURE_MM / mmPerUnit).toFloat()
                     if (abs(now - want) * mmPerUnit > 0.3) pullLeg(1, want - now)
                 }
             }),
         Step("calipers.typed", setOf(Feature.TYPED_WIDTH), "Type a width",
             "Tap the reading and type a width, like 3 cm. The legs open to it.",
-            goal = { o, _ -> o.any<Event.WidthTyped> { abs(o.engine.outerGap(o.engine.targetPose()) - it.gap) < 1f } },
+            // the typed width (tip to tip, as the app sets it); met once the legs are there, which can be a
+            // few frames later when typing brought the apparatus out of the tray first
+            goal = { o, m ->
+                o.events.filterIsInstance<Event.WidthTyped>().lastOrNull()?.let { m.value = it.gap }
+                val want = m.value
+                val now = o.caliperGap
+                want != null && now != null && !o.engine.isHeld && abs(now - want) < 1f
+            },
             demo = {
+                // what the app's Set does: the tip-to-tip width, then the width it got noted
                 val want = (30.0 / mmPerUnit).toFloat()
-                engine.setOuterGap(want); tracker.note(Event.WidthTyped(want)); settle()
+                val got = engine.setTipGap(want); tracker.note(Event.WidthTyped(got)); settle()
             }),
         Step("calipers.close", setOf(Feature.CLOSE), "Close them",
             "Push both legs back in until they close.",

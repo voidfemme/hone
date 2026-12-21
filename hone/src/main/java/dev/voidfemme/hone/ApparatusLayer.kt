@@ -184,7 +184,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        engine.wallReleasePull = Prefs(context).wallPullDp
+        Prefs(context).let { engine.wallReleasePull = it.wallPullDp; engine.flickHomeSpeed = it.flickHomeSpeed }
         // the page or the bars can change size without this view moving (the keyboard, a panel)
         viewTreeObserver.addOnGlobalLayoutListener(relayout)
         viewTreeObserver.addOnGlobalFocusChangeListener(focusWatch)
@@ -198,6 +198,7 @@ class ApparatusLayer(context: Context) : View(context) {
         field?.let { unwatch(it) }
         field = null
         Choreographer.getInstance().removeFrameCallback(frame)
+        velocity?.recycle(); velocity = null
         running = false
         removeCallbacks(hold)
         super.onDetachedFromWindow()
@@ -675,7 +676,20 @@ class ApparatusLayer(context: Context) : View(context) {
         return kotlin.math.abs(x - mid) <= reach && y >= top + h * 0.6f && y <= tip + reach
     }
 
+    /** How fast the finger holding the apparatus is moving, for a flick toward the tray (voidfemme, 12/21). */
+    private var velocity: android.view.VelocityTracker? = null
+
+    /** The holding finger's speed now, dp a second, or null. */
+    private fun releaseVelocity(): Vec2? {
+        val v = velocity ?: return null
+        if (pointerId < 0) return null
+        v.computeCurrentVelocity(1000)
+        return Vec2(v.getXVelocity(pointerId) / density, v.getYVelocity(pointerId) / density)
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) velocity?.clear()
+        (velocity ?: android.view.VelocityTracker.obtain().also { velocity = it }).addMovement(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (engine.bounds == null) refreshBounds()
@@ -829,10 +843,16 @@ class ApparatusLayer(context: Context) : View(context) {
                     return true
                 }
                 removeCallbacks(hold)
-                pointerId = -1
                 val wasCursor = engine.cursorEntering
                 val wasMode = engine.mode
-                engine.pointerUp()
+                // a flick toward the tray sends it home (from the page, or as the cursor)
+                val flung = releaseVelocity()
+                pointerId = -1
+                if (engine.pointerUp(flung)) {
+                    if (wasMode == Mode.CURSOR) cursorHome()
+                    wake()
+                    return true
+                }
                 when {
                     // a tap on the red dot: into cursor mode
                     wasMode != Mode.CURSOR && engine.mode == Mode.CURSOR -> cursorOn(cursorMiddle(target = true))

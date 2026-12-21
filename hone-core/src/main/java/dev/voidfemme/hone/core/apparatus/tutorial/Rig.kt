@@ -67,5 +67,17 @@ class Rig(width: Float = 1000f, height: Float = 800f, val mmPerUnit: Double = 25
 
     fun tip(): Vec2 = engine.kin.tip(engine.currentPose())
 
+    /** A quick flick of the red dot toward the tray: a short drag, let go moving fast that way. */
+    fun flickHome() {
+        val from = pivot
+        val home = engine.home ?: return
+        val way = (home - from).normalized()
+        if (!engine.pointerDown(from, InputDevice.TOUCH)) return
+        for (k in 1..4) { engine.pointerMove(from + way * (12f * k)); frame() }
+        // 48 dp in 4 frames is about 720 dp/s; a flick lets go faster than that
+        engine.pointerUp(way * (engine.flickHomeSpeed * 1.5f))
+        settle()
+    }
+
     fun pageStroke() { tracker.note(Event.PageStroke); frame() }
 }

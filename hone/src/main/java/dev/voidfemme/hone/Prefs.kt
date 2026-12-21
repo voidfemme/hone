@@ -255,6 +255,11 @@ class Prefs(context: Context) {
 
     /** A touch wider than this many mm is a hand, never a finger (0: touch size not used). */
     /** How far, dp, a leg on a wall (or its measuring line) is pulled in before it lets go. */
+    /** A flick of the red dot toward the tray this fast, dp a second, sends it home; 0 is off (voidfemme, 12/21). */
+    var flickHomeSpeed: Float
+        get() = sp.getFloat("flickHomeSpeed", dev.voidfemme.hone.core.apparatus.ApparatusConfig.FLICK_HOME_SPEED)
+        set(v) = sp.edit().putFloat("flickHomeSpeed", if (v <= 0f) 0f else v.coerceIn(300f, 6000f)).apply()
+
     var wallPullDp: Float
         get() = sp.getFloat("wallPullDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.ANCHOR_RELEASE_PULL)
         set(v) = sp.edit().putFloat("wallPullDp", v.coerceIn(4f, 60f)).apply()

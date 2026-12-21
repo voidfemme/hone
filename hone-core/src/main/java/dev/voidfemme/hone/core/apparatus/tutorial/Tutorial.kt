@@ -17,7 +17,7 @@ import kotlin.math.abs
  * test fails until both are there.
  */
 enum class Feature {
-    UNFOLD, PAGE_WRITING, CURSOR,
+    UNFOLD, PAGE_WRITING, CURSOR, FLICK_HOME,
     CALIPERS, MEASURE, TYPED_WIDTH, CLOSE, RESIZE,
     TRIANGLE, COMPASS_CIRCLE, SNAP, TIP_COPY,
     WALL_ANCHOR, OUTER_FACES, WALL_ARC, TWO_WALLS, RULED_LINE, LINE_PULL,
@@ -41,6 +41,8 @@ sealed class Event {
     class WidthTyped(val gap: Float) : Event()
     /** A leg let go of a wall; [byLine] when it was pulled by its measuring line. */
     class LetGo(val byLine: Boolean) : Event()
+    /** The red dot was flicked toward the tray and the apparatus flew home. */
+    object FlickHome : Event()
     /** A pen stroke rode the pivots' rails; [path] is the rails it was handed along. */
     class Ride(val path: List<Int>) : Event()
 }
@@ -54,8 +56,13 @@ class Observation(
 ) {
     val mode get() = engine.mode
     inline fun <reified T : Event> any(test: (T) -> Boolean = { true }) = events.any { it is T && test(it) }
-    /** The calipers' reading in mm, while they measure. */
-    val widthMm: Double? get() = if (engine.measuring) engine.outerGap(engine.targetPose()) * mmPerUnit else null
+    /**
+     * The calipers' reading in mm, while they measure: tip to tip, the same length the reading on
+     * the measuring line shows and a typed width sets (voidfemme, 12/21: the legs read tip to tip).
+     */
+    val widthMm: Double? get() = caliperGap?.let { it * mmPerUnit }
+    /** The calipers' width in workspace units (tip to tip), where they're heading, or null while they can't be read. */
+    val caliperGap: Float? get() = if (engine.measuring) engine.tipGap(engine.targetPose()) else null
 }
 
 /** A step's own memory while it is the current step (a goal in two parts, say). Fresh for each try. */
@@ -63,6 +70,8 @@ class Memo {
     val flags = HashSet<String>()
     fun mark(flag: String) = flags.add(flag)
     fun has(flag: String) = flag in flags
+    /** A number to remember from one frame to a later one (the width that was typed, say). */
+    var value: Float? = null
 }
 
 /**
@@ -145,6 +154,7 @@ class Tracker(val lessons: List<Lesson> = Lessons.all) {
     private var tipSeen = -1L
     private var releasesSeen = -1L
     private var lineReleasesSeen = -1L
+    private var flicksSeen = -1L
 
     fun start(lessonId: String) {
         lesson = lessons.firstOrNull { it.id == lessonId } ?: return
@@ -199,6 +209,8 @@ class Tracker(val lessons: List<Lesson> = Lessons.all) {
         if (releasesSeen >= 0 && engine.wallReleases != releasesSeen) pending += Event.LetGo(byLine = engine.lineReleases != lineReleasesSeen)
         releasesSeen = engine.wallReleases
         lineReleasesSeen = engine.lineReleases
+        if (flicksSeen >= 0 && engine.homeFlicks != flicksSeen) pending += Event.FlickHome
+        flicksSeen = engine.homeFlicks
 
         val events = pending.toList()
         pending.clear()

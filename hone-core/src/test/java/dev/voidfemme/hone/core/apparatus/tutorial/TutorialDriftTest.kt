@@ -79,7 +79,7 @@ class TutorialDriftTest {
         val rig = play(Lessons.firstMinute)
         rig.tracker.repeat("first.cursor")
         assertEquals("first.cursor", rig.tracker.step?.id)
-        Lessons.firstMinute.steps.last().demo(rig)
+        Lessons.firstMinute.steps.first { it.id == "first.cursor" }.demo(rig)
         rig.settle(5)
         assertEquals(null, rig.tracker.step)
     }

@@ -26,6 +26,13 @@ object ApparatusConfig {
     // Storage hysteresis: leave when the pivot is this far outside the square, re-enter this far inside it.
     const val STORAGE_HYSTERESIS = 8f
 
+    // DEFAULT (voidfemme, 12/21): let go of the red dot moving toward the tray at least this fast (dp a
+    // second) and it flies home. A relaxed drag lets go at a few hundred dp/s; a flick is 1500+.
+    // hone.conf's flick-home sets it; 0 turns it off.
+    const val FLICK_HOME_SPEED = 1200f
+    // ...and within this many degrees of the straight way to the tray.
+    const val FLICK_HOME_CONE_DEGREES = 35f
+
     // Extra grab radius around parts, for fingers.
     const val HIT_SLOP = 6f
 
