@@ -155,4 +155,38 @@ object Shape {
         }
 
     fun width(norm: List<Vec>) = if (norm.isEmpty()) 0.0 else norm.maxOf { it.x } - norm.minOf { it.x }
+
+    /** Height digits are scaled to before their shapes are compared (about your digits' own). */
+    const val DIGIT_HEIGHT = 1.2
+
+    /**
+     * [pts] scaled to [h] tall, left edge at x = 0, bottom on y = 0. Digits are compared this
+     * way: how tall they stand next to the letters changes from word to word (a 4 in "4th" is
+     * two or three x-heights, one alone on the Samples page is about one), and that alone
+     * made your own 4s look unlike your 4s.
+     */
+    fun toHeight(pts: List<Vec>, h: Double = DIGIT_HEIGHT): List<Vec> {
+        if (pts.isEmpty()) return pts
+        val minX = pts.minOf { it.x }
+        val minY = pts.minOf { it.y }
+        val maxY = pts.maxOf { it.y }
+        val k = h / kotlin.math.max(maxY - minY, 0.05)
+        return pts.map { Vec((it.x - minX) * k, (it.y - maxY) * k) }
+    }
+
+    /**
+     * The pieces of a path split at [breaks] (indices where a new pen stroke starts), put
+     * left to right by where each starts, and joined again; null when there's only one
+     * piece or they're already in that order. A 4 written line first and then its L, or the
+     * L first and then the line, is the same 4 once its pieces are put in this order.
+     */
+    fun leftToRight(pts: List<Vec>, breaks: IntArray): List<Vec>? {
+        if (breaks.isEmpty()) return null
+        val cuts = (listOf(0) + breaks.filter { it in 1 until pts.size } + pts.size).distinct()
+        if (cuts.size < 3) return null
+        val pieces = cuts.zipWithNext().map { (a, b) -> pts.subList(a, b) }.filter { it.isNotEmpty() }
+        val sorted = pieces.sortedBy { piece -> piece.minOf { it.x } }
+        if (sorted == pieces) return null
+        return sorted.flatten()
+    }
 }

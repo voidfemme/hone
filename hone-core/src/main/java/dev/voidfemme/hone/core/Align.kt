@@ -46,6 +46,12 @@ class WordInk(
         return src.subList(a, min(end, size))
     }
 
+    /** Where new pen strokes start inside [segment] ([a], [b]), as indices into it. */
+    fun breaks(a: Int, b: Int): IntArray {
+        val end = min(if (b < size && !strokeStart[b]) b + 1 else b, size)
+        return (a + 1 until end).filter { strokeStart[it] }.map { it - a }.toIntArray()
+    }
+
     /** Where letters could start or end: valleys, pen lifts, high connectors. Includes 0 and [size]. */
     val cuts: List<Int> by lazy { candidateCuts() }
 
@@ -98,8 +104,11 @@ class WordInk(
     }
 
     companion object {
-        fun from(word: WordGroup, metrics: LineMetrics): WordInk =
-            fromPaths(word.main.map { it.points.vecs() }, metrics).let { WordInk(it.points, it.strokeStart, it.norm, it.metrics, it.originX, word.main, word.minor) }
+        fun from(word: WordGroup, metrics: LineMetrics): WordInk {
+            // small strokes that are part of a glyph's body (a 4's L) are ink, not marks
+            val (main, minor) = GlyphParts.split(word.main, word.minor, metrics)
+            return fromPaths(main.map { it.points.vecs() }, metrics).let { WordInk(it.points, it.strokeStart, it.norm, it.metrics, it.originX, main, minor) }
+        }
 
         /**
          * For text with punctuation or symbols: the main ink plus the word's small strokes
@@ -107,7 +116,8 @@ class WordInk(
          * slotted in where it sits from left to right. Small strokes with ink right below
          * them are dots and crosses of letters (i, j, t, ё) and stay [marks].
          */
-        fun withSymbols(word: WordGroup, metrics: LineMetrics): WordInk {
+        fun withSymbols(group: WordGroup, metrics: LineMetrics): WordInk {
+            val word = GlyphParts.split(group.main, group.minor, metrics).let { (main, minor) -> if (main === group.main) group else WordGroup(main, minor) }
             val xh = metrics.xHeight
             fun dx(p: Vec) = p.x + (p.y - metrics.baseline.y(p.x)) * metrics.slantTan
             fun h(p: Vec) = (metrics.baseline.y(p.x) - p.y) / xh
@@ -245,7 +255,7 @@ class AlignCache(val ink: WordInk, val library: LetterLibrary?, val params: Alig
         ink === this.ink && library === this.library && library?.version == libraryVersion && params == this.params
 
     /** The stretch of ink from cut position [a] to [b], measured. */
-    fun piece(a: Int, b: Int): Aligner.Piece = pieces.getOrPut(pair(a, b)) { Aligner.Piece(ink.segment(a, b)) }
+    fun piece(a: Int, b: Int): Aligner.Piece = pieces.getOrPut(pair(a, b)) { Aligner.Piece(ink.segment(a, b), ink.breaks(a, b)) }
 
     fun score(c: Char, a: Int, b: Int): Aligner.LetterScore =
         scores.getOrPut((c.code.toLong() shl 42) or pair(a, b)) { Aligner.letterCost(c, piece(a, b), library, params) }
@@ -276,6 +286,34 @@ object Aligner {
 
     private fun startsStroke(ink: WordInk, i: Int) = i <= 0 || i >= ink.size || ink.strokeStart[i]
     private fun endsStroke(ink: WordInk, i: Int) = i >= ink.size || ink.strokeStart[i]
+
+    /**
+     * Longest path [c] may cover. Digits can stand far taller than an x-height (a 4
+     * can be three or four of them), and a 4 written as an L plus a line, or in one stroke
+     * that goes up and back down, covers its height twice: under the plain limit only its
+     * line fit, and the L was left over.
+     */
+    fun pathLimit(c: Char, params: AlignParams): Double =
+        if (c.isDigit()) params.maxLetterPath * TALL_PATH else params.maxLetterPath
+
+    /**
+     * Digits are written apart, one or two strokes each: a digit that starts or ends partway
+     * through a stroke costs a little, so a 4's L or the foot of its line isn't handed to
+     * the next letter or left over.
+     */
+    fun liftCost(c: Char, ink: WordInk, a: Int, b: Int): Double {
+        if (!c.isDigit()) return 0.0
+        var cost = 0.0
+        if (!startsStroke(ink, a)) cost += DIGIT_MID_STROKE
+        if (!endsStroke(ink, b)) cost += DIGIT_MID_STROKE
+        return cost
+    }
+
+    /** What [liftCost] charges for each end of a digit that's partway through a stroke. */
+    const val DIGIT_MID_STROKE = 1.0
+
+    /** How much further a digit's path may run than a letter's. */
+    const val TALL_PATH = 1.6
 
     /** Settings for prompted words: the text is certainly what was written. */
     val PROMPT = AlignParams(missPenalty = 12.0)
@@ -316,14 +354,14 @@ object Aligner {
             }
             // the next letter
             if (j < L) for (m2 in m + 1 until M) {
-                if (lenOf(cuts[m], cuts[m2]) > params.maxLetterPath) break
+                if (lenOf(cuts[m], cuts[m2]) > pathLimit(chars[j].value, params)) break
                 // punctuation and symbols are strokes of their own: one squeezed into the last
                 // points of a letter's tail (". " on the end of an "e") was the Samples page's
                 // boundary glitch, and pushed every letter after it along
                 if (symbolNeedsOwnStrokes(chars[j].value) && !(startsStroke(ink, cuts[m]) && endsStroke(ink, cuts[m2]))) continue
                 // skip the shape comparison when even its cheapest outcome can't win here
                 if (here + scores.floor(chars[j].value, cuts[m], cuts[m2]) >= dp[j + 1][m2]) continue
-                val c = scores.score(chars[j].value, cuts[m], cuts[m2]).cost
+                val c = scores.score(chars[j].value, cuts[m], cuts[m2]).cost + liftCost(chars[j].value, ink, cuts[m], cuts[m2])
                 val t = here + c
                 if (t < dp[j + 1][m2]) { dp[j + 1][m2] = t; backKind[j + 1][m2] = 0; backCut[j + 1][m2] = m }
             }
@@ -420,7 +458,7 @@ object Aligner {
     data class LetterScore(val cost: Double, val distance: Double?, val limit: Double)
 
     /** A stretch of ink, measured once: its extent, and its resampled shape for comparing (made on first use). */
-    class Piece(val points: List<Vec>) {
+    class Piece(val points: List<Vec>, val breaks: IntArray = IntArray(0)) {
         val size get() = points.size
         val minX = if (points.isEmpty()) 0.0 else points.minOf { it.x }
         val width = if (points.isEmpty()) 0.0 else points.maxOf { it.x } - minX
@@ -432,6 +470,12 @@ object Aligner {
             val pts = points.map { Vec(it.x - minX, it.y) }
             Dtw.prepare(resample(if (pts.size == 1) listOf(pts[0], pts[0] + Vec(0.01, 0.0)) else pts, Shape.N))
         }
+        /** For digits: the shape scaled to a set height, as written and (several strokes) left to right. */
+        val heightFeatures: List<Array<DoubleArray>> by lazy {
+            if (points.size < 2) return@lazy emptyList()
+            listOfNotNull(points, Shape.leftToRight(points, breaks)).map { Dtw.prepare(resample(Shape.toHeight(it), Shape.N)) }
+        }
+        val heightWidth: Double get() = Shape.width(Shape.toHeight(points))
     }
 
     /** Cost of calling [seg] the letter [c], and the shape distance if templates exist. */
@@ -470,6 +514,7 @@ object Aligner {
             return if (library == null || library.size == 0) LetterScore(cost, null, 0.0)
             else LetterScore(0.35 * cost + params.templateWeight * params.unknownShape, null, 0.0)
         }
+        if (c.isDigit()) return digitCost(cost, seg, variants, params)
         // closest variant; a comparison stops early once it can't beat the best so far
         val shape = seg.features
         var best = variants[0]
@@ -484,6 +529,27 @@ object Aligner {
         val tw = best.width
         val widthTerm = if (tw > 0.05 && w > 0.01) params.widthWeight * ln(w / tw).let { it * it } else 0.0
         // with real samples to compare against, the rough priors count for less
+        return LetterScore(0.35 * cost + params.templateWeight * d + widthTerm, d, limit)
+    }
+
+    /**
+     * [letterCost] for a digit: shapes compared at one height ([Shape.toHeight]), and a
+     * digit of several strokes also with its strokes put left to right, so the order you
+     * wrote them in doesn't matter.
+     */
+    private fun digitCost(cost: Double, seg: Piece, variants: List<Template>, params: AlignParams): LetterScore {
+        val shapes = seg.heightFeatures
+        if (shapes.isEmpty()) return LetterScore(50.0, null, 0.0)
+        var best = variants[0]
+        var d = Double.POSITIVE_INFINITY
+        for (v in variants) for (f in shapes) {
+            val dk = Dtw.distance(f, v.heightFeatures, abandonAbove = d)
+            if (dk < d) { d = dk; best = v }
+        }
+        val limit = max(params.goodShapeMin, params.goodShapeSpread * best.spread)
+        val tw = best.heightWidth
+        val w = seg.heightWidth
+        val widthTerm = if (tw > 0.05 && w > 0.01) params.widthWeight * ln(w / tw).let { it * it } else 0.0
         return LetterScore(0.35 * cost + params.templateWeight * d + widthTerm, d, limit)
     }
 
@@ -553,7 +619,10 @@ object Aligner {
             .filter { (i, _) -> only == null || i == only }
             .filter { (_, l) -> l.status == LetterStatus.GOOD || (acceptWeak && l.status == LetterStatus.WEAK) }
             .mapNotNull { (i, l) ->
-                val seg = ink.segment(l.start, l.end)
+                // a digit of several strokes is kept with them left to right (see [Shape.leftToRight])
+                val seg = ink.segment(l.start, l.end).let { seg ->
+                    if (l.char.isDigit()) Shape.leftToRight(seg, ink.breaks(l.start, l.end)) ?: seg else seg
+                }
                 if (seg.size < 2) return@mapNotNull null
                 val minX = seg.minOf { it.x }
                 // only letters that take a dot, cross or accent learn one

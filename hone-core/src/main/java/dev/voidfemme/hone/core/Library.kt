@@ -59,6 +59,12 @@ data class Template(
 
     /** For comparing against ink quickly; worked out on first use. */
     val features: Array<DoubleArray> by lazy { Dtw.prepare(points) }
+
+    /** [features] of the path scaled to [Shape.DIGIT_HEIGHT] tall, for digits. */
+    val heightFeatures: Array<DoubleArray> by lazy { Dtw.prepare(Shape.toHeight(points)) }
+
+    /** This variant's width at [Shape.DIGIT_HEIGHT] tall. */
+    val heightWidth: Double get() = Shape.width(Shape.toHeight(points))
 }
 
 /**
