@@ -1,0 +1,79 @@
+title: Open questions
+# Open questions
+Answer the ten below first: each one changes what you or your friends see on day one. Everything has a default already built in, so anything you skip stays as written. Beta means it blocks the friends beta.
+## The ten that matter most
+1. Delete: ask first, or straight to Trash with Undo? Now: ask first. Beta.
+2. Switching to the new signing key needs one reinstall on your tablet. OK, or find a way around it? Now: one reinstall. Beta.
+3. One finger scrolls the page, or two fingers only? Now: two fingers, so a resting palm can't move the page. Beta.
+4. Should Draw mode look different from writing, since the ink is the same colour? Now: no change yet. Beta.
+5. Automatic backup: on from first run, or off until a folder is picked? How many to keep? Now: off until picked, keep 7. Beta.
+6. Should uncertain words show a ? more often? 224 of 269 wrong words in the replay looked sure. Now: unchanged. Beta.
+7. Pinch: letter size (lines rewrap on release) or a real zoom with no rewrap? Now: letter size. Beta.
+8. Tables: made the moment you lift the pen (Undo turns it back), or keep glow, tap, Make cells? Now: glow, then tap.
+9. Arrows from words to other text as links, and circle plus arrow out as drag a link: which thread, and when? Now: not built.
+10. Tray layout: which three keys do you press most, and does the tray still need to be more Bauhaus? Now: write and shape nearest the page, ink beside the apparatus.
+Easily changing the font of typed text is a missing feature, not a question: typed text is plain Sans with an opt-in "in my hand", and nothing yet switches fonts quickly, per word or per document.
+## All other open questions, by theme
+Already decided and left out: dictionary on, typed text plain by default, no pruning of bad matches, no shadows, red circle tap = cursor mode. Where a default is not obvious it is given after the question.
+## Apparatus and cursor
+- Tap the folded apparatus: send it to the tray, or park mid-page? Now: mid-page; tapping away sends the cursor to the tray.
+- Resize: whole-apparatus pinch (0.5x to 4x), or each bar moved separately? Keep the size after folding into the tray? Now: pinch, size resets.
+- px in menus: screen pixels, or document units (x-heights)?
+- Picture under the legs: small gap, or rotate with the apparatus? Rotate-to-bar angle for images is not built.
+- Tray size (14% of short side, 72 to 104 dp), cursor height (tip on the baseline instead?), and follower feel (tighter for a finger?)
+- Bars grabbable in the tray, or only the red pivot? Now: pivot only.
+- Cursor width: thinner than half (a third)? Sit with its left edge on the caret line? Now: half, centred.
+- Triangle: gap size (3 units), may it flip through the bars in D, bigger gap under the cursor, rest pointing up in B and B.1? Now: as now.
+- Flick home: 1200 dp/s, 35 degrees. Should a flick away throw it somewhere? Is the flick worth a step in First minute?
+- Tutorial band after an update: start at the first new step or the lesson's first step? Should Resize also ask you to pinch back?
+- Tapping in text takes the apparatus off a ruler you set up. Only from the tray or when already cursor?
+- Mouse on desktop: treat like pen?
+- Cursor in dialogs: should library dialogs become docked sheets? Should field text size be remembered everywhere?
+## Apparatus as a tool
+- Calipers measure between inner faces, centre lines or outer faces? Now: inner.
+- Size guides: baseline on the pivot's line? Also on the writing page? Triangle tucks away automatically? Calipers on the writing page in x-heights or mm?
+- Samples pages: hairline slot at bottom left, or a tray strip?
+- Tables: edge snap, and lines drawn against an edge go straight into the table? Letter boundaries: jaws snap them or only show hairlines?
+- Compass mode: tip copy 1:1 (or mirrored, rotated, scaled), only in B or a switch, snap reach (1.25x ring), snap to handwriting and line ends, snap in C and D, pen only, tip copy snapping?
+- Compound curves: pen starts only at the arrow, circles too busy, magnet reach 18 dp, undo by tap on red line or pulling apart, save pieces in the document, undo piece moves, more than one piece meeting the tip.
+- Wall pull and spin: nothing pending beyond the above.
+## Writing, held words and recognition
+- Held words: show faded while waiting? Pause 5 s right? Dot owed after entry? Hold words across a new line? Now: same look, 5 s, no, go in.
+- Quotes: count quotes in the paragraph to decide open or close at line end? Waiting quote closes the previous word after 5 s? Curly quotes in text, copy and export? Now: straight.
+- Two-stroke digits: extend to capitals (made the Spanish ! and ? marks worse)? Your library has only 2 samples of 4; rewrite the digit prompts once. Which stroke order for your 4?
+- Whole-word matching can overrule the recognizer when the shape is very close: keep, or suggestion only? Confirmed words kept even off the list? Bigger word list? A check that flags word forms with another word's text (doc-000006, 000008)? Mark style switches in analysis? Is an upside-down question mark fine as a rare miss?
+- Dashes: pick by length? Now: yes.
+- Link card: add a Rewrite button? Selection strip: show other guesses as chips? Split a word with no pen lift: cut stroke or Split key? Cursor under the last line: bug or wish?
+- Lists: split list restarts at 1 or carries on? Backspace-join keeps the 3.? Keep the extra number removed from a list somewhere? Tab renumbers? Sub-list style a., i.? Real bullets? Tab moves sub-items too?
+- Analysis speed: make word-library saving incremental? Build the ink painting cache? Are the 8 MB RAM and 64 MB storage defaults right?
+- Letter trim: also save the trimmed-off ink as a new sample? Trimmed counts as checked? Context 5 words each side? Store word id and boundary points per sample (recommended)? Keep closest stretch? Context lines in the grid? Straightedge snapping in trim?
+## Typed text
+1. Typed words fall in with overshoot: right feel, or fade?
+2. Font words as outlines: filled letters or single-line font?
+3. Typing into an empty cell puts a caret there. Done; confirm.
+4. Tapping a table opens its menu: long-press or corner handle?
+5. Cells: vertical centring? Shrink floor of half size, or grow rows?
+6. Drag to move, rows and columns, back to a drawing: confirm.
+7. Dictionary suggestions while typing, or just the saving gate? Now: gate only, on.
+8. Font choice per word through a Format entry. Related to the new font request.
+9. Bottom bar always visible, only with a cursor, or a setting? Fixed-width column centred on wide screens?
+10. Tray drop animation: bounce, or something else?
+## Tables and grid
+- Row grows or text shrinks when a cell fills? Text centred or top? Is a T chart a table? Drag to float beside text, snap to grid squares, float order in exports, floating tables push apart, resize by drag instead of keys? Removed row words join neighbour, go below, or deleted?
+- Grid: squares optional and truly square? Sums on one line without a return also line up?
+## Pages, layers and drawings
+- Page layout: switch as a tray key? Zoom fit-to-width only? Boxes overlap or wrap switch? New box width? Just under a box 2.5 lines too generous? Resize by drag, box height? Box across pages? Margin 18 mm, new docs start on pages (A4)? Ruled lines on pages? Page numbers, headers, footers? Controls on pages as placed boxes?
+- Layers: remove asks first or merges down? Text movable above layers? Locked Text refuses or starts a new box? Hidden layers out of search and export? Links and to-do boxes open on a locked layer? Typing on locked Text goes into a block? Merge rules, new layer above active, Front/Back in the panel, item counts? Panel as a strip so you can draw with it open? Split for Join? Join across wraps?
+- Drawings: pinned place in letter heights or pixels? Wider than page overflows, a drawing in a cell makes the row taller or clips? Pin at once when put back into text? Table lines fixed too? Corner mark on linked drawings? Pictures with no cursor go to the end or the middle of view? Write a word before an inline picture? Draw-mode cue: see question 4 above.
+## Scrolling and surface
+- Palm size 18 mm, pinch threshold an eighth of the spread, a tray key to switch taped-down and free.
+## Wiki, tags and links
+- Index opens every launch or the last document? Index lists documents automatically? Always-visible search field? Unread-word link names (Untitled) fine? Warn on delete when other documents link in? Export as menu item or whole wiki (Markdown folder, website, both)?
+- Tags: tap a tag searches? Always visible pull tab? One word per tag or comma-separated? Notes as second drawer tab? Index drawer lists all tags? Tags as a coloured band in the page instead of a drawer? Should it also hold title and notes?
+## Tray, UX and settings
+- Third book key named page instead of notes? Second tap opens a mode's strip, or hold? Cursor foot as letter-size handle, or stretch from either end? Is hone.conf a page in Index and search? Ink key stays red while writing? Sheets become strips one by one? Dropped controls back (tuning slots, theme chips)? theme.conf loses comments when saved: fix? Samples, letters and analysis get the tray next? Status note 6 s, 12 s for errors?
+- Placed controls: alongside the file or replace? Pieces in the draw strip? Names x, y, z, t? Hold to pick up? Off end for slant and word gap? Control works on locked layer? First-time control lines?
+- Cursor stretch on long documents lags: scale the picture while stretching and lay out once on release? Page pan and zoom stutter: a Perf-log thread?
+- Idea notes: flip book with onion skin on layers, analysis charts exported as images, an intuitive config, notebook feel with doodles.
+## Safekeeping and release
+- Hone debug builds as a separate app next to the release one? hone.conf lines for backup folder and 30-day trash? Backup restore: confirm the wording.
