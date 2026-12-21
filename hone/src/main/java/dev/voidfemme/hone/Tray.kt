@@ -104,6 +104,8 @@ class TrayView(context: Context, slotPx: Int, rows: List<List<TrayGroup>>) : Lin
 
     /** The storage square: the apparatus draws itself over it. */
     val slot: View = View(context)
+    /** The chained pivots' well: pull a piece (a dot and a triangle) out onto the page; carry it back to put it away. */
+    val pivotWell: View = View(context).apply { contentDescription = "Pivots: pull one out onto the page, carry it back here to put it away" }
     private val keys = LinkedHashMap<String, KeyView>()
     /** Background work (reading, cleanup): a small spinner at the tray's far end, where it moves nothing. */
     val working: ProgressBar = ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply { visibility = View.INVISIBLE }
@@ -124,6 +126,8 @@ class TrayView(context: Context, slotPx: Int, rows: List<List<TrayGroup>>) : Lin
             addView(slot, FrameLayout.LayoutParams(slotPx, slotPx, Gravity.CENTER))
             contentDescription = "Apparatus: pull the red pivot out onto the page, tap it for the cursor"
         }, LayoutParams(slotPx, height))
+        // the chained pivots' well, beside the slot: one more piece always waits in it (PivotLayer draws it)
+        addView(pivotWell, LayoutParams((slotPx * 0.42f).toInt(), height).apply { setMargins(pad / 2, 0, 0, 0) })
         // the emblem's bar: the slot is ruled off from the keys
         addView(View(context).apply { tag = Ui.Role(Ui.Kind.DIVIDER); Ui.style(this) },
             LayoutParams(Ui.heavy(context), height).apply { setMargins(pad, 0, pad + Ui.dpi(context, 4f), 0) })

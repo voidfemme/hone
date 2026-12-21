@@ -130,6 +130,8 @@ class LetterLibrary {
      */
     fun rebuild(): Int {
         cache.clear(); pairwise.clear(); shapeCache.clear(); members.clear()
+        // worked out from scratch means from scratch: kept results are dropped too
+        store?.clear("letters")
         version++
         return chars.sumOf { variants(it).size }
     }
@@ -148,7 +150,74 @@ class LetterLibrary {
     }
 
     /** Variants of [char], most common first. Empty if you've never written it. */
-    fun variants(char: String): List<Template> = cache.getOrPut(char) { buildVariants(samples(char)) }
+    fun variants(char: String): List<Template> = cache.getOrPut(char) { cachedVariants(samples(char)) }
+
+    /**
+     * Where worked-out variants are kept between runs (see [AnalysisCache]); null works
+     * everything out each time, as before. The key is the letter's samples themselves, in
+     * order, and [variantThreshold], so the result is the same either way.
+     */
+    var store: AnalysisCache? = null
+
+    private class Kept(val form: Form, val points: List<Vec>, val count: Int, val spread: Double, val marks: List<List<Vec>>, val members: IntArray)
+
+    private object KeptCodec : AnalysisCache.Codec<List<Kept>> {
+        override fun write(v: List<Kept>, out: java.io.DataOutputStream) {
+            out.writeInt(v.size)
+            for (k in v) {
+                out.writeInt(k.form.ordinal); AnalysisCache.writeVecs(out, k.points); out.writeInt(k.count); out.writeDouble(k.spread)
+                AnalysisCache.writePaths(out, k.marks)
+                out.writeInt(k.members.size); for (m in k.members) out.writeInt(m)
+            }
+        }
+        override fun read(inp: java.io.DataInputStream): List<Kept> = List(inp.readInt().also { require(it in 0..10_000) }) {
+            val form = Form.entries[inp.readInt()]
+            val pts = AnalysisCache.readVecs(inp); val count = inp.readInt(); val spread = inp.readDouble()
+            val marks = AnalysisCache.readPaths(inp)
+            Kept(form, pts, count, spread, marks, IntArray(inp.readInt().also { require(it in 0..100_000) }) { inp.readInt() })
+        }
+    }
+
+    /** Bumped whenever how variants are worked out changes, so older kept results aren't used. */
+    private val VARIANTS_FORMAT = 1
+
+    private fun cachedVariants(list: List<LetterSample>): List<Template> {
+        val st = store
+        if (st == null || list.isEmpty()) return buildVariants(list)
+        val h = AnalysisCache.Hasher("letters", VARIANTS_FORMAT).str(list.first().char).double(variantThreshold).int(list.size)
+        for (s in list) { h.int(s.form.ordinal); h.vecs(s.points); h.paths(s.marks) }
+        var built: List<Template>? = null
+        val kept = st.get(h.key(), KeptCodec) {
+            val ts = buildVariants(list)
+            built = ts
+            val at = java.util.IdentityHashMap<LetterSample, Int>()
+            list.forEachIndexed { i, s -> at[s] = i }
+            ts.map { t -> Kept(t.form, t.points, t.count, t.spread, t.marks, members[t].orEmpty().map { at.getValue(it) }.toIntArray()) }
+        }
+        built?.let { return it }
+        // from the cache: the same variants, made again, each with the samples it came from
+        members.keys.removeAll { it.char == list.first().char }
+        return kept.map { k ->
+            Template(list.first().char, k.form, k.points, k.count, k.spread, k.marks).also { t -> members[t] = k.members.map { list[it] } }
+        }
+    }
+
+    /**
+     * Everything about [char]'s forms that reading compares ink against ([shapes]): what
+     * a cached alignment of a word with [char] in it depends on. Same until they change.
+     */
+    fun shapesSignature(char: String): ByteArray {
+        if (sigVersion != version) { sigs.clear(); sigVersion = version }
+        return sigs.getOrPut(char) {
+            val h = AnalysisCache.Hasher("shapes", 1).str(char)
+            val ts = shapes(char)
+            h.int(ts.size)
+            for (t in ts) { h.str(t.char); h.int(t.form.ordinal); h.vecs(t.points); h.int(t.count); h.double(t.spread); h.paths(t.marks) }
+            h.digest()
+        }
+    }
+    private val sigs = HashMap<String, ByteArray>()
+    private var sigVersion = -1
 
     // ---------------- look-alikes ----------------
 
@@ -172,14 +241,14 @@ class LetterLibrary {
         if (a == b || a.isEmpty() || b.isEmpty()) return
         links.getOrPut(a) { HashSet() }.add(b)
         links.getOrPut(b) { HashSet() }.add(a)
-        shapeCache.clear()
+        shapeCache.clear(); sigs.clear()
     }
 
     fun unlink(a: String, b: String) {
         links[a]?.remove(b); links[b]?.remove(a)
         if (links[a]?.isEmpty() == true) links.remove(a)
         if (links[b]?.isEmpty() == true) links.remove(b)
-        shapeCache.clear()
+        shapeCache.clear(); sigs.clear()
     }
 
     /**
@@ -203,7 +272,7 @@ class LetterLibrary {
     }
 
     fun loadLookAlikes(tsv: String) {
-        links.clear(); shapeCache.clear()
+        links.clear(); shapeCache.clear(); sigs.clear()
         for (line in tsv.lines()) {
             if (line.isBlank() || line.startsWith("#")) continue
             val f = line.split('\t')

@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import dev.voidfemme.hone.core.Aligner
+import dev.voidfemme.hone.core.AnalysisCache
+import dev.voidfemme.hone.core.CachedAnalysis
 import dev.voidfemme.hone.core.Cleanup
 import dev.voidfemme.hone.core.FlowBox
 import dev.voidfemme.hone.core.shownReading
@@ -93,8 +95,25 @@ class Engine private constructor(context: Context) {
     private var lib: LetterLibrary? = null
     private var hist: StyleHistory? = null
     private var wordLib: WordLibrary? = null
-    private fun library() = lib ?: Perf.part("load.library") { store.loadLibrary() }.also { lib = it }
-    private fun words() = wordLib ?: Perf.part("load.words") { store.loadWords() }.also { wordLib = it }
+    private fun library() = lib ?: Perf.part("load.library") { store.loadLibrary() }.also { it.store = analysisCache; lib = it }
+    private fun words() = wordLib ?: Perf.part("load.words") { store.loadWords() }.also { it.store = analysisCache; wordLib = it }
+
+    /**
+     * Worked-out letter forms, word averages, alignments and whole-word centres, kept between
+     * runs (see [AnalysisCache]): in the app's cache folder, so Android may clear it when
+     * storage is short, which only means working them out again. Sizes from hone.conf.
+     */
+    val analysisCache: AnalysisCache = AnalysisCache(File(context.cacheDir, "analysis")).also { applyCacheSettings(it) }
+
+    private fun applyCacheSettings(c: AnalysisCache) {
+        val sp = settings
+        c.enabled = sp.getBoolean(Prefs.ANALYSIS_CACHE, true)
+        c.ramBytes = sp.getInt(Prefs.ANALYSIS_CACHE_RAM_MB, Prefs.ANALYSIS_CACHE_RAM_DEFAULT).toLong() shl 20
+        c.diskBytes = sp.getInt(Prefs.ANALYSIS_CACHE_DISK_MB, Prefs.ANALYSIS_CACHE_DISK_DEFAULT).toLong() shl 20
+    }
+
+    /** After the cache's lines in hone.conf change. */
+    fun cacheSettingsChanged() = applyCacheSettings(analysisCache)
 
     // worker-thread only: your word samples ready for whole-word matching, made again when they change
     // (it keeps up with the library itself, word by word)
@@ -134,12 +153,29 @@ class Engine private constructor(context: Context) {
     private fun alignCached(w: WordGroup, metrics: LineMetrics, text: String): Pair<WordInk, WordAlignment> {
         val lib = library()
         val sig = AlignSig(text, metrics, System.identityHashCode(lib), lib.version)
+        // kept between runs, filed under everything aligning reads (the ink, the line, the text,
+        // and the forms of just these letters), so a kept one is what aligning again would give
+        val cache = analysisCache
+        val key by lazy { if (cache.enabled) CachedAnalysis.alignKey(w, metrics, text, lib) else null }
         alignments[w.key]?.let { (s, r) ->
             if (s == sig) return r
-            if (s.copy(version = sig.version) == sig) { if (staleBudget <= 0) return r; staleBudget-- }
+            if (s.copy(version = sig.version) == sig) {
+                // the library grew, but maybe not in these letters: then the kept one is current
+                val k = key
+                if (k != null && cache.has(k)) {
+                    val ink = WordInk.forText(w, metrics, text)
+                    return keepAlignment(w, sig, ink to cache.get(k, CachedAnalysis.AlignmentCodec) { Aligner.align(ink, text, lib) })
+                }
+                if (staleBudget <= 0) return r; staleBudget--
+            }
         }
         val ink = WordInk.forText(w, metrics, text)
-        val r = ink to Aligner.align(ink, text, lib)
+        val k = key
+        val r = ink to (if (k != null) cache.get(k, CachedAnalysis.AlignmentCodec) { Aligner.align(ink, text, lib) } else Aligner.align(ink, text, lib))
+        return keepAlignment(w, sig, r)
+    }
+
+    private fun keepAlignment(w: WordGroup, sig: AlignSig, r: Pair<WordInk, WordAlignment>): Pair<WordInk, WordAlignment> {
         if (alignments.size > 4000) alignments.clear()
         alignments[w.key] = sig to r
         return r
@@ -347,6 +383,8 @@ class Engine private constructor(context: Context) {
                 val text = w.text?.text ?: continue
                 aligns[w.group.key] = Perf.part("align") { alignCached(w.group, w.metrics, text) }
             }
+            // how the analysis cache is doing, for the timing log
+            analysisCache.let { c -> Perf.current()?.put("cache_ram_kb", c.ramUsedBytes / 1024)?.put("cache_hits", c.ramHits + c.diskHits)?.put("cache_misses", c.misses) }
         }
         if (tuning.cleanup.monospace > 0) {
             val byId = cleaned.associateBy { it.id }

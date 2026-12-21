@@ -170,6 +170,8 @@ class DocActivity : ComponentActivity() {
     private lateinit var wordLayer: OverlayView
     /** The Hone apparatus over the whole screen: folded in the tray, the instrument on the page, or the cursor. */
     private lateinit var apparatus: ApparatusLayer
+    /** The chained pivots (dot and triangle pieces from the tray's well), just under the apparatus. */
+    private lateinit var pivots: PivotLayer
     /** "3 of 12": shown in the page key's strip. */
     private lateinit var pageLabel: TextView
     /** The tray under the page: the apparatus's slot and the keys (see [trayRows]). */
@@ -419,7 +421,7 @@ class DocActivity : ComponentActivity() {
                 // the pen near: a page still coasting from a swipe stops, so it holds still to be written on
                 onPen = { wordLayer.stopFling() }
                 // a hand on the apparatus: another finger landing on the page doesn't slide it
-                holdFingers = { ::apparatus.isInitialized && apparatus.inHand }
+                holdFingers = { (::apparatus.isInitialized && apparatus.inHand) || (::pivots.isInitialized && pivots.inHand) }
                 addView(paper, FrameLayout.LayoutParams(-1, -1))
                 addView(docInk, FrameLayout.LayoutParams(-1, -1))
                 addView(penFrame, FrameLayout.LayoutParams(-1, -1))
@@ -460,9 +462,12 @@ class DocActivity : ComponentActivity() {
             }
         }
         apparatus = apparatusLayer()
-        // the apparatus lies over everything (page and bars), so it can be carried from the tray onto the page
+        pivots = pivotLayer()
+        // the apparatus lies over everything (page and bars), so it can be carried from the tray onto the page;
+        // the chained pivots lie just under it, over the page and the tray, for the same reason
         setContentView(FrameLayout(this).apply {
             addView(root, FrameLayout.LayoutParams(-1, -1))
+            addView(pivots, FrameLayout.LayoutParams(-1, -1))
             addView(apparatus, FrameLayout.LayoutParams(-1, -1))
         })
 
@@ -1020,10 +1025,12 @@ class DocActivity : ComponentActivity() {
             }
             if (HoneConf.Effect.RENDERER in fx) makeCanvas(prefs.backend)
             if (HoneConf.Effect.TIMING in fx) Perf.enabled = prefs.perfLog
+            if (HoneConf.Effect.CACHE in fx) engine.cacheSettingsChanged()
         }
         if (HoneConf.Effect.CLEANUP in fx) gridCellCache = null
         apparatus.inkColour = penColour(Mode.DOODLE)
         apparatus.inkWidth = Ui.dp(this, prefs.strokeWidthDp)
+        if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth }
         canvas?.color = penColour(mode)
         sizeLabel?.text = sizeText()
         if (HoneConf.Effect.LAYOUT in fx) applyScrollbar()
@@ -1377,6 +1384,21 @@ class DocActivity : ComponentActivity() {
         onReadoutTap = { askCaliperWidth() }
         onFoldedTap = { askCaliperWidth() }
         onApparatusHold = { at -> apparatusMenu(at) }
+        inkColour = penColour(Mode.DOODLE)
+        inkWidth = Ui.dp(this@DocActivity, prefs.strokeWidthDp)
+    }
+
+    /**
+     * Chained pivots (voidfemme, 12/20): pieces from the tray's well; the pen on their rails draws one
+     * smooth compound curve, handed from rail to rail at the meetings. Its lines go into the
+     * document the same way as the apparatus's.
+     */
+    private fun pivotLayer() = PivotLayer(this).apply {
+        pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
+        wellRect = { tray.pivotWell.takeIf { it.width > 0 }?.let { rectIn(it) } }
+        trayRect = { tray.takeIf { it.width > 0 }?.let { rectIn(it) } }
+        onInk = { pts -> apparatusStroke(pts) }
+        onSay = { s -> status(s) }
         inkColour = penColour(Mode.DOODLE)
         inkWidth = Ui.dp(this@DocActivity, prefs.strokeWidthDp)
     }
@@ -1890,6 +1912,8 @@ class DocActivity : ComponentActivity() {
             laid = l
             span?.put("relayout", 1)
         }
+        // a cursor carried across from the last document lands once this one is in (not its empty stand-in while it loads)
+        if (loading == null) cursorAcross?.let { at -> cursorAcross = null; handler.post { landCursorAcross(at) } }
         // a drawing or picture that lands in the flow (old documents, pasted, pictures) is pinned where it is shown,
         // every time the page is shown, so it never moves or resizes with the text; only "In the line" ones stay in it
         if (loading == null && l.doc === doc && doc.meta.page == null) {
@@ -3486,6 +3510,7 @@ class DocActivity : ComponentActivity() {
         markKeys()
         canvas?.color = penColour(m)
         if (::apparatus.isInitialized) apparatus.inkColour = penColour(Mode.DOODLE)
+        if (::pivots.isInitialized) pivots.inkColour = penColour(Mode.DOODLE)
     }
 
     /** What the pen draws in: your chosen drawing colour (or the theme's) for drawings, the theme's ink for writing. */
@@ -5749,7 +5774,27 @@ class DocActivity : ComponentActivity() {
     private fun openDoc(id: String) {
         commitPending()
         save(); recordHistory()
+        // voidfemme (12/20): another document doesn't put the apparatus away. Out on the page it simply stays
+        // (so do the pivots); as the page's cursor it stays out and lands in the new document, at the same spot
+        if (::apparatus.isInitialized) {
+            cursorAcross = apparatus.pageCursorAt()
+            apparatus.holdCursor = cursorAcross != null
+        }
         loadDoc(id)
+    }
+
+    /** Where the cursor was (apparatus px) when the switch to another document began, while it waits to land there. */
+    private var cursorAcross: android.graphics.PointF? = null
+
+    /** The new document is laid out: the cursor that came across lands in it (at its end if nothing is under it). */
+    private fun landCursorAcross(at: android.graphics.PointF) {
+        apparatus.holdCursor = false
+        val p = toPage(at)
+        if (p.y >= 0 && p.y <= wordLayer.height) dropCaret(p.x, p.y, true)
+        if (caret == null) caretAtEnd()
+        // nothing written here yet: it opens back into the apparatus, folded on the page, not in the tray
+        if (caret == null) apparatus.engine.leaveCursorMode()
+        apparatus.wake()
     }
 
     private fun resetForDoc() {

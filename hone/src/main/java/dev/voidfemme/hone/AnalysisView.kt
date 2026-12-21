@@ -96,6 +96,7 @@ class AnalysisView(context: Context) : View(context) {
     private var spectrum: Spectrum? = null
     private var penPath: List<Vec> = emptyList()
     private var rhythm: List<Rhythm> = emptyList()
+    private var track: Rhythm.Track? = null
     private var overall: Rhythm? = null
     private var dirty = true
 
@@ -198,7 +199,10 @@ class AnalysisView(context: Context) : View(context) {
     private fun updateRhythm() {
         val m = Motion.of(live?.strokes().orEmpty())
         overall = m?.let { Rhythm.at(it) }
-        rhythm = m?.let { Rhythm.track(it) }.orEmpty()
+        // windows the new stroke doesn't reach are kept from last time (they come out the same)
+        val t = m?.let { Rhythm.track(it, 0.6, 0.1, track) }
+        track = t
+        rhythm = t?.list.orEmpty()
     }
 
     override fun onDraw(c: Canvas) {

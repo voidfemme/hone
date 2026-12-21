@@ -254,9 +254,20 @@ class ApparatusLayer(context: Context) : View(context) {
     /** The page scrolled: the cursor jumps with its caret instead of sliding after it. */
     fun pageScrolled() { snapToCaret = true; wake() }
 
+    /**
+     * The host is switching documents with the cursor out: the caret's going away doesn't send it
+     * home; it waits where it is until the host puts the caret in the new document (voidfemme, 12/20).
+     */
+    var holdCursor = false
+
+    /** Where the page's cursor is (the middle of its bar, px), or null when it isn't the page's cursor. */
+    fun pageCursorAt(): PointF? =
+        if (field == null && engine.mode == Mode.CURSOR && engine.cursorEntering) cursorMiddle(target = true) else null
+
     /** The host's caret came or went (Back, Remove cursor, a tap in the text…). */
     fun caretChanged(hasCaret: Boolean) {
         if (field != null) { wake(); return }      // a text field has the cursor; the page's caret waits its turn
+        if (!hasCaret && holdCursor) { wake(); return }
         if (hasCaret && !engine.cursorEntering) { engine.enterCursorMode(); snapToCaret = false }
         else if (!hasCaret && engine.cursorEntering) engine.goHome()
         wake()
@@ -359,10 +370,13 @@ class ApparatusLayer(context: Context) : View(context) {
         if (now != null && ownCursor.containsKey(now)) return
         val f = (now as? EditText)?.takeIf { !leftAlone.containsKey(it) && it.isAttachedToWindow }
         if (f === field) return
+        val had = field
         field?.let { unwatch(it) }
         field = f
         if (engine.bounds == null) refreshBounds()
         if (f != null) {
+            // where it came from: the tray, or out on the page (then that's where it goes back to)
+            if (had == null) cameFromPage = !(engine.mode == Mode.A && engine.bounds?.storageContains(engine.pivot.target, 0f) == true)
             // its own caret (and the teardrop handle that goes with it) stays hidden: the apparatus is the caret
             f.isCursorVisible = false
             watch(f)
@@ -371,7 +385,9 @@ class ApparatusLayer(context: Context) : View(context) {
             engine.enterCursorMode()      // out of the tray, or across from wherever the cursor was
         } else if (!puttingAway) {
             // back to the page's caret if it has one; otherwise home to the tray
-            if (caretRect() != null) engine.enterCursorMode() else if (engine.cursorEntering) engine.goHome()
+            // (voidfemme, 12/20: out on the page it stays out: it opens back up there, folded, rather than going to the tray)
+            if (caretRect() != null) engine.enterCursorMode()
+            else if (engine.cursorEntering) { if (cameFromPage || holdCursor) engine.leaveCursorMode() else engine.goHome() }
         }
         wake()
     }
@@ -432,6 +448,8 @@ class ApparatusLayer(context: Context) : View(context) {
     }
 
     private var puttingAway = false
+    /** The apparatus was out on the page (not in the tray) when a text field took it as its cursor. */
+    private var cameFromPage = false
 
     /** The field lets the cursor go: its keyboard goes down and the focus comes here, so no other field picks it up. */
     private fun letGo(f: EditText) {

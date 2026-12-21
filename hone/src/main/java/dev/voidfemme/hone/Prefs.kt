@@ -129,6 +129,27 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("perfLog", true)
         set(v) = sp.edit().putBoolean("perfLog", v).apply()
 
+    /** Keep worked-out handwriting analysis between runs (see [dev.voidfemme.hone.core.AnalysisCache]). */
+    var analysisCache: Boolean
+        get() = sp.getBoolean(ANALYSIS_CACHE, true)
+        set(v) = sp.edit().putBoolean(ANALYSIS_CACHE, v).apply()
+    /** Memory it may hold, MB. */
+    var analysisCacheRamMb: Int
+        get() = sp.getInt(ANALYSIS_CACHE_RAM_MB, ANALYSIS_CACHE_RAM_DEFAULT)
+        set(v) = sp.edit().putInt(ANALYSIS_CACHE_RAM_MB, v.coerceIn(0, 64)).apply()
+    /** Storage it may use, MB. */
+    var analysisCacheDiskMb: Int
+        get() = sp.getInt(ANALYSIS_CACHE_DISK_MB, ANALYSIS_CACHE_DISK_DEFAULT)
+        set(v) = sp.edit().putInt(ANALYSIS_CACHE_DISK_MB, v.coerceIn(0, 512)).apply()
+
+    companion object {
+        const val ANALYSIS_CACHE = "analysisCache"
+        const val ANALYSIS_CACHE_RAM_MB = "analysisCacheRamMb"
+        const val ANALYSIS_CACHE_DISK_MB = "analysisCacheDiskMb"
+        const val ANALYSIS_CACHE_RAM_DEFAULT = 8
+        const val ANALYSIS_CACHE_DISK_DEFAULT = 64
+    }
+
     var lastPage: String?
         get() = sp.getString("lastPage", null)
         set(v) = sp.edit().putString("lastPage", v).apply()

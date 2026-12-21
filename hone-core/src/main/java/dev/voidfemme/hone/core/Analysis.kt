@@ -61,6 +61,12 @@ class Motion(
             if (n < 3) return null
             val gx = DoubleArray(n); val gy = DoubleArray(n); val down = BooleanArray(n)
             var k = 0
+            // pen down at tm when some stroke started by tm hasn't ended before it: with the
+            // strokes in order of starting, that's the latest end among those started so far
+            // (same answer as checking every stroke, without going through them all each step)
+            val starts = spans.map { it.first.toDouble() to it.second.toDouble() }.sortedBy { it.first }
+            var started = 0
+            var latestEnd = Double.NEGATIVE_INFINITY
             for (g in 0 until n) {
                 val tm = t0 + g * stepMs
                 while (k < ts.size - 2 && ts[k + 1] < tm) k++
@@ -68,7 +74,8 @@ class Motion(
                 val f = if (span <= 0) 0.0 else ((tm - ts[k]) / span).coerceIn(0.0, 1.0)
                 gx[g] = xs[k] + (xs[k + 1] - xs[k]) * f
                 gy[g] = ys[k] + (ys[k + 1] - ys[k]) * f
-                down[g] = spans.any { (a, b) -> tm >= a && tm <= b }
+                while (started < starts.size && starts[started].first <= tm) { latestEnd = maxOf(latestEnd, starts[started].second); started++ }
+                down[g] = latestEnd >= tm
             }
             val sigma = smoothMs / stepMs
             val px = gaussian(gx, sigma); val py = gaussian(gy, sigma)
@@ -234,15 +241,40 @@ data class Rhythm(val time: Double, val frequencyHz: Double, val relativePhase: 
         }
 
         /** Rhythm in sliding windows of [windowS] seconds, every [stepS]: how it drifts or jumps across the writing. */
-        fun track(m: Motion, windowS: Double = 0.6, stepS: Double = 0.1): List<Rhythm> {
-            if (m.size < 2) return emptyList()
+        fun track(m: Motion, windowS: Double = 0.6, stepS: Double = 0.1): List<Rhythm> = track(m, windowS, stepS, null).list
+
+        /**
+         * [track], reusing [before] (the track of the same writing a stroke ago): a window
+         * whose samples are all exactly as they were has the same rhythm, so only windows
+         * that reach into what changed (the last stroke, and the smoothing's edge before it)
+         * are worked out. Same result as working it all out; the samples are compared, not assumed.
+         */
+        fun track(m: Motion, windowS: Double, stepS: Double, before: Track?): Track {
+            if (m.size < 2) return Track(m, windowS, stepS, emptyArray(), emptyList())
             val dt = m.t[1] - m.t[0]
             val w = (windowS / dt).toInt()
             val step = maxOf(1, (stepS / dt).toInt())
-            if (m.size < w) return listOfNotNull(at(m))
-            return (0..m.size - w step step).mapNotNull { at(m, it, it + w) }
+            if (m.size < w) return Track(m, windowS, stepS, emptyArray(), listOfNotNull(at(m)))
+            // how many samples at the start are unchanged
+            val same = before?.takeIf { it.windowS == windowS && it.stepS == stepS && it.motion.size >= 2 && it.motion.t[1] - it.motion.t[0] == dt }?.let { b ->
+                val o = b.motion
+                val lim = minOf(o.size, m.size)
+                var i = 0
+                while (i < lim && o.t[i] == m.t[i] && o.vx[i] == m.vx[i] && o.vy[i] == m.vy[i]) i++
+                i
+            } ?: 0
+            val starts = (0..m.size - w step step).toList()
+            val byStart = arrayOfNulls<Rhythm>(starts.size)
+            val known = before?.byStart
+            for ((k, s) in starts.withIndex()) {
+                byStart[k] = if (known != null && k < known.size && s + w <= same) known[k] else at(m, s, s + w)
+            }
+            return Track(m, windowS, stepS, byStart, byStart.filterNotNull())
         }
     }
+
+    /** A rhythm track and what it was worked out from, so the next one can reuse it (see [Rhythm.track]). */
+    class Track(val motion: Motion, val windowS: Double, val stepS: Double, internal val byStart: Array<Rhythm?>, val list: List<Rhythm>)
 }
 
 /**

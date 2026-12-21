@@ -5,10 +5,12 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import dev.voidfemme.hone.core.Doc
+import dev.voidfemme.hone.core.SearchIndexFile
 import dev.voidfemme.hone.core.allTags
 import dev.voidfemme.hone.core.title
 import dev.voidfemme.hone.core.toPlainText
 import dev.voidfemme.hone.core.withoutHidden
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
@@ -137,7 +139,15 @@ class DocSearch(
         // after any save already asked for; only documents that changed since are read again
         val store = engine.store
         val here = currentId()
+        val saved = File(activity.cacheDir, "search-index.tsv")
+        // the first time since starting: what was found last run, shown at once
+        if (Cache.entries.isEmpty()) DocIo.run({
+            if (Cache.entries.isEmpty()) Cache.entries = runCatching { SearchIndexFile.decode(saved.readText()) }.getOrDefault(emptyList())
+                .associate { r -> r.id to Entry(r.id, r.stamp, r.title, r.tags, r.text) }
+            Cache.entries
+        }) { r -> r.getOrNull()?.takeIf { it.isNotEmpty() && !ready }?.let { all = it.values.toList(); render() } }
         DocIo.run({
+            val before = Cache.entries
             val fresh = LinkedHashMap<String, Entry>()
             for (id in DocIo.ids(store)) {
                 val stamp = store.docModified(id)
@@ -147,6 +157,15 @@ class DocSearch(
                     index(d, if (stamp > 0) stamp else System.currentTimeMillis())
                 }
             }
+            // saved for next time when anything changed (the open document is always read again,
+            // so this compares what it says, not which object)
+            val same = fresh.size == before.size && fresh.all { (id, e) -> before[id]?.let { o -> o === e || (o.stamp == e.stamp && o.title == e.title && o.tags == e.tags && o.text == e.text) } == true }
+            if (!same) runCatching {
+                val tmp = File(saved.parentFile, saved.name + ".tmp")
+                tmp.writeText(SearchIndexFile.encode(fresh.values.map { SearchIndexFile.Row(it.id, it.stamp, it.title, it.tags, it.text) }))
+                if (!tmp.renameTo(saved)) { saved.delete(); tmp.renameTo(saved) }
+            }
+            Cache.entries = fresh
             fresh
         }) { r ->
             r.getOrNull()?.let { Cache.entries = it; all = it.values.toList() }

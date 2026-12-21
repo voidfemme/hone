@@ -12,6 +12,9 @@ data class WordSample(val text: String, val strokes: List<List<Vec>>, val source
 /** Your average of a word, from samples written with the same number of pen lifts. */
 data class WordTemplate(val text: String, val strokes: List<List<Vec>>, val count: Int)
 
+/** Bumped whenever how word averages are worked out changes, so older kept ones aren't used. */
+private const val AVERAGE_FORMAT = 1
+
 class WordLibrary {
     private val samples = ArrayList<WordSample>()
     private val cache = HashMap<String, WordTemplate?>()
@@ -58,13 +61,38 @@ class WordLibrary {
      * with an extra pen lift doesn't get blended into the others.
      */
     fun template(text: String, minSamples: Int = 2): WordTemplate? {
-        val t = cache.getOrPut(text) {
-            val group = samples(text).groupBy { it.strokes.size }.maxByOrNull { it.value.size }?.value ?: return@getOrPut null
-            val leader = group.minBy { a -> group.sumOf { b -> distance(a, b) } }
-            val strokes = leader.strokes.indices.map { k -> averageStroke(leader.strokes[k], group.map { it.strokes[k] }) }
-            WordTemplate(text, strokes, group.size)
+        val st = store
+        val t = if (st == null) cache.getOrPut(text) { average(text) } else {
+            // kept in the bounded cache only (not [cache]), so memory stays within its cap
+            val group = group(text) ?: return null
+            val key = keys[text]?.takeIf { it.first == version(text) }?.second
+                ?: AnalysisCache.Hasher("wordavg", AVERAGE_FORMAT).str(text).also { h -> h.int(group.size); for (s in group) h.paths(s.strokes) }.key()
+                    .also { keys[text] = version(text) to it }
+            st.get(key, TemplateCodec) { average(text)!! }
         }
         return t?.takeIf { it.count >= minSamples }
+    }
+
+    /** The samples [text] is averaged from: those with the most common stroke count. */
+    private fun group(text: String): List<WordSample>? = samples(text).groupBy { it.strokes.size }.maxByOrNull { it.value.size }?.value
+
+    private fun average(text: String): WordTemplate? {
+        val group = group(text) ?: return null
+        val leader = group.minBy { a -> group.sumOf { b -> distance(a, b) } }
+        val strokes = leader.strokes.indices.map { k -> averageStroke(leader.strokes[k], group.map { it.strokes[k] }) }
+        return WordTemplate(text, strokes, group.size)
+    }
+
+    /**
+     * Where worked-out averages are kept between runs (see [AnalysisCache]); null keeps them
+     * all in memory until the word changes, as before. The key is the samples averaged, in order.
+     */
+    var store: AnalysisCache? = null
+    private val keys = HashMap<String, Pair<Int, String>>()
+
+    private object TemplateCodec : AnalysisCache.Codec<WordTemplate> {
+        override fun write(v: WordTemplate, out: java.io.DataOutputStream) { out.writeUTF(v.text); AnalysisCache.writePaths(out, v.strokes); out.writeInt(v.count) }
+        override fun read(inp: java.io.DataInputStream) = WordTemplate(inp.readUTF(), AnalysisCache.readPaths(inp), inp.readInt())
     }
 
     /** [these] samples (by identity) kept under [text] instead: for a word that was filed under the wrong text. */

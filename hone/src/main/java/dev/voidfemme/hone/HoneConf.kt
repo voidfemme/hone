@@ -42,7 +42,7 @@ object HoneConf {
         val spec: ValueSpec = spec ?: ValueSpec.fromComment(comment)
     }
 
-    enum class Effect { NONE, LAYOUT, CLEANUP, PALM, RENDERER, TIMING }
+    enum class Effect { NONE, LAYOUT, CLEANUP, PALM, RENDERER, TIMING, CACHE }
 
     /**
      * What a setter returns when the value went in. Not null: `x?.let { set(it); null } ?: "why"`
@@ -139,6 +139,13 @@ object HoneConf {
             { it.sp.getBoolean("libraryHeat", false) }, { p, v -> p.sp.edit().putBoolean("libraryHeat", v).apply() }, Effect.NONE),
         Setting("renderer", "how ink is drawn (${InkCanvas.backends.mapIndexed { i, b -> "$i ${b.first}" }.joinToString(" | ")})", { it.backend.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in InkCanvas.backends.indices }?.let { p.backend = it; OK } ?: "a number from 0 to ${InkCanvas.backends.lastIndex}" }, Effect.RENDERER),
+        // worked-out letter forms, word averages, alignments: kept so they aren't worked out again
+        boolSetting("analysis-cache", "keep worked-out letter forms, word averages and alignments between runs; results are the same either way, only faster",
+            { it.analysisCache }, { p, v -> p.analysisCache = v }, Effect.CACHE),
+        Setting("analysis-cache-ram-mb", "memory those may take, MB; 0 keeps them on storage only (0 to 64)", { it.analysisCacheRamMb.toString() },
+            { p, v -> v.toIntOrNull()?.takeIf { it in 0..64 }?.let { p.analysisCacheRamMb = it; OK } ?: "a whole number from 0 to 64" }, Effect.CACHE, ValueSpec.Number(0.0, 64.0, whole = true)),
+        Setting("analysis-cache-disk-mb", "storage those may take, MB; 0 keeps nothing between runs (0 to 512)", { it.analysisCacheDiskMb.toString() },
+            { p, v -> v.toIntOrNull()?.takeIf { it in 0..512 }?.let { p.analysisCacheDiskMb = it; OK } ?: "a whole number from 0 to 512" }, Effect.CACHE, ValueSpec.Number(0.0, 512.0, whole = true)),
         boolSetting("timing-log", "keep a timing log in files/perf/ to find what's slow", { it.perfLog }, { p, v -> p.perfLog = v }, Effect.TIMING),
         // ---- cleanup: how hard it pulls, and toward what
         cleanup("cleanup.baseline", "how hard cleanup straightens the baseline", { it.cleanup.baseline }, { t, v -> t.copy(cleanup = t.cleanup.copy(baseline = v)) }),
