@@ -88,4 +88,56 @@ object Conf {
         }
         return lines.joinToString("\n") + "\n"
     }
+
+    // ---- controls written into the file: "letter-size = 12   # [slider] how big writing shows" ----
+
+    private val markerRe = Regex("""\[(slider|switch|check|choice|readout)]\s?""", RegexOption.IGNORE_CASE)
+
+    /** The key of a `key = value` line, or null for a comment, a blank or a line that isn't a setting. */
+    fun keyOf(line: String): String? {
+        val t = line.trim()
+        if (t.isEmpty() || t.startsWith("#") || t.startsWith(";")) return null
+        val eq = line.indexOf('=')
+        if (eq <= 0) return null
+        return line.substring(0, eq).trim().lowercase().takeIf { it.isNotEmpty() }
+    }
+
+    /** Where the trailing comment of a setting line starts (its # or ;), or -1. */
+    private fun commentStart(line: String): Int {
+        val eq = line.indexOf('=')
+        if (eq <= 0 || keyOf(line) == null) return -1
+        // past the value's first character, so a value like #f7f3ea isn't taken for a comment
+        var v = eq + 1
+        while (v < line.length && line[v].isWhitespace()) v++
+        if (v >= line.length) return -1
+        val m = Regex("""\s+[#;]""").find(line, v + 1) ?: return -1
+        return m.range.last
+    }
+
+    /** The control a setting line asks for in its comment ("# [slider] ..."), if any. */
+    fun markerOf(line: String): ControlKind? {
+        val c = commentStart(line)
+        if (c < 0) return null
+        return markerRe.find(line, c)?.let { ControlKind.of(it.groupValues[1]) }
+    }
+
+    /**
+     * [line] asking for a control of [kind] (null: none) in its comment. The marker goes first
+     * in the comment; a line without a comment gets one. Anything else on the line stays.
+     */
+    fun withMarker(line: String, kind: ControlKind?): String {
+        if (keyOf(line) == null) return line
+        val c = commentStart(line)
+        if (c < 0) return if (kind == null) line else line.trimEnd() + "   # [${kind.word}]"
+        val head = line.substring(0, c + 1)
+        val rest = line.substring(c + 1).replace(markerRe, "").trimStart()
+        return when {
+            kind != null -> head + " [${kind.word}]" + (if (rest.isEmpty()) "" else " $rest")
+            rest.isEmpty() -> line.substring(0, c).trimEnd()
+            else -> "$head $rest"
+        }
+    }
+
+    /** The value on a setting line, as [entries] would read it. */
+    fun valueOf(line: String): String? = if (keyOf(line) == null) null else entries(line).firstOrNull()?.value
 }

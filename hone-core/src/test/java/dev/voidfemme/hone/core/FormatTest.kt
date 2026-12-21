@@ -201,6 +201,39 @@ class FormatTest {
         assertEquals(listOf("3.", "4."), off.renumberPlan(2).map { it.second })
     }
 
+    @Test fun renumberingSkipsATabbedInSubList() {
+        // 1. a / (tabbed in) 1. x, 2. y / 2. b / 4. c
+        val d = doc(listOf(listOf("1.", "a"), listOf("1.", "x"), listOf("2.", "y"), listOf("2.", "b"), listOf("4.", "c")))
+            .withIndent(1, 1).withIndent(2, 1)
+        // the outer list counts past its sub-list: only "4." is wrong
+        assertEquals(listOf("4." to "3."), d.renumberPlan(3).map { it.first.text?.text to it.second })
+        // the sub-list counts on its own, and is right
+        assertTrue(d.renumberPlan(2).isEmpty())
+        // the item after a sub-list follows the item before it at its level
+        assertEquals(0, d.listAbove(3))
+        assertEquals(null, d.listAbove(1))
+    }
+
+    @Test fun aSubListThatsWrongIsRenumberedOnItsOwn() {
+        val d = doc(listOf(listOf("1.", "a"), listOf("1.", "x"), listOf("3.", "y"), listOf("2.", "b")))
+            .withIndent(1, 1).withIndent(2, 1)
+        assertEquals(listOf("2."), d.renumberPlan(2).map { it.second })
+    }
+
+    @Test fun wordsWrittenInPlaceOfOthersKeepTheirLinkAndHeading() {
+        var d = doc(listOf(listOf("old", "words"), listOf("after")))
+        val ids = d.paragraphs[0].items.map { it.id }.toSet()
+        d = d.styled(ids) { it.copy(bold = true, link = "https://x.org") }.withHeading(d.paragraphs[0], 2)
+        val fresh = doc(listOf(listOf("new", "ones", "here"))).words
+        val dressed = d.styledLike(ids, fresh).filterIsInstance<DocWord>()
+        assertTrue(dressed.all { it.style.bold && it.style.link == "https://x.org" })
+        assertEquals(2, dressed[0].style.heading)
+        assertTrue(dressed.drop(1).all { it.style.heading == 0 })
+        // plain words stay as they were
+        val plain = doc(listOf(listOf("a", "b")))
+        assertEquals(fresh, plain.styledLike(plain.words.map { it.id }.toSet(), fresh))
+    }
+
     @Test fun anAddedNumberGoesWhenYouWriteYourOwn() {
         var d = doc(listOf(listOf("3.", "4.", "item")))
         val auto = d.words[0]

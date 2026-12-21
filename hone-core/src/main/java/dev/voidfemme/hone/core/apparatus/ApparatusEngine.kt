@@ -78,6 +78,14 @@ class ApparatusEngine {
     val triAngle = AngleFollower(HALF_PI_F)
     val unfold = Follower()
 
+    /**
+     * The whole apparatus's size against its tray size (1 = the size that fits the tray). Two
+     * fingers on the calipers squeeze or pull it smaller or bigger ([beginResize]); it goes back
+     * to 1 as it folds away into the tray.
+     */
+    val scale = Follower(1f)
+    private var builtScale = 1f
+
     /** State C: the fixed distance from the hinge to the pivot. */
     var swingRadius = 0f
         private set
@@ -89,6 +97,13 @@ class ApparatusEngine {
      * dot then does nothing there. The red dot is never given another job.
      */
     var cursorEnabled = true
+
+    /**
+     * Where a tap puts the apparatus away, and where the cursor comes back to: folded in the middle
+     * of the page (the document), or, turned off, home to its slot (Samples, Ink analysis, where
+     * the middle of the page is the samples or the graph).
+     */
+    var parkOnPage = true
 
     /** Pages that have nowhere to keep the apparatus's lines turn this off: the pen on it then draws nothing. */
     var drawsInk = true
@@ -149,7 +164,15 @@ class ApparatusEngine {
         return (0..1).minOf { polygonDistance(tri, barPolygon(it, pose)) }
     }
 
-    fun clearsBars(pose: Pose) = triangleClearance(pose) >= requiredGap(pose) - 0.01f
+    fun clearsBars(pose: Pose): Boolean {
+        val need = requiredGap(pose) - 0.01f
+        val tri = kin.triangleVertices(pose)
+        val bar0 = barPolygon(0, pose); val bar1 = barPolygon(1, pose)
+        // Quick yes: boxes around the parts can't be nearer than the parts, so boxes well apart settle it
+        // without the full polygon distance (most poses while the apparatus is handled are nowhere near).
+        if (boxGap(tri, bar0) >= need + CLEAR_SLACK && boxGap(tri, bar1) >= need + CLEAR_SLACK) return true
+        return minOf(polygonDistance(tri, bar0), polygonDistance(tri, bar1)) >= need
+    }
 
     /**
      * Safety net for what is drawn and hit-tested: the followers move on separate springs, so for a
@@ -246,16 +269,35 @@ class ApparatusEngine {
         cursorDir = 1
     }
 
-    private fun leaveCursor() {
+    /**
+     * Back out of the cursor by the shortest way (voidfemme): it opens straight into the closed
+     * apparatus, not back through the pose it had before, and goes to [to] (default: the middle
+     * of the page) as it grows. Reversing half way into the cursor just runs back the way it came.
+     */
+    private fun leaveCursor(to: Vec2? = null) {
         val s = entry ?: return
-        // Bring the full-size apparatus back inside the border before it grows.
-        pivot.target = clampTranslation(pivot.target, s.copy(pivot = pivot.target))
+        if (cursorT >= 1f) {
+            // at rest as the cursor, the morph no longer depends on the saved pose, so swapping it is seamless
+            entry = s.copy(angle = 0f, triAngle = HALF_PI_F, triExt = 0f, ext0 = 0f, ext1 = 0f)
+            angle.snap(0f); triAngle.snap(HALF_PI_F); triExt.snap(0f)
+            for (bar in bars) bar.ext.snap(0f)
+        }
+        val e = entry ?: s
+        // it folds as it grows: back to State A, in the middle of the page or (pages without room for it there) its slot
+        unfold.target = 0f
+        val dest = to ?: if (parkOnPage) pageCentre() else bounds?.let { homePosition(it) }
+        parkAfterCursor = to == null && parkOnPage
+        if (!parkAfterCursor) scale.target = 1f
+        pivot.target = dest ?: clampTranslation(pivot.target, e.copy(pivot = pivot.target))
         cursorDir = -1
     }
+
+    private var parkAfterCursor = false
 
     /** The animation has run all the way back: hand control to the normal state machine. */
     private fun finishLeavingCursor() {
         entry = null
+        if (parkAfterCursor) { parkAfterCursor = false; mode = Mode.A; unfold.target = 0f; return }
         mode = Mode.B
         evaluateState()      // storage square -> fold to A, otherwise B or B.1 by bar length
     }
@@ -343,8 +385,7 @@ class ApparatusEngine {
         val b = bounds ?: return
         drag = null
         if (mode == Mode.CURSOR) {
-            leaveCursor()
-            pivot.target = homePosition(b)
+            leaveCursor(to = homePosition(b))     // straight into the tray: it folds, and comes back to the tray's size, as it grows
             return       // finishLeavingCursor folds it, because the pivot is in storage by then
         }
         for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
@@ -368,7 +409,7 @@ class ApparatusEngine {
         fun still(f: Follower) = abs(f.target - f.value) < eps && abs(f.velocity) < eps
         fun stillA(f: AngleFollower) = abs(angleDelta(f.value, f.target)) < 0.001f && abs(f.velocity) < eps
         return pivot.target.distanceTo(pivot.value) < eps && pivot.velocity.length() < eps &&
-            stillA(angle) && stillA(triAngle) && still(triExt) && still(unfold) &&
+            stillA(angle) && stillA(triAngle) && still(triExt) && still(unfold) && still(scale) &&
             bars.all { it.anchored || still(it.ext) }
     }
 
@@ -387,12 +428,18 @@ class ApparatusEngine {
     fun setWorkspace(newBounds: WorkspaceBounds) {
         val first = bounds == null
         if (newBounds == bounds) return
+        val wasParked = parked
         val oldScale = kin.dims.scale
         bounds = newBounds
-        kin = ApparatusKinematics(ApparatusDims(newBounds.apparatusScale))
+        kin = ApparatusKinematics(ApparatusDims(newBounds.apparatusScale * scale.value))
+        builtScale = scale.value
         // The saved pose is in dp: rescale its lengths so leaving cursor mode after a resize still fits.
-        entry?.let { val r = newBounds.apparatusScale / oldScale; entry = it.copy(triExt = it.triExt * r, ext0 = it.ext0 * r, ext1 = it.ext1 * r) }
+        entry?.let { val r = kin.dims.scale / oldScale; entry = it.copy(triExt = it.triExt * r, ext0 = it.ext0 * r, ext1 = it.ext1 * r) }
 
+        if (mode == Mode.A && !first && wasParked) {
+            pageCentre()?.let { pivot.snap(it) }
+            return
+        }
         if (first || mode == Mode.A) {
             pivot.snap(homePosition(newBounds))
             if (first) { mode = Mode.A; unfold.snap(0f) }
@@ -405,7 +452,169 @@ class ApparatusEngine {
         evaluateState()
     }
 
-    private fun homePosition(b: WorkspaceBounds) = Vec2(b.storageLeft + dims.homeX, b.storageTop + dims.homeY)
+    /** The red dot's place in the tray, at the tray's own size (whatever size the apparatus is now). */
+    private fun homePosition(b: WorkspaceBounds) = Vec2(
+        b.storageLeft + ApparatusGeometry.PIVOT_CENTER_X * b.apparatusScale,
+        b.storageTop + ApparatusGeometry.PIVOT_CENTER_Y * b.apparatusScale,
+    )
+
+    private fun rebuildKin() {
+        val b = bounds ?: return
+        kin = ApparatusKinematics(ApparatusDims(b.apparatusScale * scale.value))
+        builtScale = scale.value
+    }
+
+    // ------------------------------------------------------------------
+    // Rest: the closed apparatus, in the middle of the page
+    // ------------------------------------------------------------------
+
+    /** The apparatus with everything in, upright, at [at]: folded (State A) at [unfold] 0, open at 1. */
+    private fun restPose(at: Vec2, unfold: Float = 0f) = Pose(at, 0f, HALF_PI_F, 0f, 0f, 0f, unfold, opening = unfold >= 0.5f)
+
+    /**
+     * Where the pivot goes so the apparatus (folded, or open with [unfold] 1) sits in the middle
+     * of the page. voidfemme: it always comes back to the centre.
+     */
+    fun pageCentre(unfold: Float = 0f): Vec2? {
+        val b = bounds ?: return null
+        val local = kin.extentPoints(restPose(Vec2.Zero, unfold)) { true }
+        val midX = (local.minOf { it.x } + local.maxOf { it.x }) / 2f
+        val midY = (local.minOf { it.y } + local.maxOf { it.y }) / 2f
+        val want = Vec2((b.left + b.right) / 2f - midX, (b.top + b.bottom) / 2f - midY)
+        return clampInside(want, restPose(want, unfold))
+    }
+
+    /**
+     * Folded (State A) out on the page rather than in the tray: where a tap puts it away, and
+     * where the cursor comes back to. Picked up by its red dot it opens, as from the tray.
+     */
+    val parked: Boolean get() = mode == Mode.A && bounds?.storageContains(pivot.target, Cfg.STORAGE_HYSTERESIS) == false
+
+    /** A press on the folded apparatus's body (its bars or triangle, not the red dot), in the tray or parked. */
+    fun hitFolded(p: Vec2): Boolean {
+        if (mode != Mode.A || bounds == null) return false
+        val pose = currentPose()
+        if (p.distanceTo(pose.pivot) <= kin.pivotRadius(pose) + Cfg.HIT_SLOP) return false
+        val slop = Cfg.HIT_SLOP
+        return distanceToPolygon(kin.triangleVertices(pose), p) <= slop || (0..1).any { distanceToPolygon(barPolygon(it, pose), p) <= slop }
+    }
+
+    /** True when something is pulled out: a bar, the triangle, or a bar on a wall. */
+    val deployed: Boolean
+        get() = when (mode) {
+            Mode.B1, Mode.C, Mode.D -> true
+            Mode.B -> triExt.target >= Cfg.TRIANGLE_OUT || bars.any { it.ext.target >= Cfg.RETRACTED_THRESHOLD }
+            else -> false
+        }
+
+    /**
+     * Back to State A: anchors let go, bars and triangle go in, it stands upright and folds, and
+     * glides to the middle of the page (it stays there, folded, until it's picked up or carried
+     * to the tray). The shortest way: each part goes straight to where it rests, not back
+     * through the states it went through.
+     */
+    fun putAway() {
+        if (bounds == null || mode == Mode.CURSOR) return
+        if (!parkOnPage) { goHome(); return }
+        drag = null
+        for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
+        for (bar in bars) bar.ext.target = 0f
+        triExt.target = 0f
+        angle.target = 0f
+        triAngle.target = HALF_PI_F
+        mode = Mode.A
+        unfold.target = 0f
+        pageCentre()?.let { pivot.target = it }
+    }
+
+    /** Out of State A (the tray or parked) to the middle of the page, open. */
+    private fun comeOut() {
+        pageCentre(unfold = 1f)?.let { pivot.target = it }
+        mode = Mode.B
+        unfold.target = 1f
+    }
+
+    // ------------------------------------------------------------------
+    // Two-finger resize
+    // ------------------------------------------------------------------
+
+    /** Where a resize started: the size and lengths everything is scaled from. */
+    class Resize internal constructor(val scale: Float, val ext0: Float, val ext1: Float, val triExt: Float)
+
+    /**
+     * Two fingers on the calipers: the start of a resize, or null when it can't be resized now
+     * (folded, a cursor, or a bar on a wall). Lets go of any one-finger drag.
+     */
+    fun beginResize(): Resize? {
+        if (bounds == null || (mode != Mode.B && mode != Mode.B1) || bars.any { it.anchored }) return null
+        drag = null
+        return Resize(scale.target, bars[0].ext.target, bars[1].ext.target, triExt.target)
+    }
+
+    /**
+     * The whole apparatus [factor] times the size it was at [r], bars and triangle out in
+     * proportion, around the red dot. It stops growing where it would no longer fit the page.
+     */
+    fun resizeTo(r: Resize, factor: Float) {
+        if (bounds == null || (mode != Mode.B && mode != Mode.B1)) return
+        val s = (r.scale * factor).coerceIn(Cfg.RESIZE_MIN, Cfg.RESIZE_MAX)
+        val k = s / r.scale
+        val was = listOf(scale.value, bars[0].ext.value, bars[1].ext.value, triExt.value)
+        val wasPivot = pivot.target
+        scale.snap(s)
+        rebuildKin()
+        bars[0].ext.snap(r.ext0 * k)
+        bars[1].ext.snap(r.ext1 * k)
+        triExt.snap(r.triExt * k)
+        pivot.target = clampTranslation(pivot.target, targetPose())
+        if (!fits(targetPose())) {
+            scale.snap(was[0]); rebuildKin()
+            bars[0].ext.snap(was[1]); bars[1].ext.snap(was[2]); triExt.snap(was[3])
+            pivot.target = wasPivot
+        }
+        evaluateState()
+    }
+
+    // ------------------------------------------------------------------
+    // The calipers' width, typed in
+    // ------------------------------------------------------------------
+
+    /** The calipers' reading: from one bar's outer face to the other's (workspace units). */
+    fun outerGap(pose: Pose = currentPose()): Float = kin.contactDistance(pose, 0) + kin.contactDistance(pose, 1)
+
+    /**
+     * Opens or closes the calipers so the bars' outer faces end up [gap] apart, the bars going
+     * out evenly either side of the red dot as far as the page lets them (then the other bar
+     * takes the rest). From the tray it first comes out to the middle of the page; with a bar on
+     * a wall it lets go first. Returns the gap it will reach: less than [gap] when the page is
+     * too narrow, never less than the closed apparatus's width.
+     */
+    fun setOuterGap(gap: Float): Float {
+        val b = bounds ?: return 0f
+        drag = null
+        if (mode == Mode.CURSOR) return 0f
+        if (mode == Mode.A) comeOut()
+        else if (mode == Mode.C || mode == Mode.D) {
+            for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
+            evaluateState()
+        }
+        val closed = 2f * (kin.halfSep(1f) + dims.barHalfWidth)
+        val extra = (gap - closed).coerceAtLeast(0f)
+        fun room(i: Int): Float {
+            val axis = Vec2.fromAngle(angle.target) * barDir(i)
+            return (b.rayHit(pivot.target, axis).distance - kin.halfSep(1f) - dims.barHalfWidth - 0.5f).coerceAtLeast(0f)
+        }
+        val m0 = room(0); val m1 = room(1)
+        var e0 = extra / 2f; var e1 = extra / 2f
+        if (e0 > m0) { e1 += e0 - m0; e0 = m0 }
+        if (e1 > m1) { e0 = min(m0, e0 + (e1 - m1)); e1 = m1 }
+        // the triangle turned toward a bar would be in the way: it goes back to its resting place
+        if (!clearsBars(targetPose().copy(ext0 = e0, ext1 = e1, unfold = 1f))) releaseTriangle()
+        bars[0].ext.target = e0
+        bars[1].ext.target = e1
+        evaluateState()
+        return closed + e0 + e1
+    }
 
     // ------------------------------------------------------------------
     // Input
@@ -418,6 +627,9 @@ class ApparatusEngine {
         if (mode == Mode.A && target != DragTarget.PIVOT) return false
         if (mode == Mode.C && target == DragTarget.TRIANGLE) return false      // locked in C
         if (mode == Mode.B1 && target == DragTarget.TRIANGLE && device == InputDevice.STYLUS) return false
+        // Where the apparatus draws nothing (Samples, Ink analysis) a pen on the triangle is writing, not
+        // turning it: in B a pen rotation swung the whole apparatus round and the stroke was lost.
+        if (!drawsInk && target == DragTarget.TRIANGLE && device == InputDevice.STYLUS) return false
 
         val gesture = if (target != DragTarget.TRIANGLE) null else when {
             device == InputDevice.STYLUS -> TriangleGesture.STYLUS
@@ -452,7 +664,13 @@ class ApparatusEngine {
         val d = drag
         drag = null
         if (d != null && d.target == DragTarget.PIVOT && d.travel < Cfg.tapSlop(d.device) && pivotPressCanTap(d)) {
-            if (cursorEnabled || mode == Mode.CURSOR) toggleCursorMode()
+            // voidfemme: pulled out, a tap puts everything away (the closed apparatus, mid-page);
+            // closed or in the tray, a tap makes it the cursor; a tap on the cursor brings it back.
+            when {
+                mode == Mode.CURSOR -> toggleCursorMode()
+                deployed -> putAway()
+                cursorEnabled -> toggleCursorMode()
+            }
             return
         }
         evaluateState()
@@ -536,6 +754,17 @@ class ApparatusEngine {
         if (bars.any { it.anchored }) return inside
         val corridor = clampInto(b.corridor)
         return if (corridor.distanceTo(desired) < inside.distanceTo(desired)) corridor else inside
+    }
+
+    /** Like [clampTranslation], but on the page only (never the corridor to the tray). */
+    private fun clampInside(desired: Vec2, pose: Pose): Vec2 {
+        val b = bounds ?: return desired
+        val local = kin.extentPoints(pose.copy(pivot = Vec2.Zero)) { true }
+        fun clampAxis(v: Float, lo: Float, hi: Float) = if (lo <= hi) v.coerceIn(lo, hi) else (lo + hi) / 2f
+        return Vec2(
+            clampAxis(desired.x, b.left - local.minOf { it.x }, b.right - local.maxOf { it.x }),
+            clampAxis(desired.y, b.top - local.minOf { it.y }, b.bottom - local.maxOf { it.y }),
+        )
     }
 
     /** State B.1 stylus: the pivot and triangle slide along the axis; the bars stay where they are. */
@@ -660,12 +889,18 @@ class ApparatusEngine {
             slideBetweenHinges(pivot.target)
         } else {
             swingRadius = pivot.target.distanceTo(bar.hinge)
-            // Triangle locks (§6), but straight down the bars rather than away from the hinge: pointing
-            // along the axis put it right across the free bar. It retracts if it wouldn't fit.
-            val locked = downFrom(angle.target)
-            triAngle.target = locked
-            triExt.target = min(triExt.target, maxTriangleExt(pivot.target, locked))
+            lockTriangle()
         }
+    }
+
+    /**
+     * Triangle locks (§6), straight up the bars (voidfemme: point up) rather than away from the hinge:
+     * pointing along the axis put it right across the free bar. It retracts if it wouldn't fit.
+     */
+    private fun lockTriangle() {
+        val locked = downFrom(angle.target)
+        triAngle.target = locked
+        triExt.target = min(triExt.target, maxTriangleExt(pivot.target, locked))
     }
 
     /** Pulling an anchored bar inward: the bar comes off the wall by the amount pulled; the pivot stays put. */
@@ -762,11 +997,27 @@ class ApparatusEngine {
 
     /** The furthest the triangle can slide out in its direction before it would come within its gap of a bar. */
     private fun limitByBars(pose: Pose, limit: Float): Float {
+        // Tries every whole extension in turn (0, 1, 2 … limit) and stops before the first that
+        // crowds a bar. Sliding the triangle out by 1 moves it pose.size, so it can come at most
+        // that much nearer a bar: with c of air against the needed gap, the next (c - need) / size
+        // extensions are sure to keep it, and are passed over without testing each one. Same answer
+        // as testing them all, a few tests instead of hundreds (this runs for every touch sample
+        // while the triangle is pulled or turned).
+        val need = requiredGap(pose) - 0.01f
+        var c = triangleClearance(pose.copy(triExt = 0f))
+        if (c < need) return 0f
         var e = 0f
-        if (!clearsBars(pose.copy(triExt = 0f))) return 0f
         while (e < limit) {
+            val sure = kotlin.math.floor((c - need - CLEAR_SLACK) / pose.size)
+            if (sure >= 1f) {
+                e = min(limit, e + sure)
+                if (e >= limit) return limit
+                c = triangleClearance(pose.copy(triExt = e))
+                continue
+            }
             val next = min(limit, e + 1f)
-            if (!clearsBars(pose.copy(triExt = next))) return e
+            c = triangleClearance(pose.copy(triExt = next))
+            if (c < need) return e
             e = next
         }
         return limit
@@ -806,6 +1057,8 @@ class ApparatusEngine {
         val b = bounds ?: return
         if (mode == Mode.A) {
             if (!b.storageContains(pivot.target, Cfg.STORAGE_HYSTERESIS)) {
+                // parked on the page: it stays folded until it's picked up
+                if (drag == null) return
                 mode = Mode.B
                 unfold.target = 1f
             } else return
@@ -820,6 +1073,10 @@ class ApparatusEngine {
             else -> if (bars.any { it.ext.target >= Cfg.RETRACTED_THRESHOLD }) Mode.B1 else Mode.B
         }
         if ((before == Mode.C || before == Mode.D) && (mode == Mode.B || mode == Mode.B1)) releaseTriangle()
+        // D letting go of one wall: the triangle was free to turn and slide out in D, and C locks it
+        // straight up the bars. Without this its target stayed where D left it, so the drawn triangle
+        // (forced up each step) could stick out past the page's edge by its whole length.
+        if (before == Mode.D && mode == Mode.C) lockTriangle()
     }
 
     /**
@@ -836,6 +1093,7 @@ class ApparatusEngine {
     private fun fold() {
         mode = Mode.A
         unfold.target = 0f
+        scale.target = 1f
         for (bar in bars) {
             bar.anchored = false
             bar.side = null
@@ -860,6 +1118,11 @@ class ApparatusEngine {
         triExt.step(dt, w, z)
         for (bar in bars) bar.ext.step(dt, w, z)
         unfold.step(dt, if (unfold.target >= 0.5f) Cfg.UNFOLD_OMEGA else Cfg.FOLD_OMEGA, Cfg.UNFOLD_ZETA)
+        if (scale.target != scale.value || scale.velocity != 0f) {
+            scale.step(dt, Cfg.FOLD_OMEGA, 1f)
+            if (abs(scale.target - scale.value) < 1e-4f && abs(scale.velocity) < 1e-3f) scale.snap(scale.target)
+        }
+        if (abs(scale.value - builtScale) > 1e-5f) rebuildKin()
         stepCursor(dt)
 
         applyConstraints()
@@ -877,7 +1140,10 @@ class ApparatusEngine {
                 pivot.velocity -= radial * pivot.velocity.dot(radial)
                 val theta = radial.angle()
                 val axisAngle = if (ai == 0) theta else normalizeAngle(theta + PI_F)
-                angle.snap(axisAngle)
+                // only the value: the target stays where the swing is going, with the triangle's
+                // target to match (snapping it here left the two targets out of step after a long swing)
+                angle.value = axisAngle
+                angle.velocity = 0f
                 triAngle.value = downFrom(axisAngle)
                 triAngle.velocity = 0f
             }

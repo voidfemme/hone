@@ -115,6 +115,8 @@ data class DocFigure(
     val strokes: List<InkStroke>,
     val wrap: Wrap = Wrap.BLOCK,
     val scale: Double = 1.0,
+    /** Where tapping the drawing goes (the same kinds of address as a linked word's), or null. */
+    val link: String? = null,
 ) : DocItem() {
     /** A picture's file (in the images folder), when this is a picture rather than a drawing. */
     val imageFile: String? get() = strokes.firstOrNull { it.tags[Tags.KIND] == Tags.PICTURE }?.tags?.get(Tags.IMAGE)
@@ -303,6 +305,8 @@ data class DocMeta(
      * [Doc.layers], never directly.
      */
     val layers: List<DocLayer> = emptyList(),
+    /** Values kept with the page, by name: what its controls ([Doc.controls]) set. See Controls.kt. */
+    val values: Map<String, String> = emptyMap(),
 )
 
 /** What a tag looks like: no leading "#", no stray commas, no spaces round it. */
@@ -328,6 +332,8 @@ data class Doc(
     val meta: DocMeta = DocMeta(),
     /** Page layout's boxes of text, where they sit on the pages. Kept when it flows, for going back. */
     val frames: List<DocFrame> = emptyList(),
+    /** Sliders, switches and the like placed on the page (Controls.kt). */
+    val controls: List<DocControl> = emptyList(),
 ) {
 
     /** Every word and drawing: the flow in reading order, then free blocks' contents. */
@@ -498,6 +504,24 @@ data class Doc(
         return insert(Where.Before(first.id), new).remove(ids)
     }
 
+    /**
+     * [new] words, written or typed in place of [ids], dressed as the words they replace:
+     * the first replaced word's link, marks, colours and quote go on every new word, and
+     * its heading (kept on a paragraph's first word) on the first. Rewriting a linked or
+     * bold word, or a heading's first word, used to drop all that.
+     */
+    fun styledLike(ids: Set<Long>, new: List<DocItem>): List<DocItem> {
+        val old = items.firstOrNull { it.id in ids && it is DocWord } as DocWord? ?: return new
+        val s = old.style
+        if (s.plain) return new
+        val rest = s.copy(heading = 0, notHeading = false)
+        var first = true
+        return new.map { item ->
+            if (item !is DocWord) item
+            else item.copy(style = if (first) s else rest).also { first = false }
+        }
+    }
+
     /** Moves [ids] (kept in their order) to [where], which must not be one of them. */
     fun move(ids: Set<Long>, where: Where): Doc {
         val moving = items.filter { it.id in ids }
@@ -552,15 +576,33 @@ data class Doc(
      * numbered item just before it (or [from] itself), every following item of the same
      * kind that has the wrong number, and what it should say. Empty when it's right.
      */
+    /**
+     * The paragraph a list item at [p] follows at its own level: the one just above it, past
+     * any tabbed in deeper (a sub-list between two items). Null at the top, or when the
+     * paragraph above is tabbed out less (the item starts a sub-list).
+     */
+    fun listAbove(p: Int): Int? {
+        if (p !in paragraphs.indices) return null
+        val level = paragraphs[p].indent
+        var i = p - 1
+        while (i >= 0 && paragraphs[i].indent > level) i--
+        return i.takeIf { it >= 0 && paragraphs[it].indent == level }
+    }
+
     fun renumberPlan(from: Int): List<Pair<DocWord, String>> {
         if (from !in paragraphs.indices) return emptyList()
         var start = from
-        if (start > 0 && Lists.markerOf(paragraphs[start - 1])?.second?.kind?.let { it != Lists.Kind.BULLET } == true) start--
+        // a list only counts its own level: items tabbed in deeper (a sub-list) are skipped, and
+        // one tabbed out (back to the parent list) ends it
+        val level = paragraphs[from].indent
+        listAbove(from)?.let { above -> if (Lists.markerOf(paragraphs[above])?.second?.kind?.let { it != Lists.Kind.BULLET } == true) start = above }
         val first = Lists.markerOf(paragraphs[start])?.second ?: return emptyList()
         if (first.kind == Lists.Kind.BULLET) return emptyList()
         val out = ArrayList<Pair<DocWord, String>>()
         var expected = first
         for (i in start + 1 until paragraphs.size) {
+            if (paragraphs[i].indent > level) continue
+            if (paragraphs[i].indent < level) break
             val (w, m) = Lists.markerOf(paragraphs[i]) ?: break
             if (m.kind != first.kind) break
             expected = Lists.next(expected)!!.copy(style = m.style)
@@ -712,10 +754,31 @@ data class Doc(
     fun moveBox(id: Long, x: Double, y: Double): Doc =
         copy(boxes = boxes.map { if (it.id == id) it.copy(x = x, y = y) else it })
 
-    /** Returns a free block's contents to the flow at [where]. */
+    /** Returns a free block's contents to the flow at [where]; drawings come back in the line, as you asked. */
     fun unbox(id: Long, where: Where): Doc {
         val box = boxes.firstOrNull { it.id == id } ?: return this
-        return copy(boxes = boxes.filter { it.id != id }).insert(where, box.items)
+        val back = box.items.map { if (it is DocFigure) it.copy(wrap = Wrap.INLINE) else it }
+        return copy(boxes = boxes.filter { it.id != id }).insert(where, back)
+    }
+
+    /** Every drawing, wherever it lives (flow, free block, table cell). */
+    fun allFigures(): List<DocFigure> {
+        val out = ArrayList<DocFigure>()
+        fun scan(items: List<DocItem>) { for (i in items) when (i) { is DocFigure -> out.add(i); is DocTable -> i.cells.forEach { scan(it) }; is DocBox -> scan(i.items); else -> Unit } }
+        paragraphs.forEach { scan(it.items) }
+        scan(boxes)
+        return out
+    }
+
+    /** The drawing whose [Flow.figureKey] is [key] (what the screen reports for a tap), or null. */
+    fun figureByKey(key: String): DocFigure? = allFigures().firstOrNull { Flow.figureKey(it.strokes) == key }
+
+    /** [link] set (or taken off with null) on the words and drawings [ids]. */
+    fun linked(ids: Set<Long>, link: String?): Doc {
+        val d = styled(ids) { it.copy(link = link) }
+        var out = d
+        for (f in d.allFigures()) if (f.id in ids) out = out.update(f.id) { (it as DocFigure).copy(link = link) }
+        return out
     }
 
     /** Starts a new paragraph at [id] (it and what follows move into it), [blank] empty lines down. */
@@ -859,8 +922,8 @@ data class Doc(
          * measurements of the line it was written on. Strokes tagged as doodles, or too
          * big to be letters, become drawings with [wrap].
          */
-        fun capture(strokes: List<InkStroke>, wrap: Wrap = Wrap.BLOCK, texts: (WordGroup) -> WordText? = { null }): List<DocItem> {
-            val layout = Layout.analyze(strokes)
+        fun capture(strokes: List<InkStroke>, wrap: Wrap = Wrap.BLOCK, texts: (WordGroup) -> WordText? = { null }, params: LayoutParams = LayoutParams()): List<DocItem> {
+            val layout = Layout.analyze(strokes, params)
             val out = ArrayList<DocItem>()
             for (line in layout.lines) for (w in line.words.sortedBy { it.box.minX }) {
                 out.add(DocWord(newId(), w.main, w.minor, line.metrics, texts(w)))
@@ -1521,8 +1584,16 @@ private fun Doc.svgInk(sb: StringBuilder, laid: FlowResult, xHeight: Double, col
         if (s.tags[Tags.KIND] == Tags.PICTURE) {
             val href = s.tags[Tags.IMAGE]?.let { f -> imageTo?.invoke(f) }
             if (href != null) {
+                val pf = FigureRotate.pictureFrame(s)
                 val xs = s.points.map { it.x }; val ys = s.points.map { it.y }
                 closeG()
+                if (pf != null) {
+                    sb.append("<image href=\"").append(esc(href)).append("\" x=\"").append(f(pf.cx - pf.w / 2)).append("\" y=\"").append(f(pf.cy - pf.h / 2))
+                        .append("\" width=\"").append(f(pf.w)).append("\" height=\"").append(f(pf.h)).append("\" preserveAspectRatio=\"none\"")
+                    if (pf.angle != 0f) sb.append(" transform=\"rotate(").append(f(Math.toDegrees(pf.angle.toDouble()).toFloat())).append(' ').append(f(pf.cx)).append(' ').append(f(pf.cy)).append(")\"")
+                    sb.append("/>\n")
+                    continue
+                }
                 sb.append("<image href=\"").append(esc(href)).append("\" x=\"").append(f(xs.min())).append("\" y=\"").append(f(ys.min()))
                     .append("\" width=\"").append(f(xs.max() - xs.min())).append("\" height=\"").append(f(ys.max() - ys.min())).append("\" preserveAspectRatio=\"none\"/>\n")
                 continue

@@ -10,8 +10,10 @@ import java.util.Locale
  *
  *  - It rests folded in a slot drawn on the page, bottom left (the same square the tray uses), and
  *    is pulled out by its red pivot as usual.
- *  - The red dot keeps its one job: a tap on it is cursor mode, which needs text, so on these
- *    pages the tap does nothing. It's never given another job.
+ *  - The red dot keeps its one job: a tap on it is cursor mode, which needs text. These pages have
+ *    none of their own, so the tap puts the cursor in the nearest text field (the library's search,
+ *    the gesture page's tag), and does nothing where there's no field. It's never given another job.
+ *  - A text field that takes focus gets the apparatus as its cursor, out of the slot (see ApparatusLayer).
  *  - The pen never draws with it here (there's no document to keep the line), and never moves the bars.
  *  - Out and free, the bars are calipers: pull one out with a finger and the host reads the gap
  *    between their inner faces in its own units ([measure]), with hairlines across a graph.
@@ -25,7 +27,11 @@ object ApparatusDock {
         val d = frame.resources.displayMetrics.density
         layer.drawSlot = true
         layer.engine.cursorEnabled = false
+        // no text of its own: the red dot's tap puts the cursor in a text field on the page, if there is one
+        layer.hostCursor = { false }
         layer.engine.drawsInk = false
+        // put away, it goes back to its slot rather than the middle of the samples or the graph
+        layer.engine.parkOnPage = false
         layer.pageRect = { if (layer.width > 0) RectF(0f, 0f, layer.width.toFloat(), layer.height.toFloat()) else null }
         layer.trayRect = {
             if (layer.width <= 0) null else {
@@ -36,6 +42,22 @@ object ApparatusDock {
         }
         frame.addView(layer, FrameLayout.LayoutParams(-1, -1))
         return layer
+    }
+
+    /**
+     * [root] in a frame with an apparatus over all of it: a whole screen whose text fields get the
+     * apparatus as their cursor. The frame takes the system bars' and the keyboard's room as its
+     * padding, so [root] and the apparatus's slot stay clear of them. Set the frame as the content view.
+     */
+    fun around(root: android.view.View): Pair<FrameLayout, ApparatusLayer> {
+        val frame = FrameLayout(root.context)
+        frame.addView(root, FrameLayout.LayoutParams(-1, -1))
+        frame.setOnApplyWindowInsetsListener { v, insets ->
+            val i = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            v.setPadding(i.left, i.top, i.right, maxOf(i.bottom, insets.getInsets(android.view.WindowInsets.Type.ime()).bottom))
+            android.view.WindowInsets.CONSUMED
+        }
+        return frame to attach(frame)
     }
 
     /**

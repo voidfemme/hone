@@ -51,6 +51,13 @@ object ApparatusConfig {
     fun tapSlop(device: InputDevice) = if (device == InputDevice.TOUCH) TOUCH_TAP_SLOP else TAP_SLOP
     const val CURSOR_HIT_SLOP = 14f      // the cursor is small, so it gets a generous touch area
 
+    // A tap on the red dot puts things away when the triangle is out at least this far (or a bar is out, or on a wall).
+    const val TRIANGLE_OUT = 6f
+
+    // Two-finger resize: how small and how big the apparatus can be, against its tray size.
+    const val RESIZE_MIN = 0.5f
+    const val RESIZE_MAX = 4f
+
     fun detentCount(triangleExtension: Float): Int = when {
         triangleExtension >= DETENT_HIGH_EXTENSION -> 12
         triangleExtension >= DETENT_MID_EXTENSION -> 6

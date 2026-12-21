@@ -19,8 +19,9 @@ import dev.voidfemme.hone.core.WordStyle
 object HoneNotes {
     /** The pages, in the order the hub lists them. A new page added here appears on the next start. */
     val slugs = listOf(
-        "hub", "changelog", "questions", "tray", "wiki", "tags", "typed", "tables", "text-editing", "fixed-drawings",
+        "hub", "changelog", "questions", "controls", "tray", "wiki", "tags", "typed", "tables", "text-editing", "fixed-drawings",
         "samples", "recognition", "analysis", "stylus", "apparatus", "apparatus-port", "bauhaus", "triage",
+        "apparatus-clearance", "apparatus-tools", "cursor-everywhere", "select-all", "review-apparatus",
     )
     const val HUB = "hub"
     private const val FONT = "sans"
@@ -30,7 +31,19 @@ object HoneNotes {
 
     /** Whether some page is still to be made (and trying isn't given up on). */
     fun pending(prefs: Prefs, store: PageStore): Boolean =
-        prefs.notesTries < MAX_TRIES && (slugs.any { it !in prefs.notesMade } || !prefs.notesIndexDone)
+        tries(prefs) < MAX_TRIES && (slugs.any { it !in prefs.notesMade } || !prefs.notesIndexDone)
+
+    /**
+     * Tries at making this set of pages. The count starts again when pages are added: it used to be
+     * one count for ever, so after two starts with notes, pages added in a later build were never made.
+     */
+    private fun tries(prefs: Prefs): Int =
+        if (prefs.sp.getInt(TRIED_FOR, -1) == slugs.hashCode()) prefs.notesTries else 0
+
+    private const val TRIED_FOR = "notesTriedFor"
+
+    /** Pages made after the hub was: the hub gets a line for each, at its end, so they can be found. */
+    private const val ADDED_LATER = "notesLinkedLate"
 
     /** One line of a page, as plain words with the link each carries. */
     class Line(val level: Int, val words: List<Pair<String, String?>>)
@@ -97,9 +110,13 @@ object HoneNotes {
      * on the screen thread, whatever happened.
      */
     fun seed(ctx: Context, engine: Engine, prefs: Prefs, done: () -> Unit) {
-        prefs.notesTries = prefs.notesTries + 1
+        val n = tries(prefs) + 1
+        prefs.sp.edit().putInt(TRIED_FOR, slugs.hashCode()).apply()
+        prefs.notesTries = n
         engine.run({
             val store = engine.store
+            val hubWasMade = HUB in prefs.notesMade
+            val madeNow = ArrayList<String>()
             for (slug in slugs) {
                 if (slug in prefs.notesMade) continue
                 val did = id(slug)
@@ -108,9 +125,13 @@ object HoneNotes {
                     val text = ctx.assets.open("notes/$slug.txt").bufferedReader().use { it.readText() }
                     val d = build(ctx, engine, prefs, did, text) ?: continue
                     store.saveDoc(d)
+                    madeNow += slug
                 }
                 prefs.notesMade = prefs.notesMade + slug
             }
+            // the hub was made by an earlier build, so it doesn't list these: add them at its end
+            // (added to, never rewritten, in case you wrote on it)
+            if (hubWasMade) linkFromHub(ctx, engine, prefs, madeNow.filter { it != HUB })
             if (!prefs.notesIndexDone && HUB in prefs.notesMade) {
                 val saved = prefs.rootDoc
                 val ids = DocIo.ids(store)
@@ -129,5 +150,23 @@ object HoneNotes {
                 } else prefs.notesIndexDone = true   // yours: left as it is
             }
         }, name = "notes.seed") { done() }
+    }
+
+    /** Worker side. A line at the end of the hub for each page in [added] that it doesn't link yet. */
+    private fun linkFromHub(ctx: Context, engine: Engine, prefs: Prefs, added: List<String>) {
+        val linked = prefs.sp.getStringSet(ADDED_LATER, emptySet()) ?: emptySet()
+        val todo = added.filter { it !in linked }
+        if (todo.isEmpty()) return
+        val store = engine.store
+        val hubId = id(HUB)
+        if (hubId !in store.docIds()) return      // you deleted it: left deleted
+        val hub = runCatching { store.loadDoc(hubId) }.getOrNull() ?: return
+        val lines = todo.joinToString("\n") { slug ->
+            val title = runCatching { ctx.assets.open("notes/$slug.txt").bufferedReader().use { parse(it.readText()).first } }.getOrNull() ?: slug
+            "- [[$slug|$title]]"
+        }
+        val more = build(ctx, engine, prefs, hubId, "title: added\n## Added later\n$lines") ?: return
+        store.saveDoc(hub.copy(paragraphs = hub.paragraphs + more.paragraphs.mapIndexed { i, p -> if (i == 0) p.copy(blank = 1) else p }))
+        prefs.sp.edit().putStringSet(ADDED_LATER, linked + todo).apply()
     }
 }

@@ -78,6 +78,10 @@ class Prefs(context: Context) {
     var docXhDp: Float
         get() = sp.getFloat("docXhDp", 14f)
         set(v) = sp.edit().putFloat("docXhDp", v).apply()
+    /** Text size of the settings files when opened as a page, sp (drawing the cursor's foot there sets it). */
+    var confTextSp: Float
+        get() = sp.getFloat("confTextSp", 14f)
+        set(v) = sp.edit().putFloat("confTextSp", v).apply()
 
     /** Baseline to baseline, in x-heights. */
     var docLineSpacing: Float
@@ -216,6 +220,16 @@ class Prefs(context: Context) {
     var palmGuard: Boolean
         get() = sp.getBoolean("palmGuard", true)
         set(v) = sp.edit().putBoolean("palmGuard", v).apply()
+
+    /** A touch wider than this many mm is a hand, never a finger (0: touch size not used). */
+    var palmMm: Float
+        get() = sp.getFloat("palmMm", 18f)
+        set(v) = sp.edit().putFloat("palmMm", v).apply()
+
+    /** How fingers move the page: "free", "two-fingers" or "locked" ([PageMoves]). */
+    var pageMoves: String
+        get() = sp.getString("pageMoves", "two-fingers") ?: "two-fingers"
+        set(v) = sp.edit().putString("pageMoves", v).apply()
 
     /**
      * Extra time to wait before writing joins the document when its last letters look like

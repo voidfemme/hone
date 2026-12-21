@@ -11,7 +11,8 @@ import dev.voidfemme.hone.core.Heading
 
 /**
  * The document's scrollbar: a slim rail at the right edge with a tick for each heading.
- * Drag the thumb (or tap the rail) with a finger to jump; while dragging, a bubble shows
+ * Drag the thumb (or tap the rail, a quick tap that doesn't move) with a finger to jump;
+ * resting a hand on the rail does nothing, and a touch called off puts the page back. While dragging, a bubble shows
  * the heading of the part you're in. The pen goes straight through, so you can still
  * write at the edge. Faint when idle, clear while scrolling.
  *
@@ -36,6 +37,12 @@ class ScrollRail(context: Context) : View(context) {
         set(v) { field = v; invalidate() }
 
     private var dragging = false
+    /** A touch on the rail off the thumb: it jumps only if it lifts quickly, without moving (a tap). */
+    private var tapping = false
+    private var downY = 0f
+    private var downAt = 0L
+    /** The scroll when the touch began, put back if the touch is called off. */
+    private var startScroll = 0f
     private var grab = 0f
     private var lastActive = 0L
 
@@ -118,18 +125,44 @@ class ScrollRail(context: Context) : View(context) {
         if (e.actionMasked == MotionEvent.ACTION_DOWN &&
             (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER || (if (onLeft) e.x > strip else e.x < width - strip) ||
                 (!scrollable && marks.isEmpty()))) return false
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                dragging = true
+        val calledOff = e.actionMasked == MotionEvent.ACTION_CANCEL || (e.flags and FLAG_CANCELED) != 0
+        when {
+            e.actionMasked == MotionEvent.ACTION_DOWN -> {
+                startScroll = scroll
                 val top = thumbTop()
-                // on the thumb: keep where it was grabbed; on the rail: jump there
-                grab = if (e.y in top..(top + thumbH)) e.y - top else thumbH / 2
-                Perf.input("scrollbar")
+                // on the thumb (with a little extra to grab): drag it, keeping where it was grabbed
+                val pad = 10 * density
+                if (e.y in (top - pad)..(top + thumbH + pad)) {
+                    dragging = true; tapping = false
+                    grab = (e.y - top).coerceIn(0f, thumbH)
+                    Perf.input("scrollbar")
+                } else {
+                    // elsewhere on the rail: a tap jumps there when it lifts; a hand resting here does nothing
+                    tapping = true; dragging = false
+                    downY = e.y; downAt = e.eventTime
+                }
                 wake()
-                drag(e.y)
             }
-            MotionEvent.ACTION_MOVE -> if (dragging) drag(e.y)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragging = false; wake(); invalidate() }
+            calledOff -> {
+                // a palm, or the pen came near: the page goes back to where it was
+                val undo = (e.flags and FLAG_CANCELED) != 0 || PalmGuard.calledOffAsPalm || e.eventTime - e.downTime < UNDO_WITHIN_MS
+                if (dragging && undo && scroll != startScroll) onScrollTo?.invoke(startScroll)
+                dragging = false; tapping = false; wake(); invalidate()
+            }
+            e.actionMasked == MotionEvent.ACTION_MOVE -> {
+                if (dragging) drag(e.y)
+                else if (tapping && kotlin.math.abs(e.y - downY) > 12 * density) tapping = false
+            }
+            e.actionMasked == MotionEvent.ACTION_UP -> {
+                if (tapping && e.eventTime - downAt < 350 && e.pointerCount == 1) {
+                    Perf.input("scrollbar")
+                    grab = thumbH / 2
+                    drag(e.y)
+                }
+                dragging = false; tapping = false; wake(); invalidate()
+            }
+            // a second finger on the rail: the touch is not a tap any more
+            e.actionMasked == MotionEvent.ACTION_POINTER_DOWN -> tapping = false
         }
         return true
     }

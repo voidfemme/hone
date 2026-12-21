@@ -232,7 +232,8 @@ class StripHost(context: Context) : LinearLayout(context) {
     /** A short note, gone after [ms] (an empty note clears it now). */
     fun status(text: String, ms: Long = 6000) {
         handler.removeCallbacks(clearStatus)
-        statusLine.text = text
+        // the same words again (the cursor carried along a line says so on every move) keep their timer fresh but aren't laid out again
+        if (statusLine.text.toString() != text) statusLine.text = text
         if (text.isNotEmpty()) handler.postDelayed(clearStatus, ms)
         refresh()
     }

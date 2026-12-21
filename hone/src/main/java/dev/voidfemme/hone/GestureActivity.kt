@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -46,6 +45,7 @@ import java.util.concurrent.TimeUnit
 class GestureActivity : ComponentActivity() {
 
     private lateinit var prefs: Prefs
+    private lateinit var controls: ScreenControls
     private var canvas: InkCanvas? = null
     private val strokes = ArrayList<InkStroke>()
     private var recognizedLast = false
@@ -81,6 +81,17 @@ class GestureActivity : ComponentActivity() {
         tally = Ui.mono(this, "", 13f)
         tagField = Ui.field(this, "", monospace = true).apply { hint = "any model tag" }
 
+        val analysis = AnalysisView(this).also { it.attach(live) }
+        // sliders and choices you place over this screen, setting the analysis's lines of hone.conf
+        controls = ScreenControls(this, "analysis", prefs, listOf("analysis-graphs", "analysis-harmonics", "analysis-window", "stroke-width")) { key ->
+            analysis.settingsChanged()
+            // the pen's width shows here at once, not only the next time the page opens
+            if (key == "stroke-width") canvas?.strokeWidth = Ui.dp(this, prefs.strokeWidthDp)
+        }
+        analysis.onSettings = { controls.refresh() }
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (!controls.back()) { isEnabled = false; onBackPressedDispatcher.onBackPressed() } }
+        })
         val quick = Ui.bar(this).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
             addView(Icons.button(context, "back", "Back") { finish() })
@@ -92,6 +103,8 @@ class GestureActivity : ComponentActivity() {
             addView(Ui.divider(context))
             addView(tagField, LinearLayout.LayoutParams(Ui.dpi(context, 190f), -2))
             addView(Ui.button(context, "Load") { load(tagField.text.toString().trim()) })
+            addView(Ui.divider(context))
+            addView(controls.key())
         }
 
         val side = LinearLayout(this).apply {
@@ -99,7 +112,7 @@ class GestureActivity : ComponentActivity() {
             val p = Ui.dpi(context, 16f)
             setPadding(p, p, p, p)
             addView(Ui.header(context, "Analysis"))
-            addView(AnalysisView(context).also { it.attach(live); analysisView = it })
+            addView(analysis.also { analysisView = it })
             addView(Ui.header(context, "Model"))
             addView(status)
             addView(Ui.header(context, "Latest"))
@@ -129,23 +142,18 @@ class GestureActivity : ComponentActivity() {
             val m = Ui.dpi(context, 12f)
             addView(sidePanel, FrameLayout.LayoutParams(Ui.dpi(context, 360f), -1, Gravity.END).apply { setMargins(m, m, m, m) })
         }
-        // the apparatus as calipers: pull its bars apart over a graph to read time, rate or harmonics
-        val apparatus = ApparatusDock.attach(content).apply {
-            ApparatusDock.measureAnalysis(this, { analysisView })
-        }
-        analysisView?.onRedrawn = { apparatus.invalidate() }
         val root = Ui.bar(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, 0)
             addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(quick) })
-            addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-            setOnApplyWindowInsetsListener { v, insets ->
-                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                v.setPadding(i.left, i.top, i.right, i.bottom)
-                WindowInsets.CONSUMED
-            }
+            addView(controls.wrap(content), LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        setContentView(root)
+        // the apparatus over the whole screen, so the tag field's cursor can come out of its slot too;
+        // and as calipers: pull its bars apart over a graph to read time, rate or harmonics
+        val (frame, apparatus) = ApparatusDock.around(root)
+        ApparatusDock.measureAnalysis(apparatus, { analysisView })
+        analysisView?.onRedrawn = { apparatus.invalidate() }
+        setContentView(frame)
 
         val c = InkCanvas.backends[prefs.backend.coerceIn(0, maxOf(0, InkCanvas.backends.lastIndex))].second(this)
         c.view.setBackgroundColor(Color.TRANSPARENT)

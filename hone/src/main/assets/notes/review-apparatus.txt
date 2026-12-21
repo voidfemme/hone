@@ -1,0 +1,18 @@
+title: Review: apparatus, controls, analysis
+# Review of the apparatus, controls and analysis
+A second look at the earlier work for bugs and missing pieces. The fixes are in this build. The rest is questions.
+## Fixed
+- Letting one wall go from D left the triangle at full length pointing up, past the edge of the page. [[apparatus-clearance|More]]
+- On Samples and Ink analysis the pen on the triangle turned the whole apparatus and lost your stroke. The pen now writes through it. [[apparatus-tools|More]]
+- Sliders could not reach their low end and stepped off their own grid: stroke width 0.5 became 0.6, and history half life 3 became 4. Steps now count from the low end, and both ends can be reached. [[controls|More]]
+- Pages of these notes added in later builds were never made after the second start, so the placed controls page never appeared. New pages now get made, and the hub gets a line for each at its end.
+- The stroke width control on Ink analysis now changes the pen there at once.
+- On paper, stretching the cursor said a letter size had been set when nothing changed.
+## Questions, with their defaults
+1. A resting palm can move the apparatus on the writing page, because it lies above the palm guard. Should fingers be ignored on it while the pen is touching the glass? Default: not changed yet.
+2. On Samples it is the other way round: while the pen hovers, a finger can't move the apparatus. Should both pages work the same way?
+3. The pen grabs the cursor from 14 dp away, and a press just under its tip starts a letter size stretch. Writing right after the caret can be caught. Should the pen get a smaller reach, and the stretch be for fingers only?
+4. Tapping in the text pulls the apparatus out of a ruler you set up and makes it the cursor. Should it only come from the tray or from cursor mode?
+5. Analysis graphs as pictures: hold a graph, then save it as a picture to put in a document or export. Build it?
+6. Analysis settings are hidden behind taps on the graphs. Should they be drawn as small labelled keys on the panel instead?
+7. hone.conf: which of these would make it easier? A control under every on or off and choice line, not only six. A mark on a bad line while you type, not only on save. A reset to default for each line. Search in the file.

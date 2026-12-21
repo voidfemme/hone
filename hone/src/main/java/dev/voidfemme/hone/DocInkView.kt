@@ -294,14 +294,22 @@ class DocInkView(context: Context) : View(context) {
             if (st.id in c.hidden || c.bottoms[i] < top - 20 || c.tops[i] > bottom + 20 || st.points.isEmpty()) continue
             // a picture: drawn into its frame, in full colour
             if (st.tags[Tags.KIND] == Tags.PICTURE) {
+                // the frame may be turned: the picture is drawn upright into it, then turned about its middle
+                val pf = dev.voidfemme.hone.core.FigureRotate.pictureFrame(st)
                 val xs = st.points.map { it.x }; val ys = st.points.map { it.y }
-                val dst = android.graphics.RectF(xs.min(), ys.min() - top, xs.max(), ys.max() - top)
+                val dst = if (pf != null) android.graphics.RectF(pf.cx - pf.w / 2, pf.cy - pf.h / 2 - top, pf.cx + pf.w / 2, pf.cy + pf.h / 2 - top)
+                    else android.graphics.RectF(xs.min(), ys.min() - top, xs.max(), ys.max() - top)
                 val bmp = st.tags[Tags.IMAGE]?.let { picture(it, dst.width().toInt(), dst.height().toInt()) }
-                if (bmp != null && cc != null) cc.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG).apply { if (st.id in c.faded) alpha = 0x60 })
-                else if (cc != null) {
-                    // not there (deleted, or not copied over): its frame, so the space shows
-                    pen.color = Ui.theme.ink; pen.alpha = 0x50; pen.strokeWidth = maxOf(c.width, 2f)
-                    cc.drawRect(dst, pen)
+                if (cc != null) {
+                    cc.save()
+                    if (pf != null && pf.angle != 0f) cc.rotate(Math.toDegrees(pf.angle.toDouble()).toFloat(), dst.centerX(), dst.centerY())
+                    if (bmp != null) cc.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG).apply { if (st.id in c.faded) alpha = 0x60 })
+                    else {
+                        // not there (deleted, or not copied over): its frame, so the space shows
+                        pen.color = Ui.theme.ink; pen.alpha = 0x50; pen.strokeWidth = maxOf(c.width, 2f)
+                        cc.drawRect(dst, pen)
+                    }
+                    cc.restore()
                 }
                 continue
             }

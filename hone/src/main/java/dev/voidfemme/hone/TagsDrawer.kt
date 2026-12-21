@@ -72,12 +72,13 @@ class TagsDrawer(context: Context) : FrameLayout(context) {
         writing.invalidate()
     }
 
-    /** Follows a pull of [px] from the top (a drag, so no animation); [settle] after the finger lets go. */
-    fun pull(px: Float) {
-        setOpenness((openness + px / full).coerceIn(0f, 1f))
+    /** Follows a pull, [px] drawn out from the top (a drag, so no animation); [settle] after the finger lets go. */
+    fun pullTo(px: Float) {
+        setOpenness((px / full).coerceIn(0f, 1f))
     }
 
-    fun settle() { if (openness > 0.35f) open() else close() }
+    /** Let go: it stays open only if it was drawn more than halfway out. */
+    fun settle() { if (openness > 0.5f) open() else if (openness > 0f) close() }
 
     fun open() = animateTo(1f)
 

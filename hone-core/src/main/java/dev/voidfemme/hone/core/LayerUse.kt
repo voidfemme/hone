@@ -74,6 +74,8 @@ fun Doc.changesLocked(after: Doc): Boolean {
     val locked = layers.filter { it.locked }.mapTo(HashSet()) { it.id }
     if (locked.isEmpty()) return false
     if (boxes.filter { layerOfBox(it) in locked } != after.boxes.filter { after.layerOfBox(it) in locked }) return true
+    // a locked layer's controls stay put (using one changes its value, which lives elsewhere)
+    if (controls.filter { layerOfControl(it) in locked } != after.controls.filter { after.layerOfControl(it) in locked }) return true
     if (meta.page != null || after.meta.page != null) {
         if (frames.filter { layerOfFrame(it) in locked } != after.frames.filter { after.layerOfFrame(it) in locked }) return true
     }

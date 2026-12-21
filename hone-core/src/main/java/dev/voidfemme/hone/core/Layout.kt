@@ -76,6 +76,12 @@ data class LayoutParams(
     val doodleHeight: Double = 4.0,
     /** Gap between strokes that starts a new word, in x-heights. */
     val wordGap: Double = 0.85,
+    /**
+     * The least the size unit can be, px: about 0.7 of the size you write (x-height). A
+     * piece made mostly of dots and crosses (late ones waiting with one word) has a tiny
+     * median stroke, and every mark then looked like a letter of its own, a stray ".".
+     */
+    val minUnit: Double = 0.0,
 )
 
 object Layout {
@@ -86,7 +92,7 @@ object Layout {
         if (rest.isEmpty()) return PageLayout(emptyList(), doodles, emptyList())
 
         val boxes = rest.associateWith { Box.of(it.points.vecs())!! }
-        val unit = sizeUnit(boxes.values.toList())
+        val unit = max(sizeUnit(boxes.values.toList()), params.minUnit)
 
         val unsure = ArrayList<InkStroke>()
         val main = ArrayList<InkStroke>()

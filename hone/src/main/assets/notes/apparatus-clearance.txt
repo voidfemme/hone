@@ -1,0 +1,18 @@
+title: Apparatus: triangle clear of the bars
+# Triangle clear of the bars
+## Built
+- The triangle never touches a bar. It always keeps a gap of 3 units, which grows and shrinks with the apparatus.
+- In C, with one bar on a wall, the triangle locks pointing straight up the bars. It used to lie across the free bar.
+- In D the triangle can't be turned or pulled out into the bars on the walls. It stops a gap short.
+- A bar pulled in stops at the gap, and a bar only lays itself flat on a wall if the triangle still clears it.
+- In cursor mode a small gap sits between the triangle and the bar.
+- When the calipers let go of the walls, the triangle swings back to where it rests. It used to stay stuck.
+- The pen never moves the bars, in any state. Fingers and the mouse still do. A pen press on a bar goes to the page.
+- Fixed in the review: letting one wall go from D left the triangle pointing up at its full length, so it could stick out past the edge of the page. Now it pulls in to fit, as it does when C starts.
+## Questions, with their defaults
+1. Should the free triangle in B rest pointing up too, or only in C? Default: up in C, down at rest.
+2. Gap of 3 units. Bigger or smaller? Default: 3.
+3. In D, may the triangle flip through the bars to the other side? Default: no.
+4. Should the cursor's gap be bigger than 3 units, so it doesn't read as touching at text size? Default: 3.
+5. Should the pen move bars outside C and D? Default: never.
+6. Should the mouse act like the pen on a desktop? Default: no, the mouse moves bars.

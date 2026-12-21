@@ -33,6 +33,7 @@ class HeldWordsReplayTest {
         /** Whether "far from the waiting ink" is measured at the size you write (true) or the document's letter size. */
         val writtenSize: Boolean,
         val markWaitMs: Long = 700,
+        val floor: Double = 0.0,
     )
 
     private class Tally { var with = 0; var late = 0; var wrong = 0; var alone = 0; var commits = 0; var maxWait = 0
@@ -117,7 +118,7 @@ class HeldWordsReplayTest {
         fun take(ink: List<InkStroke>) {
             if (ink.isEmpty()) return
             t.commits++
-            val layout = Layout.analyze(ink)
+            val layout = Layout.analyze(ink, LayoutParams(minUnit = p.floor * xh))
             val groupOf = HashMap<Long, WordGroup>()
             for (g in layout.words) for (id in g.ids) groupOf[id] = g
             for (s in ink) {
@@ -127,6 +128,20 @@ class HeldWordsReplayTest {
                 // the word the mark landed in: whose letters most of that group's letters are
                 val owner = g?.main?.filter { !byId.getValue(it.id).mark }?.map { byId.getValue(it.id).word }
                     ?.groupingBy { it }?.eachCount()?.maxByOrNull { it.value }?.key
+                if (p.name.contains("built in")) System.getenv("HONE_REPLAY_SIZES")?.let { path ->
+                    val mb = Box.of(s.points.vecs())!!
+                    java.io.File(path).appendText("%s\t%.3f\t%.3f\t%d\t%d\n".format(if (owner == st.word) "ok" else "bad", mb.width / xh, mb.height / xh, s.points.size, s.durationMs))
+                }
+                if (owner != st.word && p.name.contains("built in")) System.getenv("HONE_REPLAY_DEBUG")?.let { path ->
+                    val mb = Box.of(s.points.vecs())!!
+                    val wb = Box.of(doc.filter { !it.mark && it.word == st.word }.flatMap { it.s.points.vecs() })
+                    val sameBatch = ink.any { byId.getValue(it.id).let { o -> !o.mark && o.word == st.word } }
+                    val line = "%s\tmark %.2f x %.2f xh\tdx %s\tdy %s\tword in batch %s\ttimeFromWordEnd %d ms\tstrokesInGroup %d\tunsure %s\tunit/xh %.2f\tinkStrokes %d".format(
+                        if (g == null || g.main.all { byId.getValue(it.id).mark }) "alone" else "wrong", mb.width / xh, mb.height / xh,
+                        wb?.let { "%.2f".format((mb.centerX - wb.centerX) / xh) }, wb?.let { "%.2f".format((mb.centerY - wb.minY) / xh) }, sameBatch,
+                        st.start - (doc.filter { !it.mark && it.word == st.word }.maxOfOrNull { it.end } ?: 0L), g?.main?.size ?: 0, layout.unsure.any { it.id == s.id }, Layout.sizeUnit(ink.filter { it.points.isNotEmpty() }.map { Box.of(it.points.vecs())!! }) / xh, ink.size)
+                    java.io.File(path).appendText(line + "\n")
+                }
                 if (owner == st.word) t.with++ else if (g == null || g.main.all { byId.getValue(it.id).mark }) t.alone++ else t.wrong++
             }
             for (s in ink) { val st = byId.getValue(s.id); if (!st.mark) committedWords.add(st.word) }
@@ -187,6 +202,10 @@ class HeldWordsReplayTest {
             Policy("hold 3, 10 s pause", 3, 10000, true),
             Policy("hold 4, 5 s pause", 4, 5000, true),
             Policy("hold 3, 5 s, no mark wait", 3, 5000, true, 0),
+            Policy("hold 3, 5 s + size floor 0.5", 3, 5000, true, floor = 0.5),
+            Policy("hold 3, 5 s + size floor 0.7", 3, 5000, true, floor = 0.7),
+            Policy("hold 3, 5 s + size floor 0.9 (built in)", 3, 5000, true, floor = 0.9),
+            Policy("hold 3, 5 s + size floor 1.1", 3, 5000, true, floor = 1.1),
         )
         val report = StringBuilder()
         report.appendLine("$dropped marks left out: added by hand later, or saved with a word written more than 30 s away from them")

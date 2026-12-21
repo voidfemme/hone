@@ -1,0 +1,11 @@
+title: Select all
+# Select all
+## Built
+- A select all key in the ink strip, after write and select, and All in the selection strip's first row, so you can grow a selection.
+- It picks every word and drawing that is laid out: all the pages of a page layout, boxes and tables. Words on locked layers are left out, and hidden layers are never picked.
+- An empty document says there is nothing to select.
+## Left out
+- Placed controls are not part of a selection. Pick them up one at a time.
+- Words still held on screen, waiting for a late dot or cross, are not in the document yet, so they are not picked.
+## Questions, with their defaults
+1. Should select all also pick placed controls? Default: no.

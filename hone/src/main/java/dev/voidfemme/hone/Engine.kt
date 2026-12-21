@@ -9,6 +9,7 @@ import dev.voidfemme.hone.core.Cleanup
 import dev.voidfemme.hone.core.FlowBox
 import dev.voidfemme.hone.core.shownReading
 import dev.voidfemme.hone.core.Spelling
+import dev.voidfemme.hone.core.Dashes
 import dev.voidfemme.hone.core.Lists
 import dev.voidfemme.hone.core.LeadIn
 import dev.voidfemme.hone.core.PromptWords
@@ -413,10 +414,13 @@ class Engine private constructor(context: Context) {
         val textOf = HashMap<Long, String?>()
         for (w in order) textOf[w.id] = w.text?.text
         val starts = HashSet<Long>()
+        val afterAuto = HashSet<Long>()
         val ends = HashSet<Long>()
         for (p in doc.paragraphs) {
             val ws = p.items.filterIsInstance<DocWord>()
             ws.firstOrNull()?.let { starts.add(it.id) }
+            // after the bullet or number the app wrote for you: a dash you write is that line's own bullet
+            if (ws.size >= 2 && ws[0].main.any { it.tags[Tags.AUTO_MARKER] == "1" }) afterAuto.add(ws[1].id)
             ws.lastOrNull()?.let { ends.add(it.id) }
         }
         val vocab = vocabulary()
@@ -427,6 +431,8 @@ class Engine private constructor(context: Context) {
         /** The numbered list item the last paragraph started with, if it did: its number says the next one's. */
         var listMarker: Lists.Marker? = null
         val numbered = HashSet<Long>()
+        /** The bullet the last paragraph started with, if it did: a dash starting the next one is the same. */
+        var bulletMarker: String? = null
         /** Words whose readings differ only in punctuation or capitals: looked at again once their neighbours are read. */
         class Again(val i: Int, val scored: List<Reader.Scored>, val guessed: Set<String>)
         val again = ArrayList<Again>()
@@ -485,7 +491,7 @@ class Engine private constructor(context: Context) {
                     // nor do spelling guesses, nor a list number that was read as a letter ("t." for "1.")
                     val guess = choice.reading.text in guessed
                     val misreadNumber = w.id in starts && Lists.repairNumber(choice.reading.text, listMarker) != choice.reading.text
-                    if (learn && choice.sure && w.metrics.confident && w.repaired == null && !guess && !misreadNumber && w.group.strokes.none { it.isSyntheticStroke() }) {
+                    if (learn && choice.sure && w.metrics.confident && w.repaired == null && !guess && !misreadNumber && !Dashes.isDash(g.strokes, g.minor, w.metrics.xHeight) && w.group.strokes.none { it.isSyntheticStroke() }) {
                         val used = choice.ink ?: ink
                         val (ls, ws) = Perf.part("samples") { samplesFrom(used, choice.alignment, doc.id, confirmed = false, minor = used.marks ?: g.minor) }
                         newLetters.addAll(ls); ws?.let { newWords.add(it) }
@@ -506,6 +512,15 @@ class Engine private constructor(context: Context) {
                 }
                 listMarker = fixed?.let { Lists.marker(it) }?.takeIf { it.kind == Lists.Kind.NUMBER }
             }
+            // a lone flat stroke is a dash, whatever the reader made of it ("l", "1", nothing): a bullet at the start of a paragraph
+            if (known == null) {
+                val dash = Dashes.repair(info.text, w.group.strokes, w.group.minor, w.metrics.xHeight, w.id in starts || w.id in afterAuto, bulletMarker)
+                if (dash != null) {
+                    info = WordText(dash, "en-US", 0.0, unsure = false, alts = info.alts)
+                    Perf.current()?.put("dashes", ((Perf.current()?.fields?.get("dashes") as? Int) ?: 0) + 1)
+                }
+            }
+            if (w.id in starts) bulletMarker = info.text?.let { Lists.marker(it) }?.takeIf { it.kind == Lists.Kind.BULLET }?.style
             if (known == null) out[w.id] = info
             textOf[w.id] = info.text
             info.text?.let { t ->

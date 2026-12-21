@@ -221,6 +221,8 @@ class PageStore(root: File) {
                     if (m.isNull("page")) null else dev.voidfemme.hone.core.PageSetup.decode(m.optString("page", "")),
                     // layers, bottom first (absent: Text and Drawings)
                     dev.voidfemme.hone.core.Layers.decode(if (m.isNull("layers")) null else m.optString("layers", "")),
+                    // values its controls set, by name
+                    dev.voidfemme.hone.core.PageValues.decode(if (m.isNull("values")) null else m.optString("values", "")),
                 )
             } ?: DocMeta(),
             (root.optJSONArray("frames") ?: JSONArray()).let { fs ->
@@ -230,6 +232,8 @@ class PageStore(root: File) {
                         f.optInt("layer", dev.voidfemme.hone.core.Layers.TEXT), f.optInt("z", 0))
                 }
             },
+            // sliders, switches and the like placed on it
+            dev.voidfemme.hone.core.ControlCodec.decode(if (root.isNull("controls")) null else root.optString("controls", "")),
         ).withLayersNormalized()
     }
 
@@ -299,6 +303,8 @@ class PageStore(root: File) {
                 }
                 sb.append("]")
             }
+            // sliders, switches and the like placed on it (one a line)
+            if (doc.controls.isNotEmpty()) { sb.append(",\"controls\":"); str(sb, dev.voidfemme.hone.core.ControlCodec.encode(doc.controls)) }
             // what you've said about it: title, tags, notes
             val m = doc.meta
             sb.append(",\"meta\":{\"title\":"); str(sb, m.title)
@@ -311,6 +317,8 @@ class PageStore(root: File) {
             m.page?.let { sb.append(",\"page\":"); str(sb, it.encode()) }
             // layers, bottom first (absent: the usual Text and Drawings)
             if (m.layers.isNotEmpty()) { sb.append(",\"layers\":"); str(sb, dev.voidfemme.hone.core.Layers.encode(m.layers)) }
+            // values its controls set (absent: none)
+            if (m.values.isNotEmpty()) { sb.append(",\"values\":"); str(sb, dev.voidfemme.hone.core.PageValues.encode(m.values)) }
             sb.append("}}")
         }
         Perf.current()?.put("bytes", sb.length)
@@ -379,7 +387,9 @@ class PageStore(root: File) {
                     sb.append("{\"type\":\"figure\",\"id\":").append(item.id)
                     sb.append(",\"ink\":").append(inkJson(item.id, "figure", item.strokes))
                     sb.append(",\"wrap\":"); str(sb, item.wrap.tag)
-                    sb.append(",\"scale\":").append(fin(item.scale)).append('}')
+                    sb.append(",\"scale\":").append(fin(item.scale))
+                    item.link?.let { sb.append(",\"link\":"); str(sb, it) }
+                    sb.append('}')
                 }
                 is DocTable -> {
                     // a table: your lines, the grid they make, and each cell's words
@@ -550,7 +560,8 @@ class PageStore(root: File) {
                     o.optJSONObject("style")?.let { style(it) } ?: WordStyle.NONE,
                 )
             }
-            "figure" -> DocFigure(o.getLong("id"), strokes(o.opt("ink")), Wrap.of(o.optString("wrap")), o.optDouble("scale", 1.0))
+            "figure" -> DocFigure(o.getLong("id"), strokes(o.opt("ink")), Wrap.of(o.optString("wrap")), o.optDouble("scale", 1.0),
+                if (o.isNull("link")) null else o.optString("link").takeIf { it.isNotEmpty() })
             "table" -> {
                 fun nums(a: JSONArray) = (0 until a.length()).map { a.getDouble(it) }
                 val grid = TableGrid(nums(o.getJSONArray("cols")), nums(o.getJSONArray("rows")))

@@ -1,0 +1,17 @@
+title: The apparatus as every cursor
+# The apparatus as every cursor
+## Built
+- Every text field gets the apparatus as its cursor: the hone.conf page, find, search, the library's search, rename, tags and the rest.
+- When a field takes the focus the apparatus comes out of the tray, or across from the page's caret, and folds down at the field's caret. The field's own caret and its teardrop handle are hidden.
+- Carry the cursor to move the caret. Hold it for cut, copy, paste, the word and select all. Draw its foot up or down to size the text. Tap it, or carry it home, to put it away.
+- The red dot's tap goes into the settings file while one is open, not the page under it.
+- The page's typing bar keeps no cursor of its own: its words land at the page's caret, where the apparatus already is.
+## Left out
+- System dialogs live in a window of their own, so their fields keep the system caret.
+## Questions, with their defaults
+1. Opening a settings file puts the cursor at the top at once, without the keyboard. Or leave it in the tray until you tap the text? Default: at the top.
+2. The cursor is as tall as a field's line, at least 12 dp, about 19 dp in small fields. A taller minimum? Default: the line height.
+3. Should the library's dialogs become docked sheets so the apparatus works there too? Default: left as system dialogs.
+4. The library and gesture pages show the slot square, and the apparatus can be a ruler there. Or a cursor only apparatus that hides when no field has focus? Default: the slot.
+5. Holding the cursor shows the system's floating bar. Or the same keys in the tray's strip? Default: the system's bar.
+6. Drawing the foot sizes the text in every field, but it is only remembered for the settings files. Remember it everywhere? Default: settings files only.

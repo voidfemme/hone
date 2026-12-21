@@ -76,7 +76,9 @@ class MeasureTest {
         e.drawsInk = false
         val tri = e.kin.triangleVertices(e.currentPose())
         val c = Vec2(tri.map { it.x }.average().toFloat(), tri.map { it.y }.average().toFloat())
-        drag(c, c + Vec2(60f, 40f), device = InputDevice.STYLUS)
+        // the pen doesn't take hold of the triangle at all there: it writes on the page under it
+        assertTrue(!e.pointerDown(c, InputDevice.STYLUS), "the pen falls through")
+        repeat(30) { e.step() }
         assertTrue(e.ink.strokes.isEmpty(), "no ink")
     }
 }

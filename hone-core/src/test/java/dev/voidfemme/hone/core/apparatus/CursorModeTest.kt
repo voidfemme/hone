@@ -71,15 +71,18 @@ class CursorModeTest {
         deploy()
         val g = barGrabPoint(1)
         drag(g, g + Vec2(40f, 0f))
-        val ext = e.bars.map { it.ext.value }
-        val triExt = e.triExt.value
+        // voidfemme (12/20): with a bar out, a tap puts it away (State A, mid-page), the next makes the cursor,
+        // and the cursor's tap comes back to State A by the short way, not to the pose it had
+        tap(e.pivot.value)
+        assertEquals(Mode.A, e.mode)
         tap(e.pivot.value)
         assertEquals(Mode.CURSOR, e.mode)
         tap(e.pivot.value)
-        assertEquals(Mode.B1, e.mode)
-        assertEquals(ext[0], e.bars[0].ext.value, 0.5f)
-        assertEquals(ext[1], e.bars[1].ext.value, 0.5f)
-        assertEquals(triExt, e.triExt.value, 0.5f)
+        assertEquals(Mode.A, e.mode)
+        assertTrue(e.parked)
+        assertEquals(0f, e.bars[0].ext.value, 0.5f)
+        assertEquals(0f, e.bars[1].ext.value, 0.5f)
+        assertEquals(0f, e.triExt.value, 0.5f)
         assertEquals(1f, e.currentPose().size)
         assertEquals(0f, e.currentPose().close)
     }
@@ -91,7 +94,7 @@ class CursorModeTest {
         assertEquals(Mode.CURSOR, e.mode)
         assertEquals(300f, e.pivot.value.x, 1f)
         assertTrue(tap(e.pivot.value))
-        assertEquals(Mode.B, e.mode)
+        assertEquals(Mode.A, e.mode)
     }
 
     @org.junit.Test fun cursorHasAGenerousTouchTarget() {
@@ -100,7 +103,7 @@ class CursorModeTest {
         assertTrue(e.pointerDown(e.pivot.value + Vec2(10f, 5f), InputDevice.MOUSE))
         e.pointerUp()
         settle()
-        assertEquals(Mode.B, e.mode)
+        assertEquals(Mode.A, e.mode)      // back to State A (folded, mid-page)
         tap(e.pivot.value)
         assertFalse(e.pointerDown(e.pivot.value + Vec2(80f, 0f), InputDevice.MOUSE))
     }
@@ -133,10 +136,12 @@ class CursorModeTest {
         drag(g, Vec2(bounds.right + 50f, g.y))
         assertEquals(Mode.C, e.mode)
         tap(e.pivot.value)
-        assertEquals(Mode.CURSOR, e.mode)
+        assertEquals(Mode.A, e.mode)        // pulled out: a tap puts it away
         assertTrue(e.bars.none { it.anchored })
         tap(e.pivot.value)
-        assertTrue(e.mode == Mode.B1 || e.mode == Mode.B)
+        assertEquals(Mode.CURSOR, e.mode)
+        tap(e.pivot.value)
+        assertEquals(Mode.A, e.mode)
     }
 
     @org.junit.Test fun stylusTapInStateCDrawsInsteadOfToggling() {

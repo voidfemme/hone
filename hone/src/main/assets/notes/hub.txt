@@ -4,7 +4,9 @@ These notes came with the app. They say what was built, what was left out, and w
 ## Start here
 - [[changelog|What changed]] in one list
 - [[questions|All the questions]] in one place
+- [[review-apparatus|Review of the apparatus, controls and analysis]]
 ## One page for each piece of work
+- [[controls|Placed controls]]
 - [[tray|The tray]]
 - [[wiki|The Index and search]]
 - [[tags|Tags drawer and export]]
@@ -18,6 +20,10 @@ These notes came with the app. They say what was built, what was left out, and w
 - [[stylus|Stylus and palm]]
 - [[apparatus|The apparatus]]
 - [[apparatus-port|The apparatus in the app]]
+- [[apparatus-clearance|Triangle clear of the bars]]
+- [[apparatus-tools|The apparatus as a ruler]]
+- [[cursor-everywhere|The apparatus as every cursor]]
+- [[select-all|Select all]]
 - [[bauhaus|The Bauhaus look]]
 - [[triage|Quick fixes]]
 Nothing here has been tried on a tablet yet. If something is wrong, write it on the page and say so.

@@ -1,0 +1,21 @@
+title: Apparatus as a ruler
+# The apparatus as a ruler
+## Built
+- Samples and Ink analysis have the apparatus too. It rests folded in a hairline square at the bottom left. Pull it out by the red pivot.
+- The red dot keeps its one job. On these pages its tap puts the cursor in a text field if there is one, and does nothing if there isn't.
+- The pen never draws with it here, and never moves the bars. Fixed in the review: the pen on the triangle used to turn the whole apparatus and lose your stroke. Now the pen writes straight through it.
+- Calipers: out and free, the inner faces of the two bars are the jaws. Lay them over a graph and pull a bar out with a finger. Red hairlines run along both jaws.
+- On the time graphs and the rhythm graph the reading is a time and a rate, like 0.42 s and 2.4 Hz. On the Fourier bars it is a run of harmonics.
+- On Samples the bars carry the size guides at your letter size: notches on the bars and faint lines between them for descender, baseline, x height and ascender. Elsewhere on Samples the jaws read the gap in x heights.
+## Proposed, not built
+- Tables: the triangle's edge as a straightedge that snaps to a table's lines.
+- Letter boundaries: close the jaws around a letter in the Check view to set where it starts and ends.
+## Questions, with their defaults
+1. Measure between the inner faces, the centre lines or the outer faces? Default: inner faces.
+2. Should the baseline sit on the pivot's line? Default: descender at the bars' feet.
+3. Should the triangle tuck up while size guides show? Default: no.
+4. Size guides on the writing page too? Default: off.
+5. Calipers on the writing page, in x heights or mm on paper? Default: off.
+6. Build the straightedge for tables? Default: waiting on you.
+7. Should the jaws snap letter boundaries, or only show hairlines? Default: waiting on you.
+8. A hairline square for the slot, or a tray strip like the writing page? Default: the square.

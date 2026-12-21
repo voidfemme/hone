@@ -99,13 +99,27 @@ class AnalysisView(context: Context) : View(context) {
     private var overall: Rhythm? = null
     private var dirty = true
 
+    // what it shows is three lines of hone.conf (analysis-graphs, -harmonics, -window): a tap here or a control sets them
+    private val prefs = Prefs(context)
     /** 0: x and y; 1: speed. */
-    private var channel = 0
-    private val harmonicChoices = intArrayOf(2, 4, 8, 16)
-    private var harmonicPick = 2
+    private val channel: Int get() = if (prefs.sp.getInt(CHANNEL, 0) == 1) 1 else 0
+    private val harmonics: Int get() = prefs.sp.getInt(HARMONICS, 8).takeIf { it in HARMONIC_CHOICES } ?: 8
 
     /** Seconds of the most recent writing to show in the time graphs. */
-    var windowS = 4.0
+    val windowS: Double get() = prefs.sp.getFloat(WINDOW, 4f).toDouble().coerceIn(1.0, 20.0)
+
+    /** Told when a tap here changed one of its settings (so controls showing it follow). */
+    var onSettings: (() -> Unit)? = null
+
+    /** A setting it shows changed (from a control): drawn again. */
+    fun settingsChanged() { dirty = true; invalidate() }
+
+    companion object {
+        const val CHANNEL = "analysisChannel"
+        const val HARMONICS = "analysisHarmonics"
+        const val WINDOW = "analysisWindowS"
+        val HARMONIC_CHOICES = listOf(2, 4, 8, 16)
+    }
 
     /**
      * What each graph shows, where, as last drawn (this view's px), so the apparatus can be laid
@@ -257,7 +271,7 @@ class AnalysisView(context: Context) : View(context) {
         }
 
         // ---- Fourier: spectrum bars on the left, rebuilt ink on the right ----
-        val k = harmonicChoices[harmonicPick]
+        val k = harmonics
         val s = spectrum
         val ft = top + 4 * d
         c.drawText(if (s == null) "Fourier: write something" else String.format(Locale.ROOT, "Fourier   first %d hold %.0f%% of the shape   (tap)", k, 100 * s.energyUpTo(k)), pad, ft + 11 * d, label)
@@ -332,7 +346,10 @@ class AnalysisView(context: Context) : View(context) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_UP) {
             // the graphs switch channel; the Fourier part changes how many harmonics rebuild the ink
-            if (e.y < 3 * 91 * d) channel = 1 - channel else harmonicPick = (harmonicPick + 1) % harmonicChoices.size
+            // (through hone.conf, so the file and any control showing them agree)
+            if (e.y < 3 * 91 * d) HoneConf.setLive(context.filesDir, prefs, "analysis-graphs", if (channel == 0) "speed" else "position")
+            else HoneConf.setLive(context.filesDir, prefs, "analysis-harmonics", HARMONIC_CHOICES[(HARMONIC_CHOICES.indexOf(harmonics) + 1) % HARMONIC_CHOICES.size].toString())
+            onSettings?.invoke()
             dirty = true
             invalidate()
         }

@@ -12,6 +12,9 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.widget.EditText
 import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.apparatus.ApparatusConfig
 import dev.voidfemme.hone.core.apparatus.ApparatusEngine
@@ -72,6 +75,20 @@ class ApparatusLayer(context: Context) : View(context) {
     var onCursorStretch: ((ratio: Float, done: Boolean) -> Unit)? = null
     /** A line the apparatus drew (pen on the triangle or the carriage), in this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
+
+    // ---------- voidfemme's notes, 12/20: the red dot's menu, typed width, two-finger resize ----------
+
+    /** The red dot held still (not the cursor): the apparatus's menu, at [at] (this view's px). */
+    var onApparatusHold: ((at: PointF) -> Unit)? = null
+    /** A tap on the folded apparatus's body (not its red dot), in the tray or parked on the page: type a width. */
+    var onFoldedTap: (() -> Unit)? = null
+    /** A tap on the calipers' reading: type a width. */
+    var onReadoutTap: (() -> Unit)? = null
+    /**
+     * The calipers read from one bar's outer face to the other's (the document page), rather than
+     * between their inner faces (the graphs on Samples and Ink analysis).
+     */
+    var outerJaws = false
 
     // ---------- off the writing page: a ruler (see ApparatusDock) ----------
 
@@ -157,10 +174,16 @@ class ApparatusLayer(context: Context) : View(context) {
         super.onAttachedToWindow()
         // the page or the bars can change size without this view moving (the keyboard, a panel)
         viewTreeObserver.addOnGlobalLayoutListener(relayout)
+        viewTreeObserver.addOnGlobalFocusChangeListener(focusWatch)
+        viewTreeObserver.addOnPreDrawListener(drawWatch)
     }
 
     override fun onDetachedFromWindow() {
         viewTreeObserver.removeOnGlobalLayoutListener(relayout)
+        viewTreeObserver.removeOnGlobalFocusChangeListener(focusWatch)
+        viewTreeObserver.removeOnPreDrawListener(drawWatch)
+        field?.let { unwatch(it) }
+        field = null
         Choreographer.getInstance().removeFrameCallback(frame)
         running = false
         removeCallbacks(hold)
@@ -170,6 +193,8 @@ class ApparatusLayer(context: Context) : View(context) {
     private val finished = ArrayList<List<Vec2>>()
 
     init {
+        // it can hold the focus when a field lets the cursor go, so no other field takes it; it shows no focus mark
+        defaultFocusHighlightEnabled = false
         engine.ink.onStrokeEnd = { pts -> finished += pts.toList() }
     }
 
@@ -217,17 +242,18 @@ class ApparatusLayer(context: Context) : View(context) {
 
     /** The host's caret came or went (Back, Remove cursor, a tap in the text…). */
     fun caretChanged(hasCaret: Boolean) {
+        if (field != null) { wake(); return }      // a text field has the cursor; the page's caret waits its turn
         if (hasCaret && !engine.cursorEntering) { engine.enterCursorMode(); snapToCaret = false }
         else if (!hasCaret && engine.cursorEntering) engine.goHome()
         wake()
     }
 
-    private fun followingCaret() = engine.cursorEntering && !engine.isHeld && caretRect() != null &&
+    private fun followingCaret() = engine.cursorEntering && !engine.isHeld && caretNow() != null &&
         engine.pivot.value.distanceTo(engine.pivot.target) > 0.05f
 
     private fun followCaret() {
         if (!engine.cursorEntering || engine.isHeld) return
-        val c = caretRect() ?: return
+        val c = caretNow() ?: return
         // while it's being stretched the finger sets its height; the text catches up
         if (stretching) engine.setTextHeight(stretchHeight / density) else engine.setTextHeight(c.height() / density)
         val at = engine.cursorPivotFor(Vec2(c.left / density, c.top / density))
@@ -235,21 +261,319 @@ class ApparatusLayer(context: Context) : View(context) {
         snapToCaret = false
     }
 
+    // ---------- text fields: the cursor in every text box ----------
+    //
+    // Any text field in this window (a settings file opened as a page, find, search, rename,
+    // tags, details, links…) gets the apparatus as its cursor: when the field takes focus the
+    // apparatus leaves the tray (or crosses from the page's caret) and folds down at the field's
+    // caret, the field's own caret and its teardrop handle are hidden, and the cursor follows
+    // typing, taps and scrolling. Carry the cursor to move the caret, hold it for cut, copy and
+    // paste, draw its foot to size the text, tap it or carry it home to put it away. Fields in a
+    // separate window (system dialogs) can't be reached from here and keep their own caret.
+
+    /**
+     * Whether the host has text of its own to put the cursor in (the document's page). When it
+     * hasn't (Samples, the sample library, or the page while a settings file covers it), the red
+     * dot's tap goes into the nearest text field, and does nothing if there's none.
+     */
+    var hostCursor: () -> Boolean = { true }
+    /** A field's text was sized by drawing the cursor's foot: [px] is its new text size. */
+    var onFieldTextSize: ((field: EditText, px: Float) -> Unit)? = null
+
+    /** The text field whose cursor the apparatus is now, or null (then it's the host's caret, if any). */
+    var field: EditText? = null
+        private set
+
+    private val focusWatch = ViewTreeObserver.OnGlobalFocusChangeListener { _, now -> focusMoved(now) }
+    private var lastField = RectF()
+    private var lastScroll = 0L
+    private val drawWatch = ViewTreeObserver.OnPreDrawListener {
+        field?.let { f ->
+            // a focused field taken away (its sheet closed) doesn't always say so
+            if (!f.isAttachedToWindow || !f.isFocused) post { focusMoved(rootView.findFocus()) }
+            else {
+                val c = fieldCaret(f)
+                val scroll = (f.scrollX.toLong() shl 32) or (f.scrollY.toLong() and 0xffffffffL)
+                if (c != null && c != lastField) {
+                    // the field scrolled under it: jump with the text, as on the page
+                    if (scroll != lastScroll) snapToCaret = true
+                    lastField = c
+                    wake()
+                }
+                lastScroll = scroll
+            }
+        }
+        true
+    }
+    /** The caret moved without a redraw (the field's own caret is hidden, so it may not draw). */
+    private val selectionWatch = object : android.text.SpanWatcher {
+        override fun onSpanAdded(text: android.text.Spannable, what: Any, start: Int, end: Int) = moved(what)
+        override fun onSpanRemoved(text: android.text.Spannable, what: Any, start: Int, end: Int) = moved(what)
+        override fun onSpanChanged(text: android.text.Spannable, what: Any, os: Int, oe: Int, ns: Int, ne: Int) = moved(what)
+        private fun moved(what: Any) { if (what === android.text.Selection.SELECTION_END || what === android.text.Selection.SELECTION_START) wake() }
+    }
+    /** setText swaps the field's text for a new one: watch that one instead. */
+    private val textWatch = object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun afterTextChanged(e: android.text.Editable) {
+            if (e.getSpans(0, e.length, android.text.SpanWatcher::class.java).none { it === selectionWatch }) watchSelection(e)
+            wake()
+        }
+    }
+
+    private fun watchSelection(e: android.text.Editable) {
+        e.setSpan(selectionWatch, 0, e.length, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+    }
+
+    private fun watch(f: EditText) {
+        f.text?.let { watchSelection(it) }
+        f.addTextChangedListener(textWatch)
+    }
+
+    private fun unwatch(f: EditText) {
+        f.text?.removeSpan(selectionWatch)
+        f.removeTextChangedListener(textWatch)
+    }
+
+    /** The caret: in the field that has it, if one does, otherwise the host's. */
+    private fun caretNow(): RectF? = field.let { f -> if (f != null) fieldCaret(f) else caretRect() }
+
+    /** Focus went to [now]: a text field takes the cursor; anything else gives it back. */
+    private fun focusMoved(now: View?) {
+        // a field with its own caret: the apparatus stays just as it is
+        if (now != null && ownCursor.containsKey(now)) return
+        val f = (now as? EditText)?.takeIf { !leftAlone.containsKey(it) && it.isAttachedToWindow }
+        if (f === field) return
+        field?.let { unwatch(it) }
+        field = f
+        if (engine.bounds == null) refreshBounds()
+        if (f != null) {
+            // its own caret (and the teardrop handle that goes with it) stays hidden: the apparatus is the caret
+            f.isCursorVisible = false
+            watch(f)
+            lastField = RectF(); lastScroll = 0L
+            snapToCaret = false
+            engine.enterCursorMode()      // out of the tray, or across from wherever the cursor was
+        } else if (!puttingAway) {
+            // back to the page's caret if it has one; otherwise home to the tray
+            if (caretRect() != null) engine.enterCursorMode() else if (engine.cursorEntering) engine.goHome()
+        }
+        wake()
+    }
+
+    /** Where [f]'s caret (the end of its selection) is, in this view's px, or null while it's scrolled out of sight. */
+    private fun fieldCaret(f: EditText): RectF? {
+        if (!f.isAttachedToWindow || !f.isShown) return null
+        val lay = f.layout ?: return null
+        val off = f.selectionEnd.takeIf { it >= 0 } ?: return null
+        val line = lay.getLineForOffset(off)
+        // getTotalPaddingTop includes the shift for gravity (a single line centred in a tall field)
+        val x = lay.getPrimaryHorizontal(off) + f.totalPaddingLeft - f.scrollX
+        val top = lay.getLineTop(line) + f.totalPaddingTop - f.scrollY.toFloat()
+        val bottom = lay.getLineBottom(line) + f.totalPaddingTop - f.scrollY.toFloat()
+        val seen = android.graphics.Rect()
+        if (!f.getLocalVisibleRect(seen)) return null
+        val slack = 2f * density
+        if (x < seen.left - slack || x > seen.right + slack || bottom < seen.top || top > seen.bottom) return null
+        val o = rectOf(f)
+        // never smaller than a small line of text
+        val h = maxOf(bottom - top, 12f * density)
+        val mid = (top + bottom) / 2f
+        return RectF(o.left + x, o.top + mid - h / 2f, o.left + x, o.top + mid + h / 2f)
+    }
+
+    /** Every text field in this window that could take the cursor now. */
+    private fun fields(): List<EditText> = ArrayList<EditText>().also { collect(rootView, it) }
+
+    private fun collect(v: View, out: MutableList<EditText>) {
+        if (v.visibility != VISIBLE) return
+        if (v is EditText) {
+            if (v.isEnabled && v.isFocusable && v.width > 0 && !leftAlone.containsKey(v) && v.getGlobalVisibleRect(android.graphics.Rect())) out += v
+            return
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i), out)
+    }
+
+    /** The field under [at] (this view's px), the topmost if they overlap. */
+    private fun fieldAt(at: PointF): EditText? = fields().lastOrNull { rectOf(it).contains(at.x, at.y) }
+
+    private fun nearestField(at: PointF): EditText? = fields().minByOrNull { f ->
+        val r = rectOf(f)
+        kotlin.math.hypot(at.x - at.x.coerceIn(r.left, r.right), at.y - at.y.coerceIn(r.top, r.bottom))
+    }
+
+    /** The caret in [f] to the text nearest [at] (this view's px). */
+    private fun caretTo(f: EditText, at: PointF) {
+        val p = pointIn(f, at)
+        val off = f.getOffsetForPosition(p.x, p.y)
+        if (off >= 0) f.setSelection(off.coerceIn(0, f.length()))
+    }
+
+    /** The cursor goes into [f] at [at], and the keyboard comes up for it. */
+    private fun putInto(f: EditText, at: PointF) {
+        f.requestFocus()
+        caretTo(f, at)
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0)
+    }
+
+    private var puttingAway = false
+
+    /** The field lets the cursor go: its keyboard goes down and the focus comes here, so no other field picks it up. */
+    private fun letGo(f: EditText) {
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(f.windowToken, 0)
+        puttingAway = true
+        isFocusableInTouchMode = true
+        requestFocus()
+        if (field === f) focusMoved(this)
+        puttingAway = false
+    }
+
+    /**
+     * The host put its caret on its page (a tap in the text): the cursor leaves the field it was in
+     * and goes there, and the field's keyboard goes down.
+     */
+    fun pageTookCaret() {
+        val f = field ?: return
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(f.windowToken, 0)
+        isFocusableInTouchMode = true
+        requestFocus()
+        if (field === f) focusMoved(this)
+    }
+
+    // what the cursor's own gestures do, in a field or on the host's page
+
+    private fun cursorOn(at: PointF) {
+        val f = fieldAt(at) ?: if (!hostCursor()) nearestField(at) else null
+        if (f != null) putInto(f, at) else onCursorOn?.invoke(at)
+    }
+
+    private fun cursorOff() {
+        field?.let { letGo(it) }
+        onCursorOff?.invoke()
+    }
+
+    private fun cursorHome() {
+        field?.let { letGo(it) }
+        onCursorHome?.invoke()
+    }
+
+    private fun cursorDragged(at: PointF, done: Boolean) {
+        val f = field
+        // only on letting go: finding the field under it walks every view in the window, too much for every move
+        val over = if (done) fieldAt(at) else null
+        when {
+            // let go over another field: the cursor moves into it
+            done && over != null && over !== f -> putInto(over, at)
+            f != null -> caretTo(f, at)
+            else -> onCursorDrag?.invoke(at, done)
+        }
+    }
+
+    private fun cursorHold(at: PointF) {
+        val f = field
+        if (f == null) onCursorHold?.invoke(at) else fieldMenu(f)
+    }
+
+    private var textSizeFrom = 0f
+
+    /** Drawing the cursor's foot in a field sizes the field's text, as it sizes the letters on the page. */
+    private fun cursorStretch(ratio: Float, done: Boolean) {
+        val f = field
+        if (f == null) { onCursorStretch?.invoke(ratio, done); return }
+        if (textSizeFrom <= 0f) textSizeFrom = f.textSize
+        val sp = resources.displayMetrics.scaledDensity
+        val px = (textSizeFrom * ratio).coerceIn(9f * sp, 40f * sp)
+        f.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
+        if (done) { textSizeFrom = 0f; onFieldTextSize?.invoke(f, px) }
+    }
+
+    /** Held still in a field: cut, copy, paste, the word, everything, in the system's floating bar beside the cursor. */
+    private fun fieldMenu(f: EditText) {
+        val word = 0x484f4e45   // "HONE": a menu id of our own
+        val clip = context.getSystemService(android.content.ClipboardManager::class.java)
+        f.startActionMode(object : android.view.ActionMode.Callback2() {
+            override fun onCreateActionMode(m: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                if (f.hasSelection()) {
+                    menu.add(0, android.R.id.cut, 0, android.R.string.cut)
+                    menu.add(0, android.R.id.copy, 1, android.R.string.copy)
+                }
+                if (clip?.hasPrimaryClip() == true) menu.add(0, android.R.id.paste, 2, android.R.string.paste)
+                if (!f.hasSelection() && f.length() > 0) menu.add(0, word, 3, "Word")
+                if (f.length() > 0) menu.add(0, android.R.id.selectAll, 4, android.R.string.selectAll)
+                return menu.size() > 0
+            }
+            override fun onPrepareActionMode(m: android.view.ActionMode, menu: android.view.Menu) = false
+            override fun onActionItemClicked(m: android.view.ActionMode, item: android.view.MenuItem): Boolean {
+                if (item.itemId == word) selectWord(f) else f.onTextContextMenuItem(item.itemId)
+                m.finish()
+                return true
+            }
+            override fun onDestroyActionMode(m: android.view.ActionMode) {}
+            override fun onGetContentRect(m: android.view.ActionMode, view: View, out: android.graphics.Rect) {
+                val c = fieldCaret(f)
+                val o = rectOf(f)
+                if (c == null) out.set(0, 0, f.width, f.height)
+                else out.set((c.left - o.left).toInt() - 1, (c.top - o.top).toInt(), (c.left - o.left).toInt() + 1, (c.bottom - o.top).toInt())
+            }
+        }, android.view.ActionMode.TYPE_FLOATING)
+    }
+
+    /** Selects the word the cursor is in or beside. */
+    private fun selectWord(f: EditText) {
+        val t = f.text ?: return
+        val at = f.selectionEnd.coerceIn(0, t.length)
+        fun inWord(i: Int) = i in t.indices && (t[i].isLetterOrDigit() || t[i] == '_' || t[i] == '\'')
+        var a = at; var b = at
+        while (inWord(a - 1)) a--
+        while (inWord(b)) b++
+        if (a < b) f.setSelection(a, b)
+    }
+
+
     // ---------- touch ----------
 
     private var pointerId = -1
+    /** A finger (or the pen) has hold of the apparatus or the cursor right now: the page under it holds still. */
+    val inHand: Boolean get() = pointerId >= 0 || stretching
     private var downAt = PointF()
     private var heldCursor = false
     private var movedFar = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var heldPivot = false
     private val hold = Runnable {
-        if (pointerId < 0 || !heldCursor || movedFar) return@Runnable
+        if (pointerId < 0 || movedFar || pinch != null) return@Runnable
+        if (!heldCursor && !(heldPivot && onApparatusHold != null)) return@Runnable
         engine.cancelPointer()
         pointerId = -1
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-        onCursorHold?.invoke(cursorMiddle())
+        if (heldCursor) cursorHold(cursorMiddle())
+        else {
+            val p = engine.currentPose().pivot
+            onApparatusHold?.invoke(PointF(p.x * density, p.y * density))
+        }
         wake()
     }
+
+    // ---------- two fingers on the calipers: the apparatus's size ----------
+
+    private var pinch: ApparatusEngine.Resize? = null
+    private var pinchIds = -1 to -1
+    private var pinchFrom = 0f
+    /** After a resize the remaining finger does nothing until it lifts. */
+    private var pinchSpent = false
+
+    private fun spread(e: MotionEvent): Float? {
+        val a = e.findPointerIndex(pinchIds.first); val b = e.findPointerIndex(pinchIds.second)
+        if (a < 0 || b < 0) return null
+        return kotlin.math.hypot(e.getX(a) - e.getX(b), e.getY(a) - e.getY(b))
+    }
+
+    /** Small taps that aren't the red dot: the folded body (type a width) or the reading (the same). */
+    private var tapping: (() -> Unit)? = null
+
+    /** Where the calipers' reading was last drawn, px (for a tap on it), or null. */
+    private var readoutRect: RectF? = null
 
     private fun deviceOf(e: MotionEvent, i: Int): InputDevice? = when (e.getToolType(i)) {
         MotionEvent.TOOL_TYPE_STYLUS -> InputDevice.STYLUS
@@ -278,7 +602,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     /** A press on the resting cursor's foot (its lower part, or just under the tip) starts a stretch. */
     private fun onCursorFoot(x: Float, y: Float): Boolean {
-        if (engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f || onCursorStretch == null) return false
+        if (engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f || (onCursorStretch == null && field == null)) return false
         val (top, tip, mid) = cursorSpan()
         val h = tip - top
         if (h <= 0f) return false
@@ -291,6 +615,8 @@ class ApparatusLayer(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 if (engine.bounds == null) refreshBounds()
                 val device = deviceOf(e, 0) ?: return false
+                // the red dot's tap is cursor mode, and only that: it needs somewhere to put the cursor
+                engine.cursorEnabled = hostCursor() || fields().isNotEmpty()
                 if (onCursorFoot(e.x, e.y)) {
                     val (top, tip, _) = cursorSpan()
                     stretching = true
@@ -303,25 +629,82 @@ class ApparatusLayer(context: Context) : View(context) {
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
+                pinch = null; pinchSpent = false; tapping = null
+                // a tap on the calipers' reading, or on the folded apparatus's body: type a width
+                val readTap = onReadoutTap?.takeIf { device != InputDevice.STYLUS && readoutRect?.contains(e.x, e.y) == true }
+                val foldTap = onFoldedTap?.takeIf { device != InputDevice.STYLUS && engine.hitFolded(dp(e.x, e.y)) }
+                (readTap ?: foldTap)?.let { act ->
+                    tapping = act
+                    pointerId = e.getPointerId(0)
+                    downAt = PointF(e.x, e.y)
+                    movedFar = false
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 // only presses on the apparatus itself; everything else is the page's
                 if (!engine.pointerDown(dp(e.x, e.y), device)) return false
                 pointerId = e.getPointerId(0)
                 downAt = PointF(e.x, e.y)
                 heldCursor = engine.mode == Mode.CURSOR
+                // the red dot held still: its menu (but a pen on the carriage in C or D is drawing)
+                heldPivot = !heldCursor && engine.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.PIVOT &&
+                    !(device == InputDevice.STYLUS && (engine.mode == Mode.C || engine.mode == Mode.D))
                 movedFar = false
                 parent?.requestDisallowInterceptTouchEvent(true)
-                if (heldCursor) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+                if (heldCursor || heldPivot) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
                 wake()
                 return true
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // a second finger on the calipers (out on the page, free): squeeze or pull to resize the whole apparatus
+                if (pointerId < 0 || stretching || heldCursor || tapping != null || pinch != null || pinchSpent) return pointerId >= 0
+                val j = e.actionIndex
+                if (deviceOf(e, j) != InputDevice.TOUCH || deviceOf(e, e.findPointerIndex(pointerId).coerceAtLeast(0)) != InputDevice.TOUCH) return true
+                if (engine.hitTest(dp(e.getX(j), e.getY(j)), InputDevice.TOUCH) == null) return true
+                val r = engine.beginResize() ?: return true
+                pinch = r
+                pinchIds = pointerId to e.getPointerId(j)
+                pinchFrom = spread(e) ?: 0f
+                removeCallbacks(hold)
+                movedFar = true
+                wake()
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val gone = e.getPointerId(e.actionIndex)
+                if (pinch != null && (gone == pinchIds.first || gone == pinchIds.second)) {
+                    pinch = null
+                    pinchSpent = true
+                    engine.evaluateState()
+                    wake()
+                } else if (gone == pointerId && pinch == null) {
+                    // the finger that held the apparatus lifted while another stays: let go
+                    removeCallbacks(hold)
+                    engine.cancelPointer()
+                    pointerId = -1
+                    wake()
+                }
+                return true
+            }
             MotionEvent.ACTION_MOVE -> {
+                pinch?.let { r ->
+                    val d = spread(e)
+                    if (d != null && pinchFrom > 0f) engine.resizeTo(r, d / pinchFrom)
+                    wake()
+                    return true
+                }
+                if (pinchSpent) return true
                 val i = e.findPointerIndex(pointerId)
                 if (i < 0) return pointerId >= 0
+                tapping?.let {
+                    if (kotlin.math.hypot(e.getX(i) - downAt.x, e.getY(i) - downAt.y) > slop) movedFar = true
+                    return true
+                }
                 if (stretching) {
                     if (!stretchMoved && kotlin.math.abs(e.getY(i) - stretchDownY) > slop) stretchMoved = true
                     if (stretchMoved) {
                         stretchHeight = maxOf(8f * density, stretchStart + (e.getY(i) - stretchDownY))
-                        onCursorStretch?.invoke(stretchHeight / stretchStart, false)
+                        cursorStretch(stretchHeight / stretchStart, false)
                         wake()
                     }
                     return true
@@ -333,22 +716,35 @@ class ApparatusLayer(context: Context) : View(context) {
                     movedFar = true
                     removeCallbacks(hold)
                 }
-                if (heldCursor && movedFar) onCursorDrag?.invoke(cursorMiddle(target = true), false)
+                if (heldCursor && movedFar) cursorDragged(cursorMiddle(target = true), false)
                 wake()
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (pinch != null || pinchSpent) {
+                    pinch = null; pinchSpent = false; pointerId = -1
+                    engine.evaluateState()
+                    wake()
+                    return true
+                }
+                tapping?.let { act ->
+                    tapping = null
+                    pointerId = -1
+                    if (!movedFar) act()
+                    wake()
+                    return true
+                }
                 if (pointerId < 0) return true
                 if (stretching) {
                     stretching = false
                     pointerId = -1
-                    if (stretchMoved) onCursorStretch?.invoke(stretchHeight / stretchStart, true)
+                    if (stretchMoved) cursorStretch(stretchHeight / stretchStart, true)
                     else {
                         // not drawn out: a tap on the cursor, as anywhere else on it (back to the apparatus)
                         val at = dp(downAt.x, downAt.y)
                         if (engine.pointerDown(at, deviceOf(e, 0) ?: InputDevice.TOUCH)) {
                             engine.pointerUp()
-                            if (engine.cursorLeaving) onCursorOff?.invoke()
+                            if (engine.cursorLeaving) cursorOff()
                         }
                     }
                     wake()
@@ -361,22 +757,23 @@ class ApparatusLayer(context: Context) : View(context) {
                 engine.pointerUp()
                 when {
                     // a tap on the red dot: into cursor mode
-                    wasMode != Mode.CURSOR && engine.mode == Mode.CURSOR -> onCursorOn?.invoke(cursorMiddle(target = true))
+                    wasMode != Mode.CURSOR && engine.mode == Mode.CURSOR -> cursorOn(cursorMiddle(target = true))
                     // a tap on the cursor: back to the apparatus
-                    wasCursor && engine.cursorLeaving -> onCursorOff?.invoke()
+                    wasCursor && engine.cursorLeaving -> cursorOff()
                     // the cursor carried home to the tray
                     heldCursor && engine.bounds?.storageContains(engine.pivot.target, ApparatusConfig.STORAGE_HYSTERESIS) == true -> {
                         engine.goHome()
-                        onCursorHome?.invoke()
+                        cursorHome()
                     }
-                    heldCursor && movedFar -> onCursorDrag?.invoke(cursorMiddle(target = true), true)
+                    heldCursor && movedFar -> cursorDragged(cursorMiddle(target = true), true)
                 }
                 wake()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(hold)
-                if (stretching) { stretching = false; if (stretchMoved) onCursorStretch?.invoke(stretchHeight / stretchStart, true) }
+                pinch = null; pinchSpent = false; tapping = null
+                if (stretching) { stretching = false; if (stretchMoved) cursorStretch(stretchHeight / stretchStart, true) }
                 if (pointerId >= 0) engine.cancelPointer()
                 pointerId = -1
                 wake()
@@ -385,6 +782,42 @@ class ApparatusLayer(context: Context) : View(context) {
         }
         return pointerId >= 0
     }
+
+    /**
+     * Opens the calipers to [px] (this view's px) between the bars' outer faces; from the tray or
+     * parked it first comes out to the middle of the page. Returns the width it will reach, px.
+     */
+    fun setCaliperWidth(px: Float): Float {
+        if (engine.bounds == null) refreshBounds()
+        val got = engine.setOuterGap(px / density) * density
+        wake()
+        return got
+    }
+
+    /** The calipers' width now, px (outer face to outer face), or null while they can't be read. */
+    fun caliperWidth(): Float? = if (engine.measuring) engine.outerGap(engine.targetPose()) * density else null
+
+    /**
+     * Just under the calipers' legs, flush with their outer faces: the left and right of the
+     * outer faces and the bars' feet, px (bottom = top), or null while they can't be read.
+     */
+    fun underLegs(): RectF? {
+        if (!engine.measuring) return null
+        val pose = engine.targetPose()
+        val kin = engine.kin
+        val dims = engine.dims
+        val feet = (0..1).map { i ->
+            val x = dev.voidfemme.hone.core.apparatus.barDir(i) * (kin.halfSep(pose) + pose.ext(i) + dims.barHalfWidth)
+            kin.localToWorkspace(pose, Vec2(x, dims.barBottom))
+        }
+        val left = feet.minOf { it.x } * density
+        val right = feet.maxOf { it.x } * density
+        val top = feet.maxOf { it.y } * density
+        return RectF(left, top, right, top)
+    }
+
+    /** Puts the apparatus away into the tray (from any state). */
+    fun foldAway() { engine.goHome(); field?.let { letGo(it) }; wake() }
 
     /** The middle of the cursor's bar (where it points into the text), in px. */
     private fun cursorMiddle(target: Boolean = false): PointF {
@@ -409,7 +842,7 @@ class ApparatusLayer(context: Context) : View(context) {
         ring.color = t.signal
 
         // while the cursor is carried: a thin mark where it will land
-        if (engine.mode == Mode.CURSOR && engine.isHeld && movedFar) caretRect()?.let { c ->
+        if (engine.mode == Mode.CURSOR && engine.isHeld && movedFar) caretNow()?.let { c ->
             landing.color = HexColor.withAlpha(t.accent, 0x70)
             canvas.drawRect(c.left - density, c.top, c.left + density, c.bottom, landing)
         }
@@ -491,12 +924,14 @@ class ApparatusLayer(context: Context) : View(context) {
      * and the host's reading of the gap. Returns where to write the reading (dp) and the text.
      */
     private fun drawJaws(canvas: Canvas): Pair<Vec2, String>? {
+        readoutRect = null
         val read = measure ?: return null
         if (engine.techFade < 0.5f) return null
         val pose = engine.currentPose()
         val j = engine.jaws(pose) ?: return null
-        val a = (j.first.first + j.first.second) * 0.5f
-        val b = (j.second.first + j.second.second) * 0.5f
+        // the outer faces (voidfemme: what the legs read is the width of what fits flush outside them), or the inner ones
+        val a = if (outerJaws) engine.contactPoint(0, pose) else (j.first.first + j.first.second) * 0.5f
+        val b = if (outerJaws) engine.contactPoint(1, pose) else (j.second.first + j.second.second) * 0.5f
         val pa = PointF(a.x * density, a.y * density)
         val pb = PointF(b.x * density, b.y * density)
         val text = read(pa, pb) ?: return null
@@ -515,6 +950,10 @@ class ApparatusLayer(context: Context) : View(context) {
         }
         // the reading sits just above the bars' tops, in the middle
         val at = engine.kin.localToWorkspace(pose, Vec2(0f, engine.dims.barTop - 6f))
+        // a generous target for a tap on it
+        val half = reading.measureText(text) / 2f + 12f * density
+        val px = at.x * density; val py = at.y * density
+        readoutRect = RectF(px - half, py - reading.textSize - 10f * density, px + half, py + 10f * density)
         return at to text
     }
 
@@ -566,7 +1005,8 @@ class ApparatusLayer(context: Context) : View(context) {
             line.pathEffect = if (shown == Mode.D) DashPathEffect(floatArrayOf(4f, 2f), 0f) else null
             canvas.drawLine(c0.x, c0.y, c1.x, c1.y, line)
             line.pathEffect = null
-            if (shown != Mode.B) {
+            // (not while the calipers' own reading is up: one measure, not two in different units)
+            if (shown != Mode.B && !(engine.measuring && measure != null && outerJaws)) {
                 val mid = (c0 + c1) * 0.5f
                 val deg = ((radiansToDegrees(pose.angle) % 360f) + 360f) % 360f
                 labels += Vec2(mid.x, mid.y - 6f) to "${c0.distanceTo(c1).roundToInt()} · ${deg.roundToInt()}°"
@@ -624,6 +1064,24 @@ class ApparatusLayer(context: Context) : View(context) {
     }
 
     companion object {
+        private val leftAlone = java.util.WeakHashMap<View, Boolean>()
+
+        /**
+         * [v] keeps no cursor of its own and never takes the apparatus: the page's typing bar,
+         * whose words land at the page's caret, where the apparatus already is.
+         */
+        fun leaveAlone(v: EditText) {
+            leftAlone[v] = true
+            v.isCursorVisible = false
+        }
+
+        /**
+         * [v] keeps its own caret and never takes the apparatus: the calipers' width field, which
+         * is typed in while the apparatus stays out as the calipers it's measuring for.
+         */
+        fun keepOwnCursor(v: EditText) { leftAlone[v] = true; ownCursor[v] = true }
+        private val ownCursor = java.util.WeakHashMap<View, Boolean>()
+
         /** The red of voidfemme's pivot (ApparatusSymbol's PivotRed). */
         const val PIVOT_RED = 0xFFB8382A.toInt()
 

@@ -2,6 +2,12 @@ title: What changed
 # What changed
 The newest work is first. Each item links to the page that has the detail.
 ## Latest
+- Review of the apparatus, controls and analysis: six fixes and a list of questions. [[review-apparatus|More]]
+- The apparatus is the cursor in every text field. [[cursor-everywhere|More]]
+- The apparatus as a ruler on Samples and Ink analysis: calipers and size guides. [[apparatus-tools|More]]
+- Select all. [[select-all|More]]
+- The triangle never touches a bar, and the pen never moves the bars. [[apparatus-clearance|More]]
+- Placed controls: sliders, switches, checkboxes and choices you put on a page, on hone.conf's lines, or over ink analysis and your letters. They set values live. [[controls|More]]
 - The tray: only the page, the apparatus and its tray while you write. Keys open a strip above it; settings are a file. [[tray|More]]
 - Bauhaus look: flat colour, square keys, lowercase labels, Jost type, no shadows. [[bauhaus|More]]
 - Drawings keep the size and place you gave them. [[fixed-drawings|More]]

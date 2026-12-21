@@ -37,10 +37,12 @@ class ShownWord(
  * selects too in Select mode, dragging to highlight):
  *
  *   tap a word            select it (tap empty space to clear, or to place the caret)
- *   drag                  scroll the page; a quick swipe keeps going ([onScroll])
+ *   drag                  scroll the page; a quick swipe keeps going ([onScroll]) (only when [pageMoves] is FREE)
  *   long-press, then drag highlight from that word to another, in reading order
  *   drag a selected word  move the selection anywhere ([onDrag])
- *   two fingers           pinch to resize the writing, and scroll ([onTwoFinger])
+ *   two fingers           pinch to resize the writing, and scroll ([onTwoFinger]) (not when LOCKED)
+ *
+ * A touch called off (the pen came near, or Android's palm rejection) puts back what it moved ([onTouchCancelled]).
  *   three fingers         swipe left or right for the next or previous document ([onSwipe])
  */
 class OverlayView(context: Context) : View(context) {
@@ -83,6 +85,10 @@ class OverlayView(context: Context) : View(context) {
     private var threeX = 0f
     /** One finger dragged the page by [dy] px (down is positive). */
     var onScroll: ((dy: Float) -> Unit)? = null
+    /** The finger that was scrolling the page let go (before any fling carries on). */
+    var onScrollEnd: (() -> Unit)? = null
+    /** Whether the page is coasting on after a quick swipe (not under the finger). */
+    val isFlinging: Boolean get() = flingV != 0f
     /** A tap on a word with nothing selected; return true if it did something (ticked a to-do box). */
     var onTapWord: ((ShownWord) -> Boolean)? = null
     /** A tap on empty space with nothing selected (where to put the caret). */
@@ -182,8 +188,24 @@ class OverlayView(context: Context) : View(context) {
     var onDrag: ((dx: Float, dy: Float, done: Boolean) -> Unit)? = null
     private var draggingSelection = false
 
-    /** Pinch scale since the last call and vertical drag in px; null turns two-finger gestures off. */
-    var onTwoFinger: ((scale: Float, dy: Float) -> Unit)? = null
+    /**
+     * Pinch scale since the last call, vertical drag in px, and where the two fingers are
+     * between them (screen px); null turns two-finger gestures off.
+     */
+    var onTwoFinger: ((scale: Float, dy: Float, focusX: Float, focusY: Float) -> Unit)? = null
+    /** Both fingers of a two-finger touch lifted: a pinch is over. */
+    var onTwoFingerEnd: (() -> Unit)? = null
+    /** How fingers may move the page ([PageMoves]). Taps, long-presses and drags of a selection work in every mode. */
+    var pageMoves = PageMoves.FREE
+    /** A finger touched the page: what it moves from here may have to be put back. */
+    var onTouchStart: (() -> Unit)? = null
+    /**
+     * The touch was called off: the pen came near (it was a resting hand), or Android
+     * itself called it a palm. Whatever it scrolled or pinched goes back.
+     */
+    var onTouchCancelled: (() -> Unit)? = null
+    /** Android called part of this touch a palm: the rest of it is ignored until every finger lifts. */
+    private var voided = false
 
     private val density = resources.displayMetrics.density
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13 * density; color = Color.rgb(120, 120, 140) }
@@ -431,10 +453,30 @@ class OverlayView(context: Context) : View(context) {
             flingLast = now
             onScroll?.invoke(flingV * dt)
             flingV *= kotlin.math.exp(-3.2f * dt)
-            if (kotlin.math.abs(flingV) > 40f) postOnAnimation(this)
+            if (kotlin.math.abs(flingV) > 40f) postOnAnimation(this) else flingV = 0f
         }
     }
-    private fun stopFling() { flingV = 0f; removeCallbacks(fling) }
+    /** Stops a swipe that's still coasting (the pen came near: the page holds still to be written on). */
+    fun stopFling() { if (flingV != 0f) { flingV = 0f; removeCallbacks(fling) } }
+
+    /** The whole touch is off ([MotionEvent.ACTION_CANCEL], or a palm): nothing it started stays done. */
+    private fun cancelTouch(e: MotionEvent, voidRest: Boolean) {
+        removeCallbacks(longPress); stopFling()
+        val moved = scrolling || multi
+        val wasScrolling = scrolling
+        // put back only what a hand did: a palm (by Android, or by size), or a touch the pen
+        // cut short soon after it began; a long, deliberate scroll you then reach to write after stays
+        val undo = voidRest || (e.flags and FLAG_CANCELED) != 0 || PalmGuard.calledOffAsPalm ||
+            e.eventTime - e.downTime < UNDO_WITHIN_MS
+        tracking = false; scrolling = false; selecting = false; draggingCaret = false; ghost = null
+        multi = false; three = false
+        if (draggingSelection && dragging) onDrag?.invoke(0f, 0f, true)
+        draggingTable?.let { id -> if (dragging) onTableDrag?.invoke(id, 0f, 0f, true) }
+        draggingSelection = false; draggingTable = null; dragging = false
+        voided = voidRest
+        if ((moved || voidRest) && undo) onTouchCancelled?.invoke()
+        else if (wasScrolling) onScrollEnd?.invoke()
+    }
 
     private fun wordAt(x: Float, y: Float): ShownWord? {
         val maxD = 40 * density
@@ -451,6 +493,16 @@ class OverlayView(context: Context) : View(context) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val finger = e.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
         if (e.actionMasked == MotionEvent.ACTION_DOWN && !finger && !penSelects) return false
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { voided = false; if (finger) onTouchStart?.invoke() }
+        // a touch called off from above (the palm guard, when the pen comes near), or a pointer
+        // Android's own palm rejection lifted as "canceled": undo what this touch did
+        val palmLift = (e.flags and FLAG_CANCELED) != 0 &&
+            (e.actionMasked == MotionEvent.ACTION_POINTER_UP || e.actionMasked == MotionEvent.ACTION_UP)
+        if (e.actionMasked == MotionEvent.ACTION_CANCEL || palmLift) {
+            cancelTouch(e, voidRest = palmLift && e.actionMasked == MotionEvent.ACTION_POINTER_UP)
+            return true
+        }
+        if (voided) { if (e.actionMasked == MotionEvent.ACTION_UP) voided = false; return true }
         // two fingers: pinch to resize, drag to scroll (selection gestures stop for this touch)
         // three fingers: a sideways swipe changes document (nothing else happens in this touch)
         if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && e.pointerCount == 3 && onSwipe != null) {
@@ -480,11 +532,12 @@ class OverlayView(context: Context) : View(context) {
                 MotionEvent.ACTION_MOVE -> if (multi && e.pointerCount >= 2) {
                     val (sp, fy) = spanAndFocus(e)
                     val scale = if (lastSpan > 10f && sp > 10f) sp / lastSpan else 1f
-                    two(scale, fy - lastFocusY)
+                    // locked: two fingers don't move the page either (only the scrollbar does)
+                    if (pageMoves != PageMoves.LOCKED) two(scale, fy - lastFocusY, (e.getX(0) + e.getX(1)) / 2, fy)
                     lastSpan = sp; lastFocusY = fy
                     return true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (multi) { multi = false; return true }
+                MotionEvent.ACTION_UP -> if (multi) { multi = false; onTwoFingerEnd?.invoke(); return true }
             }
             if (multi) return true
         }
@@ -526,12 +579,20 @@ class OverlayView(context: Context) : View(context) {
                     if (dragging || hypot(e.x - downX, e.y - downY) > slop) { dragging = true; onDrag?.invoke(e.x - downX, e.y - downY, false) }
                     return true
                 }
-                if (!dragging && hypot(e.x - downX, e.y - downY) > slop) {
+                val moved = hypot(e.x - downX, e.y - downY)
+                // just after the pen was near, a finger has to mean it (a hand settling on the glass
+                // drifts a little): three times the usual distance before the page moves
+                if (!dragging && finger && !selecting && moved <= slop * 3 && PalmGuard.Pen.near(e.eventTime, PEN_RECENT_MS)) return true
+                if (!dragging && moved > slop) {
                     dragging = true
                     removeCallbacks(longPress)
                     // a finger that moves before the long-press scrolls; the pen (in select mode) highlights
-                    scrolling = finger && !selecting && onScroll != null
+                    scrolling = finger && !selecting && onScroll != null && pageMoves == PageMoves.FREE
+                    // the page starts from where it is (no jump by the distance it took to start)
+                    if (scrolling) lastY = e.y
                 }
+                // one finger that doesn't scroll (two-finger or locked page) does nothing as it moves
+                if (dragging && finger && !selecting && !scrolling) return true
                 if (scrolling) {
                     onScroll?.invoke(e.y - lastY)
                     lastY = e.y
@@ -555,6 +616,7 @@ class OverlayView(context: Context) : View(context) {
                     return true
                 }
                 if (scrolling) {
+                    onScrollEnd?.invoke()
                     velocity?.let { v ->
                         v.computeCurrentVelocity(1000)
                         if (kotlin.math.abs(v.yVelocity) > flingMin) { flingV = v.yVelocity; flingLast = System.nanoTime(); postOnAnimation(fling) }
@@ -592,6 +654,7 @@ class OverlayView(context: Context) : View(context) {
                 tracking = false
             }
             MotionEvent.ACTION_CANCEL -> {
+                if (scrolling) onScrollEnd?.invoke()
                 removeCallbacks(longPress); tracking = false; scrolling = false; selecting = false; draggingCaret = false; ghost = null
                 if (draggingSelection && dragging) onDrag?.invoke(0f, 0f, true)
                 draggingTable?.let { id -> if (dragging) onTableDrag?.invoke(id, 0f, 0f, true) }
@@ -605,6 +668,27 @@ class OverlayView(context: Context) : View(context) {
     fun selectedText(): String = words.filter { it.key in selected }.groupBy { it.line }.toSortedMap().values
         .joinToString("\n") { ws -> ws.joinToString(" ") { it.info?.text ?: "…" } }
 }
+
+/**
+ * How fingers may move the page (hone.conf `page-moves`). A drafting table's sheet is
+ * taped down: [TWO] and [LOCKED] keep a resting hand from ever sliding it.
+ */
+enum class PageMoves(val word: String) {
+    /** One finger scrolls, two fingers pinch and scroll. */
+    FREE("free"),
+    /** Only two fingers scroll and pinch; one finger taps, selects and drags the caret. */
+    TWO("two-fingers"),
+    /** Fingers never move the page; the scrollbar (and jumps: links, find, outline) still do. */
+    LOCKED("locked");
+    companion object { fun of(w: String) = entries.firstOrNull { it.word == w.lowercase() } }
+}
+
+/** Android's flag for a pointer its palm rejection took back (MotionEvent.FLAG_CANCELED, API 33). */
+const val FLAG_CANCELED = 0x20
+/** How long after the pen was seen a one-finger scroll needs a longer drag to start. */
+const val PEN_RECENT_MS = 1500L
+/** A touch called off within this long of starting is put back (a hand landing just before the pen). */
+const val UNDO_WITHIN_MS = 900L
 
 /**
  * How the cursor moves when it's picked up and put down, in one place so everything

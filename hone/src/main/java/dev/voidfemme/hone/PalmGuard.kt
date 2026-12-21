@@ -31,6 +31,15 @@ class PalmGuard(context: Context) : FrameLayout(context) {
     var guarding = true
     /** How long after the pen leaves (stops hovering, or lifts with no hover) fingers stay ignored. */
     var graceMs = 600L
+    /**
+     * A touch wider than this (mm across) is a hand, not a fingertip: held back even with the
+     * pen away, and a finger touch that spreads this wide is called off. 0: size not used.
+     */
+    var palmMm = 18f
+    /** The pen was seen (hovering or touching): a page still coasting from a swipe should stop. */
+    var onPen: (() -> Unit)? = null
+    /** True while something else has the page's attention (the apparatus in hand): new fingers are held back. */
+    var holdFingers: (() -> Boolean)? = null
 
     /** Pointer ids being passed down, and the ones being held back for this gesture. */
     private val passing = LinkedHashSet<Int>()
@@ -42,7 +51,7 @@ class PalmGuard(context: Context) : FrameLayout(context) {
     fun onHover(e: MotionEvent) {
         if (!isPen(e, 0)) return
         when (e.actionMasked) {
-            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> { Pen.hovering = true; Pen.seenAt = e.eventTime; dropFingers() }
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> { Pen.hovering = true; Pen.seenAt = e.eventTime; onPen?.invoke(); dropFingers() }
             MotionEvent.ACTION_HOVER_EXIT -> { Pen.hovering = false; Pen.seenAt = e.eventTime }
         }
     }
@@ -54,7 +63,7 @@ class PalmGuard(context: Context) : FrameLayout(context) {
         onMotion?.invoke(e)
         // what the pen is doing, whatever happens to this event
         val penHere = (0 until e.pointerCount).any { isPen(e, it) }
-        if (penHere) Pen.seenAt = e.eventTime
+        if (penHere) { Pen.seenAt = e.eventTime; onPen?.invoke() }
         if (penHere) {
             val pens = (0 until e.pointerCount).count { isPen(e, it) }
             val penLifting = e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL ||
@@ -70,12 +79,21 @@ class PalmGuard(context: Context) : FrameLayout(context) {
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             if (action == MotionEvent.ACTION_DOWN) { passing.clear(); held.clear() }
             val finger = isFinger(e, e.actionIndex)
-            if (finger && guarding && Pen.near(e.eventTime, graceMs)) held.add(id)
+            if (finger && guarding && (Pen.near(e.eventTime, graceMs) || isPalm(e, e.actionIndex) || holdFingers?.invoke() == true)) held.add(id)
             else if (isPen(e, e.actionIndex) && passing.any { p -> idx(e, p)?.let { isFinger(e, it) } == true }) {
                 // the pen lands while fingers are going: they were a palm (or are about to be ignored)
                 cancelDownstream(e)
                 held.addAll(passing); passing.clear()
             }
+        }
+        // a finger touch that spreads out as it goes (a hand rolling onto the glass): called off below
+        if (guarding && action == MotionEvent.ACTION_MOVE && passing.isNotEmpty() &&
+            passing.any { p -> idx(e, p)?.let { isFinger(e, it) && isPalm(e, it) } == true }) {
+            calledOffAsPalm = true
+            cancelDownstream(e)
+            calledOffAsPalm = false
+            held.addAll(passing); passing.clear()
+            return true
         }
         if (held.isEmpty()) {
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) passing.add(id)
@@ -174,6 +192,17 @@ class PalmGuard(context: Context) : FrameLayout(context) {
 
     private fun idx(e: MotionEvent, id: Int) = e.findPointerIndex(id).takeIf { it >= 0 }
 
+    /** Wider than [palmMm] across: the side of a hand (touch size is in screen px; xdpi turns it to mm). */
+    private fun isPalm(e: MotionEvent, i: Int): Boolean {
+        if (palmMm <= 0f) return false
+        val major = e.getTouchMajor(i)
+        if (major <= 0f) return false
+        val dm = resources.displayMetrics
+        val dpi = dm.xdpi.takeIf { it > 100f } ?: dm.densityDpi.toFloat()
+        val mm = major / dpi * 25.4f
+        return mm > palmMm
+    }
+
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); forgetLast(); passing.clear(); held.clear() }
 
     /** Where the pen is, as far as any screen has seen it. */
@@ -188,6 +217,8 @@ class PalmGuard(context: Context) : FrameLayout(context) {
     }
 
     companion object {
+        /** True only while a touch is being called off because it spread to a palm's size (so what it moved goes back). */
+        @JvmStatic var calledOffAsPalm = false
         fun isPen(e: MotionEvent, i: Int): Boolean {
             val t = e.getToolType(i)
             return t == MotionEvent.TOOL_TYPE_STYLUS || t == MotionEvent.TOOL_TYPE_ERASER

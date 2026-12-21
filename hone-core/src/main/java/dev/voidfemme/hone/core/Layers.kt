@@ -342,7 +342,11 @@ fun Doc.mergeDown(id: Int): Doc {
     if (i < 0 || ls.size < 2) return this
     val into = if (i > 0) ls[i - 1].id else ls[1].id
     val members = stackIn(id).map { it.id }
-    return toLayer(members, into).withLayers(ls.filter { it.id != id })
+    val moved = toLayer(members, into)
+    // its controls go along, on top of what's there
+    var z = moved.topControlZ(into)
+    val cs = moved.controls.map { c -> if (moved.layerOfControl(c) == id) c.copy(layer = into, z = ++z) else c }
+    return moved.copy(controls = cs).withLayers(ls.filter { it.id != id })
 }
 
 /**
@@ -353,7 +357,7 @@ fun Doc.mergeDown(id: Int): Doc {
 fun Doc.removeLayer(id: Int): Doc {
     if (id == Layers.TEXT || layer(id) == null) return this
     val goneBoxes = boxes.filter { layerOfBox(it) == id }.mapTo(HashSet()) { it.id }
-    var d = copy(boxes = boxes.filter { it.id !in goneBoxes })
+    var d = copy(boxes = boxes.filter { it.id !in goneBoxes }, controls = controls.filter { layerOfControl(it) != id })
     val inLayer = frames.filter { layerOfFrame(it) == id }.mapTo(HashSet()) { it.id }
     d = if (onPaper && inLayer.isNotEmpty()) {
         val fids = d.frameIds()
@@ -375,9 +379,10 @@ fun Doc.removeLayer(id: Int): Doc {
 fun Doc.withLayersNormalized(): Doc {
     val fixedBoxes = boxes.map { b -> layerOfBox(b).let { l -> if (l == b.layer) b else b.copy(layer = l) } }
     val fixedFrames = frames.map { f -> layerOfFrame(f).let { l -> if (l == f.layer) f else f.copy(layer = l) } }
+    val fixedControls = controls.map { c -> layerOfControl(c).let { l -> if (l == c.layer) c else c.copy(layer = l) } }
     val ls = if (meta.layers.isEmpty()) meta.layers else layers
-    if (fixedBoxes == boxes && fixedFrames == frames && ls == meta.layers) return this
-    return copy(boxes = fixedBoxes, frames = fixedFrames, meta = meta.copy(layers = ls))
+    if (fixedBoxes == boxes && fixedFrames == frames && fixedControls == controls && ls == meta.layers) return this
+    return copy(boxes = fixedBoxes, frames = fixedFrames, controls = fixedControls, meta = meta.copy(layers = ls))
 }
 
 /**
@@ -395,5 +400,5 @@ fun Doc.withoutHidden(): Doc {
         paragraphs.filterIndexed { i, _ -> byId[fids[i]]?.let { layerOfFrame(it) !in hidden } ?: !textHidden }
     }
     val fs = if (onPaper) frames.filter { layerOfFrame(it) !in hidden } else frames
-    return copy(paragraphs = ps, boxes = bs, frames = fs)
+    return copy(paragraphs = ps, boxes = bs, frames = fs, controls = controls.filter { layerOfControl(it) !in hidden })
 }

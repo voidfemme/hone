@@ -185,3 +185,23 @@ fun polygonDistance(a: List<Vec2>, b: List<Vec2>): Float {
     for (p in b) for (i in a.indices) best = minOf(best, distanceToSegment(p, a[i], a[(i + 1) % a.size]))
     return best
 }
+
+/**
+ * A lower bound on the distance between two polygons: the gap between the boxes around them
+ * (0 when the boxes overlap). Cheap, and never more than [polygonDistance].
+ */
+fun boxGap(a: List<Vec2>, b: List<Vec2>): Float {
+    var ax0 = Float.MAX_VALUE; var ay0 = Float.MAX_VALUE; var ax1 = -Float.MAX_VALUE; var ay1 = -Float.MAX_VALUE
+    for (p in a) { if (p.x < ax0) ax0 = p.x; if (p.x > ax1) ax1 = p.x; if (p.y < ay0) ay0 = p.y; if (p.y > ay1) ay1 = p.y }
+    var bx0 = Float.MAX_VALUE; var by0 = Float.MAX_VALUE; var bx1 = -Float.MAX_VALUE; var by1 = -Float.MAX_VALUE
+    for (p in b) { if (p.x < bx0) bx0 = p.x; if (p.x > bx1) bx1 = p.x; if (p.y < by0) by0 = p.y; if (p.y > by1) by1 = p.y }
+    val dx = maxOf(0f, bx0 - ax1, ax0 - bx1)
+    val dy = maxOf(0f, by0 - ay1, ay0 - by1)
+    return kotlin.math.hypot(dx, dy)
+}
+
+/**
+ * Air (dp) left over when a shortcut decides a clearance question without the exact distance,
+ * so float rounding can never make a shortcut answer differ from the exact test.
+ */
+internal const val CLEAR_SLACK = 0.05f

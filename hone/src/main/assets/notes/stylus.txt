@@ -1,7 +1,7 @@
 title: Stylus and palm
 # Stylus and palm
 ## Built
-- A palm guard round the page: fingers are ignored while the pen hovers, touches, or left under 600 ms ago. Toolbars still work. Settings, App can turn it off.
+- A palm guard round the page: fingers are ignored while the pen hovers, touches, or left under 600 ms ago. The tray still works. The palm-guard line of hone.conf turns it off.
 - Loose dots and dashes far from any word become their own words.
 - Writing waits 700 ms longer when the pen made a spike that looks like an i or a t.
 - Tap Draw again to pick a drawing colour. Selecting a drawing recolours all of it.

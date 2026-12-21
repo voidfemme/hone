@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -59,7 +58,11 @@ class LibraryActivity : ComponentActivity() {
     private var allWords: List<Triple<String, Int, List<List<Vec>>>> = emptyList()
     private lateinit var heatButton: TextView
     /** Colour a letter's forms by where its samples disagree, and its samples by how hard each pulls the average. */
-    private var heat = false
+    private var heat: Boolean
+        get() = Prefs(this).sp.getBoolean("libraryHeat", false)
+        set(v) { HoneConf.setLive(filesDir, Prefs(this), "letters-heat-map", if (v) "on" else "off"); if (::controls.isInitialized) controls.refresh() }
+    /** Sliders and choices you place over this screen (letters-size, letters-heat-map, or any line of hone.conf). */
+    private lateinit var controls: ScreenControls
 
     private enum class Screen { LETTERS, LETTER, WORDS, WORD }
     private var screen = Screen.LETTERS
@@ -81,6 +84,15 @@ class LibraryActivity : ComponentActivity() {
         Ui.prepare(this)
         header = Ui.label(this, "", 18f).apply { typeface = Ui.serif; setPadding(Ui.dpi(context, 16f), Ui.dpi(context, 8f), 0, Ui.dpi(context, 4f)) }
         grid = GlyphGrid(this)
+        controls = ScreenControls(this, "letters", Prefs(this), listOf("letters-size", "letters-heat-map")) { key ->
+            when (key) {
+                "letters-size" -> { grid.size = Prefs(this).sp.getInt("formSize", 1); buttons() }
+                "letters-heat-map" -> { Ui.setActive(heatButton, heat); showing?.let { c -> if (screen == Screen.WORD) showWord(c) else if (screen == Screen.LETTER) showLetter(c) } }
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (!controls.back()) { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true } }
+        })
         val bar = Ui.bar(this).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 2f))
             addView(Icons.button(context, "back", "Back") { if (grid.editing) stopEditing() else if (screen == Screen.LETTER) showLetters() else if (screen == Screen.WORD) showWords() else finish() })
@@ -96,8 +108,10 @@ class LibraryActivity : ComponentActivity() {
             rebuildButton = Ui.button(context, "Rebuild averages") { rebuildAverages() }.also { addView(it) }
             wordListButton = Ui.button(context, "Word list…") { askWordList() }.also { addView(it) }
             sizeButton = Ui.button(context, "") { cycleSize() }.also { addView(it) }
-            heatButton = Ui.button(context, "Heat map") { heat = !heat; Ui.setActive(it, heat); showing?.let { c -> if (screen == Screen.WORD) showWord(c) else showLetter(c) } }.also { addView(it) }
+            heatButton = Ui.button(context, "Heat map") { heat = !heat; Ui.setActive(it, heat); showing?.let { c -> if (screen == Screen.WORD) showWord(c) else showLetter(c) } }.also { Ui.setActive(it, heat); addView(it) }
             doneButton = Ui.button(context, "Done editing") { stopEditing() }.also { addView(it) }
+            addView(Ui.divider(context))
+            addView(controls.key())
         }
         search = Ui.field(this, "").apply {
             hint = "Search letters and words"; setSingleLine(true)
@@ -116,20 +130,17 @@ class LibraryActivity : ComponentActivity() {
             addView(Ui.rule(context, heavy = true))
             addView(header)
             addView(search, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dpi(context, 12f); rightMargin = Ui.dpi(context, 12f) })
-            addView(FrameLayout(context).apply {
+            addView(controls.wrap(FrameLayout(context).apply {
                 addView(PaperView(context), FrameLayout.LayoutParams(-1, -1))
                 addView(ScrollView(context).apply {
                     addView(grid)
                 }, FrameLayout.LayoutParams(-1, -1))
                 addView(cover, FrameLayout.LayoutParams(-1, -1))
-            }, LinearLayout.LayoutParams(-1, 0, 1f))
-            setOnApplyWindowInsetsListener { v, insets ->
-                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                v.setPadding(i.left, i.top, i.right, i.bottom)
-                WindowInsets.CONSUMED
-            }
+            }), LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        setContentView(root)
+        // the apparatus lies over the library, folded in its slot: the search box's cursor comes out of it
+        val (frame, _) = ApparatusDock.around(root)
+        setContentView(frame)
         grid.onLongPress = { startEditing() }
         grid.onDelete = { i -> deleteAt(i) }
         grid.size = Prefs(this).sp.getInt("formSize", 1)
@@ -140,7 +151,9 @@ class LibraryActivity : ComponentActivity() {
     /** How big the thumbnails are: 0 small, 1 medium, 2 large, 3 extra large. */
     private fun cycleSize() {
         grid.size = (grid.size + 1) % 4
-        Prefs(this).sp.edit().putInt("formSize", grid.size).apply()
+        // through hone.conf (letters-size), so the file and any control showing it agree
+        HoneConf.setLive(filesDir, Prefs(this), "letters-size", listOf("s", "m", "l", "xl")[grid.size])
+        controls.refresh()
         buttons()
     }
 

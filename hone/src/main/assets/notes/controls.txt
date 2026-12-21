@@ -1,0 +1,27 @@
+title: Placed controls
+# Placed controls
+## Built
+- Sliders, switches, checkboxes, choice rows and readouts you place yourself. Each shows one value and sets it live.
+- A control never holds its value. It sets a line of hone.conf, or a value kept with the page, with a short name like x, y or t. Two controls on the same value move together.
+- On a page: draw, then tap draw again. The strip's second row is place: slider, switch, check, choice, readout. Tap one to put it at the cursor, or drag it up out of the strip and let go where it goes.
+- A new control asks what it sets: a new value on this page, a value already there, or a line of hone.conf that suits it.
+- Use it: drag a slider, or tap a switch, box or choice. A tap on a slider jumps it there. Pen or finger both work.
+- Hold one still to pick it up. It is framed in yellow, and its strip says what it sets, its name, its range, its kind, its layer, and delete. Drag it to move it; drag its round handle to make it wider. Tap off it to put it down. Undo undoes moves and values.
+- Controls sit on a layer like a drawing. A hidden layer hides them. On a locked layer they still work but stay put.
+- hone.conf: a line can ask for a control. Put [slider], [switch], [check], [choice] or [readout] first in its comment, and the control appears in room made under that line. Or tap a piece in the settings page's strip for the cursor's line, or drag one onto a line. Moving it sets the value now and writes that one line of the file when you let go.
+- The first time, letter-size, line-spacing, stroke-width, ruled-lines, grid and scrollbar get one, so you can see it work.
+- Ink analysis and your letters each have a controls key in their bar. Controls there float over the screen where you put them and set hone.conf. New lines for them: analysis-graphs, analysis-harmonics, analysis-window, letters-size, letters-heat-map. The taps on the analysis graphs and the size and heat map buttons set the same lines.
+- Fixed: saving hone.conf said every changed number or on/off line was a mistake, and skipped what it should have done after (a cleanup setting didn't re-clean). Good values now save quietly.
+## Left out
+- Text doesn't flow around a control; it sits in front, like a drawing set in front.
+- theme.conf and pages.conf have no controls yet.
+- Functions and graphs: values have names so that later you can write something like y = a sin(x) and get a live graph with these sliders as inputs. Not built.
+- The samples page doesn't have a controls key yet (its analysis follows the same lines, though).
+## Questions
+1. Should controls take the place of the hone.conf page, or live alongside it as now? Default: alongside, the file stays the truth.
+2. The draw strip holds the pieces. Would you rather they live under shape or under more? Default: draw.
+3. Page values start as x, y, z, t. Fine, or would you rather name each one when you place it? Default: x, y, z, t, rename with name.
+4. Hold to pick a control up, like words. Good, or should picking up need the select mode? Default: hold.
+5. A slider over a setting with an off (slant-by-hand, word-gap-by-hand) can't reach off. Add an off end, or leave it to the file? Default: the file.
+6. On a locked layer, should a control still work? Default: yes, it works but won't move.
+7. Should the first-time controls on hone.conf be different lines? Default: letter-size, line-spacing, stroke-width, ruled-lines, grid, scrollbar.
