@@ -724,6 +724,34 @@ class ApparatusEngine {
         return true
     }
 
+    /**
+     * A second pointer lands while the first holds the red dot still (voidfemme, 12/21): hold the
+     * needle, swing the arm. If it is on the triangle, the press becomes a turn of the triangle
+     * round the held dot, as a compass is used: a pen turns it smoothly (and its tip draws, where
+     * the tip draws), a finger turns it on the detents (in B.1 the whole assembly turns). The
+     * held finger is only holding from then on, so lifting it is never a tap: before this the
+     * second touch was ignored and the held dot's lift put everything away. Returns true when it
+     * became a turn; the host then follows the second pointer and ignores the first.
+     */
+    fun spinFromHeldDot(p: Vec2, device: InputDevice): Boolean {
+        val held = drag ?: return false
+        if (bounds == null || held.target != DragTarget.PIVOT || held.travel >= Cfg.tapSlop(held.device)) return false
+        if (mode != Mode.B && mode != Mode.B1 && mode != Mode.D) return false
+        if (!drawsInk && device == InputDevice.STYLUS) return false
+        if (hitTest(p, device) != DragTarget.TRIANGLE) return false
+        val gesture = when {
+            mode == Mode.B1 -> TriangleGesture.ASSEMBLY
+            device == InputDevice.STYLUS -> TriangleGesture.STYLUS
+            else -> TriangleGesture.ROTATIONAL
+        }
+        drag = DragSession(
+            DragTarget.TRIANGLE, device, mode, p, pivot.target - p, pivot.target,
+            angle.target, triAngle.target, triExt.target,
+            bars[0].ext.target, bars[1].ext.target, gesture,
+        ).also { it.travel = Cfg.tapSlop(device) }
+        return true
+    }
+
     fun pointerMove(p: Vec2) {
         val d = drag ?: return
         d.travel = max(d.travel, p.distanceTo(d.startPointer))
@@ -1033,8 +1061,12 @@ class ApparatusEngine {
         val snapped = snapToDetent((p - pivot.target).angle(), Cfg.detentCount(triExt.target))
         var pose = targetPose().copy(triAngle = snapped)
         if (mode == Mode.B) pose = pose.copy(angle = d.startAngle + angleDelta(d.startTriAngle, snapped))
-        // Default for Q3: touch/mouse retract the triangle to fit at the new angle.
-        pose = pose.copy(triExt = min(pose.triExt, maxTriangleExt(pose.pivot, snapped)))
+        // Default for Q3: touch/mouse retract the triangle to fit at the new angle. The fit is
+        // measured against the bars where they will be: in B they turn with the triangle, and
+        // measured against where they were (voidfemme, 12/21) a turn of a detent or two made the
+        // triangle look as if it hit a bar, so the arrow shot all the way in and the apparatus
+        // looked folded up.
+        pose = pose.copy(triExt = min(pose.triExt, maxTriangleExt(pose.pivot, snapped, pose.angle)))
         if (!fits(pose)) return
         triAngle.target = pose.triAngle
         triExt.target = pose.triExt
@@ -1073,11 +1105,11 @@ class ApparatusEngine {
     }
 
     /** §2: maximum extension comes from the real border along the triangle's direction. */
-    fun maxTriangleExt(from: Vec2, direction: Float): Float {
+    fun maxTriangleExt(from: Vec2, direction: Float, axisAngle: Float = angle.target): Float {
         val b = bounds ?: return 0f
         val ray = b.rayHit(from, Vec2.fromAngle(direction)).distance
         val border = (ray - kin.triBase(1f) - dims.triHeight - Cfg.TRIANGLE_TIP_MARGIN).coerceAtLeast(0f)
-        return limitByBars(targetPose().copy(pivot = from, triAngle = direction), border)
+        return limitByBars(targetPose().copy(pivot = from, angle = axisAngle, triAngle = direction), border)
     }
 
     /** The furthest the triangle can slide out in its direction before it would come within its gap of a bar. */
@@ -1329,6 +1361,42 @@ class ApparatusEngine {
     /** True while the bars can be read as calipers (see [jaws]). */
     val measuring: Boolean
         get() = (mode == Mode.B || mode == Mode.B1) && bars.none { it.anchored } && unfold.value > 0.98f
+
+    /** Where the calipers' reading is written: the middle of its text, and the angle it lies at (upright). */
+    data class ReadingSpot(val at: Vec2, val angle: Float)
+
+    /**
+     * Where the calipers' reading goes (voidfemme, 12/21): on the measuring line, never round the red
+     * ring or the triangle, where it got in the way of handling the apparatus. It lies along the
+     * line, upright, just to the side of it away from the triangle: in the open stretch between
+     * the ring and a bar's inner face (the longer one), or, with the bars too close for it, on the
+     * line's continuation just past the outer face of a bar (the side with more page). [halfW]
+     * and [halfH]: half the text's width and height (workspace units).
+     */
+    fun readingSpot(pose: Pose, halfW: Float, halfH: Float): ReadingSpot {
+        val axis = Vec2.fromAngle(pose.angle)
+        val gap = 4f
+        // the open stretch on each side of the ring: from the ring to the bar's inner face
+        val from = kin.pivotRadius(pose) + gap
+        fun to(i: Int) = (kin.halfSep(pose) + pose.ext(i) - dims.barHalfWidth) * pose.size - gap
+        val roomy = (0..1).maxBy { to(it) }
+        val along = if (to(roomy) - from >= 2f * halfW) {
+            barDir(roomy) * (from + to(roomy)) / 2f
+        } else {
+            val b = bounds
+            val side = (0..1).maxBy { i -> b?.rayHit(pose.pivot, axis * barDir(i))?.distance ?: 0f }
+            barDir(side) * (kin.contactDistance(pose, side) + gap + halfW)
+        }
+        // upright text along the line
+        var a = pose.angle
+        while (a > HALF_PI_F + 1e-3f) a -= PI_F
+        while (a <= -HALF_PI_F + 1e-3f) a += PI_F
+        // the text's own "up", and the side of the line away from the triangle's tip
+        val up = Vec2(kotlin.math.sin(a), -kotlin.math.cos(a))
+        val towardTip = (kin.tip(pose) - pose.pivot).dot(up) > 0f
+        val off = (halfH + 2f) * (if (towardTip) -1f else 1f)
+        return ReadingSpot(pose.pivot + axis * along + up * off, a)
+    }
 
     /** The gap between the jaws' inner faces, measured along the bars' axis (workspace units). */
     fun jawGap(pose: Pose = currentPose()): Float =

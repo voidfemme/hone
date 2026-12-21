@@ -607,8 +607,25 @@ class ApparatusLayer(context: Context) : View(context) {
     /** Small taps that aren't the red dot: the folded body (type a width) or the reading (the same). */
     private var tapping: (() -> Unit)? = null
 
-    /** Where the calipers' reading was last drawn, px (for a tap on it), or null. */
-    private var readoutRect: RectF? = null
+    /**
+     * Where the calipers' reading was last drawn (for a tap on it), or null: the middle of its
+     * text (dp), the angle of the measuring line it lies along, its half width and half height (dp).
+     */
+    private class Readout(val at: Vec2, val angle: Float, val text: String, val halfW: Float, val halfH: Float)
+    private var readout: Readout? = null
+
+    /**
+     * A press on the calipers' reading (this view's px). Only where no part of the apparatus is
+     * under the press (voidfemme, 12/21): the reading must never get in the way of handling it.
+     */
+    private fun onReadout(x: Float, y: Float): Boolean {
+        val r = readout ?: return false
+        val p = dp(x, y)
+        if (engine.hitTest(p, InputDevice.TOUCH) != null) return false
+        val local = (p - r.at).rotate(-r.angle)
+        val pad = 6f
+        return kotlin.math.abs(local.x) <= r.halfW + pad && kotlin.math.abs(local.y) <= r.halfH + pad
+    }
 
     private fun deviceOf(e: MotionEvent, i: Int): InputDevice? = when (e.getToolType(i)) {
         MotionEvent.TOOL_TYPE_STYLUS -> InputDevice.STYLUS
@@ -666,7 +683,7 @@ class ApparatusLayer(context: Context) : View(context) {
                 }
                 pinch = null; pinchSpent = false; tapping = null
                 // a tap on the calipers' reading, or on the folded apparatus's body: type a width
-                val readTap = onReadoutTap?.takeIf { device != InputDevice.STYLUS && readoutRect?.contains(e.x, e.y) == true }
+                val readTap = onReadoutTap?.takeIf { device != InputDevice.STYLUS && onReadout(e.x, e.y) }
                 val foldTap = onFoldedTap?.takeIf { device != InputDevice.STYLUS && engine.hitFolded(dp(e.x, e.y)) }
                 (readTap ?: foldTap)?.let { act ->
                     tapping = act
@@ -694,6 +711,18 @@ class ApparatusLayer(context: Context) : View(context) {
                 // a second finger on the calipers (out on the page, free): squeeze or pull to resize the whole apparatus
                 if (pointerId < 0 || stretching || heldCursor || tapping != null || pinch != null || pinchSpent) return pointerId >= 0
                 val j = e.actionIndex
+                // the red dot held still and the other hand on the triangle: a compass turn round the held dot
+                // (voidfemme, 12/21: the second touch was ignored, so lifting the still finger was a tap that folded it all up)
+                val armDevice = deviceOf(e, j)
+                if (armDevice != null && !movedFar && engine.spinFromHeldDot(dp(e.getX(j), e.getY(j)), armDevice)) {
+                    removeCallbacks(hold)
+                    heldPivot = false
+                    movedFar = true
+                    pointerId = e.getPointerId(j)
+                    downAt = PointF(e.getX(j), e.getY(j))
+                    wake()
+                    return true
+                }
                 if (deviceOf(e, j) != InputDevice.TOUCH || deviceOf(e, e.findPointerIndex(pointerId).coerceAtLeast(0)) != InputDevice.TOUCH) return true
                 if (engine.hitTest(dp(e.getX(j), e.getY(j)), InputDevice.TOUCH) == null) return true
                 val r = engine.beginResize() ?: return true
@@ -714,8 +743,9 @@ class ApparatusLayer(context: Context) : View(context) {
                     wake()
                 } else if (gone == pointerId && pinch == null) {
                     // the finger that held the apparatus lifted while another stays: let go
+                    // (a turning arm lifting ends its turn as a release, so the line its tip drew is kept)
                     removeCallbacks(hold)
-                    engine.cancelPointer()
+                    if (engine.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE) engine.pointerUp() else engine.cancelPointer()
                     pointerId = -1
                     wake()
                 }
@@ -890,15 +920,20 @@ class ApparatusLayer(context: Context) : View(context) {
         drawTechnicalLines(canvas, labels)
         val guideXh = if (engine.measuring) sizeGuide()?.takeIf { it > 0f }?.let { it / density } else null
         if (guideXh != null) drawGuides(canvas, guideXh, under = true)
-        val readout = drawJaws(canvas)
+        val shownReading = drawJaws(canvas)
         drawApparatus(canvas)
         if (guideXh != null) drawGuides(canvas, guideXh, under = false)
         canvas.restoreToCount(save)
         for ((p, s) in labels) canvas.drawText(s, p.x * density, p.y * density, label)
-        readout?.let { (p, s) ->
+        shownReading?.let { r ->
+            // along the measuring line, upright, centred on its spot
             reading.color = HexColor.withAlpha(t.text, 0xff)
-            reading.typeface = Ui.sans
-            canvas.drawText(s, p.x * density, p.y * density, reading)
+            val keep = canvas.save()
+            canvas.translate(r.at.x * density, r.at.y * density)
+            canvas.rotate(radiansToDegrees(r.angle))
+            val fm = reading.fontMetrics
+            canvas.drawText(r.text, 0f, -(fm.ascent + fm.descent) / 2f, reading)
+            canvas.restoreToCount(keep)
         }
     }
 
@@ -956,10 +991,10 @@ class ApparatusLayer(context: Context) : View(context) {
 
     /**
      * The bars as calipers: hairlines along both jaws across whatever the host measures (a graph),
-     * and the host's reading of the gap. Returns where to write the reading (dp) and the text.
+     * and the host's reading of the gap. Returns where to write the reading.
      */
-    private fun drawJaws(canvas: Canvas): Pair<Vec2, String>? {
-        readoutRect = null
+    private fun drawJaws(canvas: Canvas): Readout? {
+        readout = null
         val read = measure ?: return null
         if (engine.techFade < 0.5f) return null
         val pose = engine.currentPose()
@@ -983,13 +1018,23 @@ class ApparatusLayer(context: Context) : View(context) {
             }
             canvas.restoreToCount(save)
         }
-        // the reading sits just above the bars' tops, in the middle
-        val at = engine.kin.localToWorkspace(pose, Vec2(0f, engine.dims.barTop - 6f))
-        // a generous target for a tap on it
-        val half = reading.measureText(text) / 2f + 12f * density
-        val px = at.x * density; val py = at.y * density
-        readoutRect = RectF(px - half, py - reading.textSize - 10f * density, px + half, py + 10f * density)
-        return at to text
+        reading.typeface = Ui.sans
+        return placeReading(pose, text).also { readout = it }
+    }
+
+    /**
+     * Where the calipers' reading goes (voidfemme, 12/21): on the measuring line, never round the red
+     * ring or the triangle, where it got in the way of handling the apparatus. It lies along the
+     * line, upright, just to the side of it away from the triangle: in the open stretch between
+     * the ring and a bar's inner face (the longer one), or, with the bars too close for it, on the
+     * line's continuation just past the outer face of a bar (the side with more page).
+     */
+    private fun placeReading(pose: dev.voidfemme.hone.core.apparatus.Pose, text: String): Readout {
+        val halfW = reading.measureText(text) / 2f / density
+        val fm = reading.fontMetrics
+        val halfH = (fm.descent - fm.ascent) / 2f / density
+        val spot = engine.readingSpot(pose, halfW, halfH)
+        return Readout(spot.at, spot.angle, text, halfW, halfH)
     }
 
     private fun polygon(canvas: Canvas, pts: List<Vec2>, paint: Paint) {
