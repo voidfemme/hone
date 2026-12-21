@@ -95,6 +95,10 @@ object HoneConf {
         // ---- writing
         boolSetting("auto-number", "return at the end of a list item writes the next number", { it.autoNumber }, { p, v -> p.autoNumber = v }, Effect.NONE),
         boolSetting("word-list-only", "keep and type whole-word forms only for words in the word list", { it.dictionaryOnly }, { p, v -> p.dictionaryOnly = v }, Effect.NONE),
+        Setting("word-recognizer", "how your whole words are recognized: elastic (move-split-merge matching, the most accurate), direction (pen direction edit distance, faster) or dtw (shape warping, the earlier one)",
+            { it.wordRecognizer },
+            { p, v -> v.lowercase().takeIf { it in dev.voidfemme.hone.core.WordRecognizers.names }?.let { p.wordRecognizer = it; OK } ?: "elastic, direction or dtw" },
+            Effect.NONE, ValueSpec.Choice(dev.voidfemme.hone.core.WordRecognizers.names.map { ValueSpec.Option(it) })),
         boolSetting("spell-guess", "spell check when guessing misread words (word list and words you've added)", { it.spellGuess }, { p, v -> p.spellGuess = v }, Effect.NONE),
         boolSetting("vary-typed-letters", "typed words use a different take of each letter", { it.sp.getBoolean("typedVariation", true) }, { p, v -> p.sp.edit().putBoolean("typedVariation", v).apply() }, Effect.NONE),
         Setting("type-font", "how typed words are set (${fonts.joinToString(" | ")})", { it.typeFont },

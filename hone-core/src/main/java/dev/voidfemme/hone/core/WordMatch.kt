@@ -65,7 +65,12 @@ object WordMatch {
      * Your word samples, ready to compare against. [use] picks which samples count (the
      * replay leaves out a document's own words, so a word isn't matched against itself).
      */
-    class Index(private val lib: WordLibrary, private val use: (WordSample) -> Boolean = { true }) {
+    class Index(private val lib: WordLibrary, private val use: (WordSample) -> Boolean = { true }) : WordRecognizer {
+        override val name get() = "dtw"
+        override val version get() = 1
+        override val near get() = NEAR
+        override val scoreScale get() = Reader.WORD_SCALE
+
         /** Per word: its samples' bodies ready for DTW, and the library's version of that word they're from. */
         private val prepared = HashMap<String, Pair<Int, List<Array<DoubleArray>>>>()
 
@@ -92,7 +97,7 @@ object WordMatch {
          * [within], nearest first. Width is checked first (a body far wider or narrower
          * isn't the word), so most words are never compared point by point.
          */
-        fun nearest(ink: WordInk, max: Int = 3, within: Double = NEAR): List<Pair<String, Double>> {
+        override fun nearest(ink: WordInk, max: Int, within: Double): List<Pair<String, Double>> {
             val b = body(strokesOf(ink)) ?: return emptyList()
             val w = b.maxOf { it.x }
             val f = Dtw.prepare(b)
@@ -115,14 +120,14 @@ object WordMatch {
         private val centers = HashMap<String, Int>()
 
         /** Words with enough samples to be matched; [text] as stored (case kept). */
-        fun has(text: String): Boolean = of(text).size >= MIN_SAMPLES
+        override fun has(text: String): Boolean = of(text).size >= MIN_SAMPLES
 
         /**
          * How far [ink] is from your writings of [text] (mean of the nearest few; roughly
          * x-heights apart), or null when [text] has too few samples. Looks the word up as
          * read, then in lower case ("The" matches your "the").
          */
-        fun distance(ink: WordInk, text: String): Double? {
+        override fun distance(ink: WordInk, text: String): Double? {
             val core = text.trim { !it.isLetterOrDigit() }
             if (core.isEmpty() || core.any { it.isWhitespace() }) return null
             val samples = listOf(core, core.lowercase()).distinct().map { of(it) }.firstOrNull { it.size >= MIN_SAMPLES } ?: return null

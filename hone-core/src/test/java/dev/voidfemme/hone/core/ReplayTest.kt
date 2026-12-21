@@ -53,14 +53,14 @@ class ReplayTest {
         val wordLib = WordLibrary.fromTsv(File(dir, "words-lib.tsv").readText())
         var currentDoc = ""
         // a document's own words are left out of whole-word matching (they'd match themselves)
-        val wordIndexes = HashMap<String, WordMatch.Index>()
+        val wordIndexes = HashMap<String, WordRecognizer>()
         val calib = StringBuilder()
         for ((doc, ws) in rows.groupBy { it.doc }) {
             val scripts = ws.mapNotNull { Script.of(it.text).takeIf { s -> s != Script.OTHER && it.text.isNotEmpty() } }
             val mainScript = scripts.groupingBy { it }.eachCount().maxByOrNull { it.value }
                 ?.takeIf { scripts.size >= 6 && it.value >= 0.75 * scripts.size }?.key
             currentDoc = doc
-            val index = wordIndexes.getOrPut(doc) { WordMatch.Index(wordLib) { it.source != doc } }
+            val index = wordIndexes.getOrPut(doc) { WordRecognizers.create(System.getenv("HONE_RECOGNIZER") ?: "dtw", wordLib) { it.source != doc } }
             for ((i, w) in ws.withIndex()) {
                 if (!w.confirmed || w.alts.isEmpty() || core(w.text).isEmpty()) continue
                 total++
@@ -69,14 +69,14 @@ class ReplayTest {
                 val short0 = Reader.shortlist(w.alts, mainScript)
                 val short1 = if ("nomis" in variant) short0 else short0 + misreads.readings(short0)
                 val t0 = System.nanoTime()
-                val near = if ("nonear" in variant) emptyList() else index.nearest(ink, within = System.getenv("HONE_NEAR")?.toDoubleOrNull() ?: WordMatch.NEAR).map { (t, _) -> Reading(t, if (Script.of(t) == Script.CYRILLIC) "ru" else "en-US", 1) }
+                val near = if ("nonear" in variant) emptyList() else index.nearest(ink, within = System.getenv("HONE_NEAR")?.toDoubleOrNull() ?: index.near).map { (t, _) -> Reading(t, if (Script.of(t) == Script.CYRILLIC) "ru" else "en-US", 1) }
                 nearNanos += System.nanoTime() - t0
                 val short = (short1 + near).distinctBy { it.text }
                 val guesses = Spelling.guesses(short, vocab)
                 val guessed = guesses.mapTo(HashSet()) { it.text }
                 val scored = Reader.score(ink, short + guesses, lib, preferScript = mainScript,
                     preferFactor = if (mainScript != null) 0.7 else 0.85, symbolInk = { WordInk.withSymbols(g, w.metrics) },
-                    words = if ("noword" in variant) null else index, wordScale = System.getenv("HONE_K")?.toDoubleOrNull() ?: Reader.WORD_SCALE)
+                    words = if ("noword" in variant) null else index, wordScale = System.getenv("HONE_K")?.toDoubleOrNull() ?: index.scoreScale)
                 for (sc in scored) index.distance(sc.ink, sc.reading.text)?.let { d ->
                     calib.append(if (core(sc.reading.text) == core(w.text)) "T" else "F").append('\t').append("%.3f".format(d)).append('\t').append("%.3f".format(sc.score)).append('\t').append(sc.reading.text).append('\t').append(w.text).append('\n')
                 }

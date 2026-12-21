@@ -732,8 +732,9 @@ object Reader {
         params: AlignParams = READ,
         symbolInk: (() -> WordInk)? = null,
         /** Your whole-word writings ([WordMatch]): a reading that looks like yours of the same word scores by that too. */
-        words: WordMatch.Index? = null,
-        wordScale: Double = WORD_SCALE,
+        words: WordRecognizer? = null,
+        /** Null: the recognizer's own [WordRecognizer.scoreScale]. */
+        wordScale: Double? = null,
     ): List<Scored> {
         val out = ArrayList<Scored>()
         val cache = AlignCache(ink, library, params)   // letters shared between readings are scored once
@@ -749,7 +750,7 @@ object Reader {
             if (letters && a.missingCount * 2 > a.letterCount) continue
             var score = (if (letters) a.normalizedCost else minOf(a.normalizedCost, cutoff(r.text))) + lengthCost(r.text, ink) + 0.05 * r.rank
             // as a whole shape it may be plainly one of your words, however its letters align
-            words?.distance(ink, r.text)?.let { d -> score = minOf(score, wordScale * d + 0.05 * r.rank) }
+            words?.distance(ink, r.text)?.let { d -> score = minOf(score, (wordScale ?: words.scoreScale) * d + 0.05 * r.rank) }
             if (preferScript != null && Script.of(r.text) == preferScript) score *= preferFactor
             out.add(Scored(r, a, score, useInk))
         }

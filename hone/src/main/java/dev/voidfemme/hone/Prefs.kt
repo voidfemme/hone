@@ -75,6 +75,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("spellGuess", true)
         set(v) = sp.edit().putBoolean("spellGuess", v).apply()
 
+    /** Whole-word recognizer ([dev.voidfemme.hone.core.WordRecognizers.names]). */
+    var wordRecognizer: String
+        get() = sp.getString("wordRecognizer", dev.voidfemme.hone.core.WordRecognizers.DEFAULT) ?: dev.voidfemme.hone.core.WordRecognizers.DEFAULT
+        set(v) = sp.edit().putString("wordRecognizer", v).apply()
+
     var docXhDp: Float
         get() = sp.getFloat("docXhDp", 14f)
         set(v) = sp.edit().putFloat("docXhDp", v).apply()

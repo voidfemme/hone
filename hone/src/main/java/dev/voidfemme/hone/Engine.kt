@@ -36,6 +36,8 @@ import dev.voidfemme.hone.core.Letters
 import dev.voidfemme.hone.core.LetterSample
 import dev.voidfemme.hone.core.WordDictionary
 import dev.voidfemme.hone.core.WordMatch
+import dev.voidfemme.hone.core.WordRecognizer
+import dev.voidfemme.hone.core.WordRecognizers
 import dev.voidfemme.hone.core.Misreads
 import dev.voidfemme.hone.core.LineMetrics
 import dev.voidfemme.hone.core.Monospace
@@ -118,13 +120,19 @@ class Engine private constructor(context: Context) {
 
     // worker-thread only: your word samples ready for whole-word matching, made again when they change
     // (it keeps up with the library itself, word by word)
-    private var wordIndex: WordMatch.Index? = null
+    private var wordIndex: WordRecognizer? = null
     private var wordIndexOf: WordLibrary? = null
-    private fun wordIndex(): WordMatch.Index {
+    private fun wordIndex(): WordRecognizer {
         val w = words()
-        wordIndex?.let { if (wordIndexOf === w) return it }
-        return WordMatch.Index(w).also { wordIndex = it; wordIndexOf = w }
+        val name = wordRecognizerName
+        wordIndex?.let { if (wordIndexOf === w && it.name == name) return it }
+        return WordRecognizers.create(name, w).also { wordIndex = it; wordIndexOf = w }
     }
+
+    /** Which whole-word recognizer reads your words (the `word-recognizer` line in hone.conf); see [WordRecognizers.names]. */
+    var wordRecognizerName: String
+        get() = settings.getString("wordRecognizer", WordRecognizers.DEFAULT)?.takeIf { it in WordRecognizers.names } ?: WordRecognizers.DEFAULT
+        set(v) = settings.edit().putString("wordRecognizer", v).apply()
     private fun history() = hist ?: Perf.part("load.history") { store.loadHistory() }.also { hist = it }
 
     // worker-thread only: the last page analysed, so cleanup, reading and the rest don't
@@ -474,6 +482,8 @@ class Engine private constructor(context: Context) {
         var bulletMarker: String? = null
         /** Words whose readings differ only in punctuation or capitals: looked at again once their neighbours are read. */
         class Again(val i: Int, val scored: List<Reader.Scored>, val guessed: Set<String>)
+        // debug builds: what each word was offered and scored, logged once its final reading is known
+        val trail = HashMap<Long, Pair<List<Reading>, List<Reader.Scored>>>()
         val again = ArrayList<Again>()
         fun core(t: String) = t.filter { it.isLetterOrDigit() }.lowercase()
 
@@ -504,6 +514,7 @@ class Engine private constructor(context: Context) {
                     Reader.score(ink, short + guesses, lib, preferScript = mainScript ?: lastScript,
                         preferFactor = if (mainScript != null) 0.7 else 0.85, symbolInk = symbolInk, words = words)
                 }
+                trail[w.id] = readings to scored
                 val choice = Spelling.pick(scored, guessed, contextAt(i))
                 if (choice != null && choice.reading.text in guessed) Perf.current()?.let { it.put("guessed", ((it.fields["guessed"] as? Int) ?: 0) + 1) }
                 if (choice != null && scored.map { it.reading.text.trim() }.distinct().count { core(it) == core(choice.reading.text) } >= 2) {
@@ -582,6 +593,11 @@ class Engine private constructor(context: Context) {
                     Perf.current()?.let { it.put("recontext", ((it.fields["recontext"] as? Int) ?: 0) + 1) }
                 }
             }
+        }
+        for ((id, t) in trail) {
+            val word = order.firstOrNull { it.id == id } ?: continue
+            val info = out[id] ?: continue
+            RecognitionLog.read(store, doc.id, word, MATCHER, t.first, t.second, info.text, info.unsure)
         }
         // Only what you type or confirm joins your vocabulary: readings the reader was
         // sure of used to count a little, and its mistakes ("ammon", "rumbers") stuck.
@@ -1134,6 +1150,9 @@ class Engine private constructor(context: Context) {
      * and what it offered, one line per change in files/corpus/corrections.jsonl: the raw
      * material for seeing which of your words get misread and how.
      */
+    /** Which matcher produced a reading, for the debug recognition log: a plain string, another matcher sets its own. */
+    private val MATCHER: String get() = "mlkit+align+$wordRecognizerName"
+
     private fun logCorrection(docId: String, w: DocWord, now: List<String>) {
         val line = org.json.JSONObject()
             .put("t", System.currentTimeMillis())
@@ -1145,6 +1164,7 @@ class Engine private constructor(context: Context) {
             .put("alts", org.json.JSONArray(w.text?.alts.orEmpty().map { it.text }))
             .put("now", org.json.JSONArray(now))
         runCatching { store.appendCorpusFile("corrections.jsonl", line.toString()) }
+        RecognitionLog.label(store, docId, w, now)
     }
 
     /** Worker side. Every average worked out again from the samples ([LetterLibrary.rebuild]); the number of forms. */

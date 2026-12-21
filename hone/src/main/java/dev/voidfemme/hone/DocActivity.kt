@@ -3830,13 +3830,12 @@ class DocActivity : ComponentActivity() {
             row2.addView(Ui.dot(this))
         }
         // typed words are a typeface's; turn them into your handwriting (or back) when you want that
-        val typedSel = doc.words.filter { w -> w.id in words.map { it.id } }
-        if (typedSel.isNotEmpty() && typedSel.all { w -> w.main.any { it.tags[Tags.TYPED] == "1" } && w.text?.text != null }) {
+        val typedSel = selectedTypedWords()
+        if (typedSel.isNotEmpty()) {
             val ids = typedSel.map { it.id }.toSet()
             val text = typedSel.joinToString(" ") { it.text!!.text!! }
-            val inFont = typedSel.all { w -> w.main.firstOrNull()?.tags?.containsKey(Tags.FONT) == true }
-            if (inFont) row2.addView(Ui.button(this, "In my hand") { typeIn(text, ids, how = "hand") })
-            else row2.addView(Ui.button(this, "As ${fontNames.first { it.first == prefs.typeFont.takeIf { f -> f != "hand" } ?: "sans" }.second.lowercase()}") { typeIn(text, ids, how = prefs.typeFont.takeIf { it != "hand" } ?: "sans") })
+            val faces = typedSel.map { w -> w.main.firstOrNull()?.tags?.get(Tags.FONT) ?: "hand" }.toSet()
+            row2.addView(fontRow({ faces.singleOrNull() }) { id -> typeIn(text, ids, how = id); refreshKey() })
             row2.addView(Ui.dot(this))
         }
         // a shortcut to the word's form in the Words page: its samples, to check or fix
@@ -4627,7 +4626,7 @@ class DocActivity : ComponentActivity() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(field, LinearLayout.LayoutParams(-1, -2))
-            addView(fontButton())
+            addView(typeFontRow())
             addView(Ui.muted(context, "Written with your letters; ones you haven't written yet come out in a plain font. Pick a typeface to set it in that instead.")
                 .apply { setPadding(Ui.dpi(context, 4f), Ui.dpi(context, 8f), 0, 0) })
         }
@@ -5107,18 +5106,46 @@ class DocActivity : ComponentActivity() {
     private var typeSplitting = false
 
     private val fontNames = listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono", "cursive" to "Cursive", "hand" to "In my hand")
-    private fun fontName() = fontNames.firstOrNull { it.first == prefs.typeFont }?.second ?: "My hand"
+    /** The face a font key is drawn in, so each key shows what it makes. */
+    private fun fontFace(id: String): android.graphics.Typeface = when (id) {
+        "serif" -> android.graphics.Typeface.SERIF
+        "mono" -> android.graphics.Typeface.MONOSPACE
+        "cursive" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
+        "hand" -> Ui.letter
+        else -> android.graphics.Typeface.SANS_SERIF
+    }
 
-    /** A button that steps through ways of setting typed words: your hand, then typefaces. */
-    private fun fontButton(): TextView {
-        lateinit var b: TextView
-        b = Ui.button(this, fontName()) {
-            val next = fontNames[(fontNames.indexOfFirst { it.first == prefs.typeFont } + 1) % fontNames.size]
-            prefs.typeFont = next.first
-            b.text = next.second
+    /**
+     * One key for each way of setting typed words, each drawn in its own face; the current one is
+     * marked. One tap picks it ([current] says which is picked, [pick] what to do).
+     */
+    private fun fontRow(current: () -> String?, pick: (String) -> Unit): LinearLayout {
+        val keys = ArrayList<Pair<String, TextView>>()
+        val row = Ui.row(this)
+        fun mark() { for ((id, v) in keys) Ui.setActive(v, id == current()) }
+        for ((id, name) in fontNames) {
+            val v = Ui.button(this, name) { pick(id); mark() }
+            v.typeface = fontFace(id)
+            v.setPadding(Ui.dpi(this, 8f), v.paddingTop, Ui.dpi(this, 8f), v.paddingBottom)
+            v.contentDescription = if (id == "hand") "Typed words in your hand" else "Typed words in $name"
+            keys.add(id to v); row.addView(v)
         }
-        b.contentDescription = "How typed words are set: in your hand or a typeface"
-        return b
+        mark()
+        return row
+    }
+
+    /** The font keys beside the type field: they set the default for new words, and turn any typed words selected. */
+    private fun typeFontRow(): LinearLayout = fontRow({ prefs.typeFont }) { id ->
+        prefs.typeFont = id
+        val sel = selectedTypedWords()
+        if (sel.isNotEmpty()) typeIn(sel.joinToString(" ") { it.text!!.text!! }, sel.map { it.id }.toSet(), how = id)
+    }
+
+    /** The selected words, if they are all typed ones. */
+    private fun selectedTypedWords(): List<DocWord> {
+        val ids = selectedItems().filterIsInstance<DocWord>().map { it.id }.toSet()
+        val sel = doc.words.filter { it.id in ids }
+        return if (sel.isNotEmpty() && sel.all { w -> w.main.any { it.tags[Tags.TYPED] == "1" } && w.text?.text != null }) sel else emptyList()
     }
 
     /**
@@ -5161,7 +5188,7 @@ class DocActivity : ComponentActivity() {
         val bar = Ui.bar(c).apply {
             setPadding(Ui.dpi(context, 10f), Ui.dpi(context, 4f), Ui.dpi(context, 10f), Ui.dpi(context, 4f))
             addView(field, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(fontButton())
+            addView(typeFontRow())
             addView(Ui.button(c, "Done") { closeTypeBar() })
         }
         strip.put(StripHost.Slot.TASK, bar)
