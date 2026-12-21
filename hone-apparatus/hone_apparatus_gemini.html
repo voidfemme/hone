@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Hone Apparatus — Mechanical Drafting Instrument</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        * {
+            box-sizing: border-box;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #f8f8f6;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            touch-action: none;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        #workspace-frame {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+
+        #ink-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        #apparatus-svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            touch-action: none;
+            cursor: default;
+        }
+
+        .hit-target {
+            cursor: grab;
+            pointer-events: all;
+        }
+
+        .hit-target:active {
+            cursor: grabbing;
+        }
+
+        .hud-pill {
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+    </style>
+</head>
+
+<body class="flex flex-col h-screen w-screen overflow-hidden bg-[#f8f8f6] text-[#141414]">
+
+    <!-- Main full-viewport stage with inset workspace border -->
+    <div id="stage" class="relative flex-1 w-full h-full overflow-hidden">
+        <div id="workspace-frame" class="relative w-full h-full">
+            <!-- Ink drawing canvas behind the apparatus -->
+            <canvas id="ink-canvas"></canvas>
+
+            <!-- Main interactive SVG layer -->
+            <svg id="apparatus-svg" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <pattern id="subtle-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                        <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(0,0,0,0.025)" stroke-width="1" />
+                    </pattern>
+                </defs>
+
+                <!-- Inset paper background -->
+                <rect id="ws-bg" fill="#ffffff" stroke="#111111" stroke-width="2" />
+
+                <!-- Storage zone (upper-left corner inside workspace) -->
+                <g id="storage-zone">
+                    <rect id="storage-rect" fill="#f3f3f1" stroke="#111111" stroke-width="1.25"
+                        stroke-dasharray="4 3" />
+                </g>
+
+                <!-- Dynamic technical / measurement overlay (hidden in State A) -->
+                <g id="technical-layer" opacity="0"></g>
+
+                <!-- Mechanical apparatus layer -->
+                <g id="apparatus-layer">
+                    <!-- Left / Bar 0 -->
+                    <g id="bar0-group">
+                        <rect id="bar0-rect" fill="#111111" />
+                        <circle id="bar0-hinge" r="4" fill="#ffffff" stroke="#111111" stroke-width="1.5" opacity="0" />
+                        <rect id="bar0-hit" class="hit-target" fill="transparent" />
+                    </g>
+
+                    <!-- Right / Bar 1 -->
+                    <g id="bar1-group">
+                        <rect id="bar1-rect" fill="#111111" />
+                        <circle id="bar1-hinge" r="4" fill="#ffffff" stroke="#111111" stroke-width="1.5" opacity="0" />
+                        <rect id="bar1-hit" class="hit-target" fill="transparent" />
+                    </g>
+
+                    <!-- Triangle / Nib -->
+                    <g id="triangle-group">
+                        <polygon id="triangle-poly" fill="#111111" />
+                        <circle id="triangle-hit" class="hit-target" r="26" fill="transparent" />
+                    </g>
+
+                    <!-- Red Pivot / Carriage -->
+                    <g id="pivot-group">
+                        <circle id="pivot-circle" r="7.5" fill="#c0392b" stroke="#c0392b" stroke-width="2.4" />
+                        <circle id="pivot-center-dot" r="1.4" fill="#c0392b" opacity="0" />
+                        <circle id="pivot-hit" class="hit-target" r="24" fill="transparent" />
+                    </g>
+                </g>
+            </svg>
+        </div>
+
+        <!-- Ultra-minimal HUD tucked along the bottom inset edge -->
+        <div class="pointer-events-none fixed bottom-1.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2">
+            <div
+                class="hud-pill pointer-events-auto flex items-center gap-2 bg-white/85 border border-black/15 rounded-full px-3 py-1 shadow-sm text-[11px] leading-none">
+                <span class="mono font-semibold tracking-tight text-[#c0392b]" id="hud-state">STATE A</span>
+                <span class="w-px h-3 bg-black/15"></span>
+                <span class="text-black/60 hidden sm:inline" id="hud-hint">Drag red pivot out of storage</span>
+                <span class="w-px h-3 bg-black/15 hidden sm:inline"></span>
+                <button id="btn-stylus-mode" type="button"
+                    class="px-2 py-0.5 rounded-full border border-black/15 text-[10px] font-medium transition-colors bg-black/5 hover:bg-black/10 text-black/80"
+                    title="Toggle Stylus simulation for mouse/touch users">
+                    Mode: Mouse/Touch
+                </button>
+                <button id="btn-clear-ink" type="button"
+                    class="px-2 py-0.5 rounded-full border border-black/15 text-[10px] font-medium transition-colors hover:bg-[#c0392b] hover:text-white hover:border-[#c0392b] text-black/70">
+                    Clear Ink
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (() => {
+            // ============================================================
+            // 1. CONFIGURATION & CONSTANTS
+            // ============================================================
+            const CFG = {
+                barWidth: 10,              // Tall, slender bar width
+                barLength: 56,             // Bars span y = -22 to y = +34 relative to pivot (center y = +6)
+                barCenterOffsetY: 6,       // Vertical offset of bar center relative to red pivot (0, 0)
+                compactBarHalfSep: 21,     // Left bar x = -21, Right bar x = +21 (inner edges at ±16, outer at ±26)
+                openBarHalfSep: 25,        // Slightly widened when leaving storage
+                pivotRadius: 7.5,          // Delicate red pivot dot (r = 7.5, balanced between bars and triangle)
+                triHalfBase: 10,           // Base width = 20px (matches red circle proportions)
+                triHeight: 22,             // Base at y = +12, tip at y = +34 (flush with bar bottoms)
+                triCompactOffsetY: 12,     // Distance from pivot center to triangle base in compact state (2px gap below circle)
+                triFreeBaseOffsetY: 20,    // Distance from pivot center to triangle base when unfolded (ext = 0)
+                retractedThreshold: 12,    // Undecided parameter: bar extension separating closed vs deployed
+                anchorReleaseThreshold: 10,// px pulled inward to release an anchored bar
+                gestureThreshold: 10,      // px before classifying triangle drag
+                tangentRatio: 1.4,         // tangential > 1.4 * radial => rotational
+                detentMidThreshold: 60,    // extension threshold: 4 -> 6 detents
+                detentHighThreshold: 130,  // extension threshold: 6 -> 12 detents
+                storageSizeRatio: 0.14,
+                storageMinSize: 72,
+                storageMaxSize: 104,
+                hysteresisMargin: 8        // px difference between entering and leaving storage
+            };
+
+            // Workspace inset bounds (computed on resize)
+            const ws = {x: 24, y: 24, w: 600, h: 600, right: 624, bottom: 624, storageSize: 80};
+
+            // DOM References
+            const svg = document.getElementById('apparatus-svg');
+            const wsBg = document.getElementById('ws-bg');
+            const storageRect = document.getElementById('storage-rect');
+            const techLayer = document.getElementById('technical-layer');
+            const inkCanvas = document.getElementById('ink-canvas');
+            const inkCtx = inkCanvas.getContext('2d');
+
+            const bar0Rect = document.getElementById('bar0-rect');
+            const bar0Hinge = document.getElementById('bar0-hinge');
+            const bar0Hit = document.getElementById('bar0-hit');
+
+            const bar1Rect = document.getElementById('bar1-rect');
+            const bar1Hinge = document.getElementById('bar1-hinge');
+            const bar1Hit = document.getElementById('bar1-hit');
+
+            const triPoly = document.getElementById('triangle-poly');
+            const triHit = document.getElementById('triangle-hit');
+
+            const pivotCircle = document.getElementById('pivot-circle');
+            const pivotCenterDot = document.getElementById('pivot-center-dot');
+            const pivotHit = document.getElementById('pivot-hit');
+
+            const hudState = document.getElementById('hud-state');
+            const hudHint = document.getElementById('hud-hint');
+            const btnStylusMode = document.getElementById('btn-stylus-mode');
+            const btnClearInk = document.getElementById('btn-clear-ink');
+
+            // ============================================================
+            // 2. APPARATUS STATE MODEL
+            // ============================================================
+            const state = {
+                mode: 'A',          // 'A' | 'B' | 'B.1' | 'C' | 'D'
+                // Pivot world position (also animated smoothly toward target)
+                px: 64,
+                py: 64,
+                targetPx: 64,
+                targetPy: 64,
+                // Apparatus orientation (angle of the bar axis, 0 = horizontal bars left/right)
+                angle: 0,
+                targetAngle: 0,
+                // Bars: 0 = left (-cos,-sin), 1 = right (+cos,+sin)
+                bars: [
+                    {ext: 0, targetExt: 0, anchored: false, boundary: null, hx: 0, hy: 0},
+                    {ext: 0, targetExt: 0, anchored: false, boundary: null, hx: 0, hy: 0}
+                ],
+                // Triangle state
+                triExt: 0,          // extension beyond base offset
+                targetTriExt: 0,
+                triAngle: Math.PI / 2, // world angle (PI/2 = downward)
+                targetTriAngle: Math.PI / 2,
+                // Unfold animation factor (0 = compact State A, 1 = fully unfolded)
+                unfold: 0,
+                targetUnfold: 0,
+                // Stylus / input simulation
+                simulateStylus: false,
+                stylusDown: false,
+                lastInkPt: null,
+                // Active drag session
+                drag: null
+            };
+
+            // ============================================================
+            // 3. GEOMETRY HELPERS
+            // ============================================================
+            const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+            const hypot = Math.hypot;
+
+            function normalizeAngle(a) {
+                while (a > Math.PI) a -= Math.PI * 2;
+                while (a < -Math.PI) a += Math.PI * 2;
+                return a;
+            }
+
+            function lerp(a, b, t) {
+                return a + (b - a) * t;
+            }
+
+            function lerpAngle(a, b, t) {
+                const diff = normalizeAngle(b - a);
+                return a + diff * t;
+            }
+
+            function isInsideStorage(x, y, margin = 0) {
+                const s = ws.storageSize + margin;
+                return x >= ws.x && x <= ws.x + s && y >= ws.y && y <= ws.y + s;
+            }
+
+            function getDetentCount(ext) {
+                if (ext >= CFG.detentHighThreshold) return 12;
+                if (ext >= CFG.detentMidThreshold) return 6;
+                return 4;
+            }
+
+            function snapAngleToDetents(angle, count) {
+                const step = (Math.PI * 2) / count;
+                return Math.round(angle / step) * step;
+            }
+
+            // Compute maximum ray distance from (ox, oy) along unit vector (dx, dy) to workspace border
+            function rayDistanceToWorkspace(ox, oy, dx, dy) {
+                let tMin = Infinity;
+                if (dx > 1e-6) tMin = Math.min(tMin, (ws.right - ox) / dx);
+                else if (dx < -1e-6) tMin = Math.min(tMin, (ws.x - ox) / dx);
+
+                if (dy > 1e-6) tMin = Math.min(tMin, (ws.bottom - oy) / dy);
+                else if (dy < -1e-6) tMin = Math.min(tMin, (ws.y - oy) / dy);
+
+                return Math.max(0, tMin);
+            }
+
+            // Check if a point is near or past a workspace boundary
+            function hitWorkspaceBoundary(x, y, tol = 2) {
+                if (x <= ws.x + tol) return {side: 'left', hx: ws.x, hy: clamp(y, ws.y, ws.bottom)};
+                if (x >= ws.right - tol) return {side: 'right', hx: ws.right, hy: clamp(y, ws.y, ws.bottom)};
+                if (y <= ws.y + tol) return {side: 'top', hx: clamp(x, ws.x, ws.right), hy: ws.y};
+                if (y >= ws.bottom - tol) return {side: 'bottom', hx: clamp(x, ws.x, ws.right), hy: ws.bottom};
+                return null;
+            }
+
+            function getBarCenterOffset(barIdx) {
+                const halfSep = lerp(CFG.compactBarHalfSep, CFG.openBarHalfSep, state.unfold);
+                return halfSep + state.bars[barIdx].ext;
+            }
+
+            function getBarWorldPos(barIdx) {
+                const b = state.bars[barIdx];
+                if (b.anchored) return {x: b.hx, y: b.hy};
+                const dir = barIdx === 0 ? -1 : 1;
+                const dist = getBarCenterOffset(barIdx);
+                return {
+                    x: state.px + Math.cos(state.angle) * dir * dist,
+                    y: state.py + Math.sin(state.angle) * dir * dist
+                };
+            }
+
+            function getTriangleTipWorldPos() {
+                const baseOffset = lerp(CFG.triCompactOffsetY, CFG.triFreeBaseOffsetY, state.unfold);
+                const totalDist = baseOffset + state.triExt + CFG.triHeight;
+                return {
+                    x: state.px + Math.cos(state.triAngle) * totalDist,
+                    y: state.py + Math.sin(state.triAngle) * totalDist
+                };
+            }
+
+            function getMaxTriExt(angle) {
+                const baseOffset = CFG.triFreeBaseOffsetY + CFG.triHeight;
+                const maxDist = rayDistanceToWorkspace(state.px, state.py, Math.cos(angle), Math.sin(angle));
+                return Math.max(0, maxDist - baseOffset - 4);
+            }
+
+            function getPointerPos(e) {
+                const rect = svg.getBoundingClientRect();
+                return {x: e.clientX - rect.left, y: e.clientY - rect.top};
+            }
+
+            function isStylusInput(e) {
+                return e.pointerType === 'pen' || state.simulateStylus;
+            }
+
+            // ============================================================
+            // 4. INK DRAWING LAYER (HTML5 CANVAS)
+            // ============================================================
+            function drawInkPoint(x, y, isStart = false) {
+                if (state.mode === 'A') return;
+                inkCtx.save();
+                inkCtx.beginPath();
+                inkCtx.rect(ws.x, ws.y, ws.w, ws.h);
+                inkCtx.clip();
+
+                inkCtx.strokeStyle = '#181818';
+                inkCtx.lineWidth = 1.6;
+                inkCtx.lineCap = 'round';
+                inkCtx.lineJoin = 'round';
+
+                if (!isStart && state.lastInkPt) {
+                    inkCtx.beginPath();
+                    inkCtx.moveTo(state.lastInkPt.x, state.lastInkPt.y);
+                    inkCtx.lineTo(x, y);
+                    inkCtx.stroke();
+                } else {
+                    inkCtx.beginPath();
+                    inkCtx.arc(x, y, 0.8, 0, Math.PI * 2);
+                    inkCtx.fillStyle = '#181818';
+                    inkCtx.fill();
+                }
+                inkCtx.restore();
+                state.lastInkPt = {x, y};
+            }
+
+            function clearInk() {
+                inkCtx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+                state.lastInkPt = null;
+            }
+
+            // ============================================================
+            // 5. STATE EVALUATION & TRANSITIONS
+            // ============================================================
+            function evaluateState() {
+                const anchoredCount = (state.bars[0].anchored ? 1 : 0) + (state.bars[1].anchored ? 1 : 0);
+
+                // Storage zone hysteresis
+                if (state.mode === 'A') {
+                    if (!isInsideStorage(state.targetPx, state.targetPy, CFG.hysteresisMargin)) {
+                        state.mode = 'B';
+                        state.targetUnfold = 1;
+                    }
+                } else {
+                    if (isInsideStorage(state.targetPx, state.targetPy, -CFG.hysteresisMargin)) {
+                        // Fold back into compact storage
+                        state.mode = 'A';
+                        state.targetUnfold = 0;
+                        state.bars[0].anchored = false;
+                        state.bars[1].anchored = false;
+                        state.bars[0].targetExt = 0;
+                        state.bars[1].targetExt = 0;
+                        state.targetTriExt = 0;
+                        state.targetAngle = 0;
+                        state.targetTriAngle = Math.PI / 2;
+                        state.lastInkPt = null;
+                        updateHUD();
+                        return;
+                    }
+                }
+
+                if (state.mode !== 'A') {
+                    state.targetUnfold = 1;
+                    if (anchoredCount === 2) {
+                        state.mode = 'D';
+                    } else if (anchoredCount === 1) {
+                        state.mode = 'C';
+                    } else {
+                        const anyDeployed =
+                            state.bars[0].targetExt >= CFG.retractedThreshold ||
+                            state.bars[1].targetExt >= CFG.retractedThreshold;
+                        state.mode = anyDeployed ? 'B.1' : 'B';
+                    }
+                }
+
+                updateHUD();
+            }
+
+            function updateHUD() {
+                const labels = {
+                    'A': ['STATE A', 'Compact storage — drag red pivot out'],
+                    'B': ['STATE B', 'Free closed — pull bars or rotate/extend triangle'],
+                    'B.1': ['STATE B.1', 'Deployed caliper — push bar to border to anchor'],
+                    'C': ['STATE C', '1 anchor — swing pivot or pull anchor inward 10px'],
+                    'D': ['STATE D', '2 anchors — slide carriage or draw with stylus']
+                };
+                const [title, hint] = labels[state.mode];
+                hudState.textContent = title;
+                hudHint.textContent = hint;
+            }
+
+            // ============================================================
+            // 6. RESIZE & WORKSPACE LAYOUT
+            // ============================================================
+            function handleResize() {
+                const rect = document.getElementById('workspace-frame').getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+                const inset = Math.min(rect.width, rect.height) < 520 ? 16 : 28;
+
+                ws.x = inset;
+                ws.y = inset;
+                ws.w = Math.max(120, rect.width - inset * 2);
+                ws.h = Math.max(120, rect.height - inset * 2 - 26); // leave room for bottom HUD pill
+                ws.right = ws.x + ws.w;
+                ws.bottom = ws.y + ws.h;
+                ws.storageSize = clamp(Math.min(ws.w, ws.h) * CFG.storageSizeRatio, CFG.storageMinSize, CFG.storageMaxSize);
+
+                svg.setAttribute('viewBox', `0 0 ${rect.width} ${rect.height}`);
+                inkCanvas.width = rect.width * dpr;
+                inkCanvas.height = rect.height * dpr;
+                inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                wsBg.setAttribute('x', ws.x);
+                wsBg.setAttribute('y', ws.y);
+                wsBg.setAttribute('width', ws.w);
+                wsBg.setAttribute('height', ws.h);
+
+                storageRect.setAttribute('x', ws.x);
+                storageRect.setAttribute('y', ws.y);
+                storageRect.setAttribute('width', ws.storageSize);
+                storageRect.setAttribute('height', ws.storageSize);
+
+                // Keep apparatus inside workspace on resize
+                state.px = clamp(state.px, ws.x + 18, ws.right - 18);
+                state.py = clamp(state.py, ws.y + 18, ws.bottom - 18);
+                state.targetPx = state.px;
+                state.targetPy = state.py;
+            }
+
+            // ============================================================
+            // 7. POINTER INTERACTIONS
+            // ============================================================
+            function startDrag(target, e) {
+                e.preventDefault();
+                e.stopPropagation();
+
+                // Ignore stylus hover (pointer not pressed)
+                if (e.pointerType === 'pen' && e.buttons === 0 && e.pressure === 0) return;
+
+                const pt = getPointerPos(e);
+                const stylus = isStylusInput(e);
+                state.stylusDown = stylus;
+                state.lastInkPt = null;
+
+                // In State A, only pivot is manipulable
+                if (state.mode === 'A' && target !== 'pivot') return;
+
+                // In State C, triangle is locked under stylus
+                if (state.mode === 'C' && target === 'triangle') return;
+
+                svg.setPointerCapture(e.pointerId);
+
+                state.drag = {
+                    pointerId: e.pointerId,
+                    target, // 'pivot' | 'bar0' | 'bar1' | 'triangle'
+                    stylus,
+                    startX: pt.x,
+                    startY: pt.y,
+                    startPx: state.targetPx,
+                    startPy: state.targetPy,
+                    startAngle: state.targetAngle,
+                    startTriAngle: state.targetTriAngle,
+                    startTriExt: state.targetTriExt,
+                    startBarExt: [state.bars[0].targetExt, state.bars[1].targetExt],
+                    triMode: null // 'rotational' | 'radial'
+                };
+
+                // Immediately start stylus ink where applicable
+                if (stylus && state.mode !== 'A') {
+                    if ((state.mode === 'C' || state.mode === 'D') && target === 'pivot') {
+                        drawInkPoint(state.px, state.py, true);
+                    } else if ((state.mode === 'B' || state.mode === 'D') && target === 'triangle') {
+                        const tip = getTriangleTipWorldPos();
+                        drawInkPoint(tip.x, tip.y, true);
+                    }
+                }
+            }
+
+            function onPointerMove(e) {
+                if (!state.drag || e.pointerId !== state.drag.pointerId) return;
+                e.preventDefault();
+                const pt = getPointerPos(e);
+                const d = state.drag;
+                const dx = pt.x - d.startX;
+                const dy = pt.y - d.startY;
+
+                // ----------------------------------------------------------
+                // A. DRAGGING THE RED PIVOT
+                // ----------------------------------------------------------
+                if (d.target === 'pivot') {
+                    if (state.mode === 'A' || state.mode === 'B') {
+                        state.targetPx = clamp(d.startPx + dx, ws.x + 18, ws.right - 18);
+                        state.targetPy = clamp(d.startPy + dy, ws.y + 18, ws.bottom - 18);
+                    } else if (state.mode === 'B.1') {
+                        if (d.stylus) {
+                            // Stylus slides pivot & triangle along the bar axis
+                            const ax = Math.cos(state.angle);
+                            const ay = Math.sin(state.angle);
+                            const proj = dx * ax + dy * ay;
+                            const maxPos = state.bars[1].targetExt;
+                            const maxNeg = -state.bars[0].targetExt;
+                            const clampedProj = clamp(proj, maxNeg, maxPos);
+                            state.targetPx = clamp(d.startPx + ax * clampedProj, ws.x + 18, ws.right - 18);
+                            state.targetPy = clamp(d.startPy + ay * clampedProj, ws.y + 18, ws.bottom - 18);
+                        } else {
+                            state.targetPx = clamp(d.startPx + dx, ws.x + 18, ws.right - 18);
+                            state.targetPy = clamp(d.startPy + dy, ws.y + 18, ws.bottom - 18);
+                        }
+                    } else if (state.mode === 'C') {
+                        // Swing apparatus around the single fixed hinge
+                        const anchorIdx = state.bars[0].anchored ? 0 : 1;
+                        const b = state.bars[anchorIdx];
+                        const radius = Math.max(24, hypot(d.startPx - b.hx, d.startPy - b.hy));
+                        const ang = Math.atan2(pt.y - b.hy, pt.x - b.hx);
+                        state.targetPx = clamp(b.hx + Math.cos(ang) * radius, ws.x + 12, ws.right - 12);
+                        state.targetPy = clamp(b.hy + Math.sin(ang) * radius, ws.y + 12, ws.bottom - 12);
+                        state.targetAngle = anchorIdx === 0 ? ang : ang + Math.PI;
+                        // Triangle points away from hinge
+                        state.targetTriAngle = ang;
+                        if (d.stylus) drawInkPoint(state.targetPx, state.targetPy, false);
+                    } else if (state.mode === 'D') {
+                        // Slide pivot along segment connecting the two actual hinges
+                        const h0 = state.bars[0];
+                        const h1 = state.bars[1];
+                        const vx = h1.hx - h0.hx;
+                        const vy = h1.hy - h0.hy;
+                        const lenSq = Math.max(1, vx * vx + vy * vy);
+                        const t = clamp(((pt.x - h0.hx) * vx + (pt.y - h0.hy) * vy) / lenSq, 0.08, 0.92);
+                        state.targetPx = h0.hx + vx * t;
+                        state.targetPy = h0.hy + vy * t;
+                        state.targetAngle = Math.atan2(vy, vx);
+                        if (d.stylus) drawInkPoint(state.targetPx, state.targetPy, false);
+                    }
+                    evaluateState();
+                    return;
+                }
+
+                // ----------------------------------------------------------
+                // B. DRAGGING BAR 0 OR BAR 1
+                // ----------------------------------------------------------
+                if (d.target === 'bar0' || d.target === 'bar1') {
+                    const idx = d.target === 'bar0' ? 0 : 1;
+                    const b = state.bars[idx];
+                    const dir = idx === 0 ? -1 : 1;
+                    const ax = Math.cos(state.angle) * dir;
+                    const ay = Math.sin(state.angle) * dir;
+
+                    if (b.anchored) {
+                        // Check inward pull >= 10px to release anchor
+                        const inwardVecX = state.targetPx - b.hx;
+                        const inwardVecY = state.targetPy - b.hy;
+                        const inwardLen = Math.max(1, hypot(inwardVecX, inwardVecY));
+                        const pullInward = ((pt.x - d.startX) * inwardVecX + (pt.y - d.startY) * inwardVecY) / inwardLen;
+                        if (pullInward >= CFG.anchorReleaseThreshold) {
+                            b.anchored = false;
+                            b.boundary = null;
+                            b.targetExt = Math.max(0, inwardLen - CFG.openBarHalfSep - 10);
+                            evaluateState();
+                        }
+                        return;
+                    }
+
+                    // Free bar extension along axis
+                    const deltaProj = dx * ax + dy * ay;
+                    const newExt = Math.max(0, d.startBarExt[idx] + deltaProj);
+                    const maxRay = rayDistanceToWorkspace(state.targetPx, state.targetPy, ax, ay);
+                    const clampedExt = Math.min(newExt, Math.max(0, maxRay - CFG.openBarHalfSep));
+                    b.targetExt = clampedExt;
+
+                    const endX = state.targetPx + ax * (CFG.openBarHalfSep + clampedExt);
+                    const endY = state.targetPy + ay * (CFG.openBarHalfSep + clampedExt);
+                    const hit = hitWorkspaceBoundary(endX, endY, 3);
+                    if (hit && clampedExt >= CFG.retractedThreshold) {
+                        b.anchored = true;
+                        b.boundary = hit.side;
+                        b.hx = hit.hx;
+                        b.hy = hit.hy;
+                    }
+
+                    evaluateState();
+                    return;
+                }
+
+                // ----------------------------------------------------------
+                // C. DRAGGING THE TRIANGLE / NIB
+                // ----------------------------------------------------------
+                if (d.target === 'triangle') {
+                    if (state.mode === 'B.1') {
+                        if (!d.stylus) {
+                            // Touch/mouse rotates the assembly in State B.1 cleanly around (d.startPx, d.startPy)
+                            const startAng = Math.atan2(d.startY - d.startPy, d.startX - d.startPx);
+                            const ang = Math.atan2(pt.y - d.startPy, pt.x - d.startPx);
+                            const deltaAng = normalizeAngle(ang - startAng);
+                            state.targetAngle = d.startAngle + deltaAng;
+                            state.targetTriAngle = d.startTriAngle + deltaAng;
+                        }
+                        return;
+                    }
+
+                    // State B or State D: stylus locks radius, rotates, draws ink at tip
+                    if (d.stylus) {
+                        const ang = Math.atan2(pt.y - state.targetPy, pt.x - state.targetPx);
+                        let finalAng = ang;
+                        if (state.mode === 'B') {
+                            const detents = getDetentCount(state.targetTriExt);
+                            finalAng = snapAngleToDetents(ang, detents);
+                            // Compass behavior: bars rotate with the apparatus
+                            const delta = normalizeAngle(finalAng - state.targetTriAngle);
+                            state.targetAngle += delta;
+                        }
+                        state.targetTriAngle = finalAng;
+                        const tip = getTriangleTipWorldPos();
+                        drawInkPoint(tip.x, tip.y, false);
+                        return;
+                    }
+
+                    // Touch / mouse gesture classification after 10px drag
+                    const distFromStart = hypot(dx, dy);
+                    if (!d.triMode) {
+                        if (distFromStart < CFG.gestureThreshold) return;
+                        const ux = Math.cos(d.startTriAngle);
+                        const uy = Math.sin(d.startTriAngle);
+                        const tx = -uy;
+                        const ty = ux;
+                        const radialDisp = Math.abs(dx * ux + dy * uy);
+                        const tangentialDisp = Math.abs(dx * tx + dy * ty);
+                        if (tangentialDisp > CFG.tangentRatio * radialDisp || radialDisp < 1e-3) {
+                            d.triMode = 'rotational';
+                        } else {
+                            d.triMode = 'radial';
+                        }
+                    }
+
+                    if (d.triMode === 'radial') {
+                        const ux = Math.cos(d.startTriAngle);
+                        const uy = Math.sin(d.startTriAngle);
+                        const radialProj = dx * ux + dy * uy;
+                        const maxExt = getMaxTriExt(d.startTriAngle);
+                        state.targetTriExt = clamp(d.startTriExt + radialProj, 0, maxExt);
+                    } else if (d.triMode === 'rotational') {
+                        const ang = Math.atan2(pt.y - state.targetPy, pt.x - state.targetPx);
+                        const detents = getDetentCount(state.targetTriExt);
+                        const snapped = snapAngleToDetents(ang, detents);
+                        if (state.mode === 'B') {
+                            // Compass behavior: bars rotate with triangle
+                            const delta = normalizeAngle(snapped - state.targetTriAngle);
+                            state.targetAngle += delta;
+                        }
+                        state.targetTriAngle = snapped;
+                    }
+                }
+            }
+
+            function onPointerUp(e) {
+                if (!state.drag || e.pointerId !== state.drag.pointerId) return;
+                try {svg.releasePointerCapture(e.pointerId);} catch (_) { }
+                state.drag = null;
+                state.stylusDown = false;
+                state.lastInkPt = null;
+            }
+
+            // Attach listeners
+            pivotHit.addEventListener('pointerdown', (e) => startDrag('pivot', e));
+            bar0Hit.addEventListener('pointerdown', (e) => startDrag('bar0', e));
+            bar1Hit.addEventListener('pointerdown', (e) => startDrag('bar1', e));
+            triHit.addEventListener('pointerdown', (e) => startDrag('triangle', e));
+            window.addEventListener('pointermove', onPointerMove, {passive: false});
+            window.addEventListener('pointerup', onPointerUp);
+            window.addEventListener('pointercancel', onPointerUp);
+
+            // HUD controls
+            btnStylusMode.addEventListener('click', () => {
+                state.simulateStylus = !state.simulateStylus;
+                btnStylusMode.textContent = state.simulateStylus ? 'Mode: Stylus Sim' : 'Mode: Mouse/Touch';
+                btnStylusMode.classList.toggle('bg-[#c0392b]', state.simulateStylus);
+                btnStylusMode.classList.toggle('text-white', state.simulateStylus);
+                btnStylusMode.classList.toggle('border-[#c0392b]', state.simulateStylus);
+            });
+
+            btnClearInk.addEventListener('click', clearInk);
+            window.addEventListener('resize', handleResize);
+
+            // ============================================================
+            // 8. RENDERING & ANIMATION LOOP
+            // ============================================================
+            function renderTechnicalLayer() {
+                const bar0Pulled = state.bars[0].ext > 2 || state.bars[0].anchored;
+                const bar1Pulled = state.bars[1].ext > 2 || state.bars[1].anchored;
+                const anyBarPulled = bar0Pulled || bar1Pulled;
+                const triPulled = state.triExt > 2;
+
+                // Hide all guide lines completely until a bar or the triangle is pulled away
+                if (state.mode === 'A' || (!anyBarPulled && !triPulled)) {
+                    techLayer.setAttribute('opacity', '0');
+                    techLayer.innerHTML = '';
+                    return;
+                }
+
+                const p0 = getBarWorldPos(0);
+                const p1 = getBarWorldPos(1);
+                const tip = getTriangleTipWorldPos();
+                const deg = Math.round(((state.triAngle * 180) / Math.PI + 360) % 360);
+                const dist01 = Math.round(hypot(p1.x - p0.x, p1.y - p0.y));
+
+                const parts = [];
+                // Progressive opacity for bar guides
+                const barGuideOpacity = anyBarPulled
+                    ? clamp(Math.max(state.bars[0].ext, state.bars[1].ext, state.bars[0].anchored || state.bars[1].anchored ? 20 : 0) / 18, 0, 1)
+                    : 0;
+                // Progressive opacity for triangle guide
+                const triGuideOpacity = triPulled ? clamp(state.triExt / 18, 0, 1) : 0;
+
+                // Connecting line between bar 0 and bar 1 through pivot (only when a bar is pulled away)
+                if (barGuideOpacity > 0.01) {
+                    parts.push(`<line x1="${p0.x}" y1="${p0.y}" x2="${p1.x}" y2="${p1.y}" stroke="#111111" stroke-width="0.75" stroke-opacity="${(0.35 * barGuideOpacity).toFixed(3)}" stroke-dasharray="${state.mode === 'D' ? '4 2' : 'none'}" />`);
+                }
+
+                // Axis line from pivot to triangle tip (only when the triangle is pulled away)
+                if (triGuideOpacity > 0.01) {
+                    parts.push(`<line x1="${state.px}" y1="${state.py}" x2="${tip.x}" y2="${tip.y}" stroke="#c0392b" stroke-width="0.75" stroke-opacity="${(0.45 * triGuideOpacity).toFixed(3)}" />`);
+                }
+
+                // Compass detent ring in State B when triangle is extended
+                if (state.mode === 'B' && state.triExt > 4) {
+                    const r = CFG.triFreeBaseOffsetY + state.triExt + CFG.triHeight;
+                    const detents = getDetentCount(state.triExt);
+                    parts.push(`<circle cx="${state.px}" cy="${state.py}" r="${r}" fill="none" stroke="#111111" stroke-width="0.6" stroke-opacity="${(0.14 * triGuideOpacity).toFixed(3)}" stroke-dasharray="3 4" />`);
+                    for (let i = 0; i < detents; i++) {
+                        const a = (i / detents) * Math.PI * 2;
+                        const x1 = state.px + Math.cos(a) * (r - 4);
+                        const y1 = state.py + Math.sin(a) * (r - 4);
+                        const x2 = state.px + Math.cos(a) * (r + 4);
+                        const y2 = state.py + Math.sin(a) * (r + 4);
+                        parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#111111" stroke-width="0.8" stroke-opacity="${(0.3 * triGuideOpacity).toFixed(3)}" />`);
+                    }
+                    parts.push(`<text x="${state.px + r + 8}" y="${state.py + 3}" font-family="JetBrains Mono, monospace" font-size="9" fill="rgba(0,0,0,${(0.4 * triGuideOpacity).toFixed(3)})">${detents} detents</text>`);
+                }
+
+                // Subtle measurement label on caliper span (only when a bar is pulled away)
+                if (barGuideOpacity > 0.01 && (state.mode === 'B.1' || state.mode === 'C' || state.mode === 'D')) {
+                    const mx = (p0.x + p1.x) / 2;
+                    const my = (p0.y + p1.y) / 2 - 14;
+                    parts.push(`<text x="${mx}" y="${my}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="rgba(0,0,0,${(0.45 * barGuideOpacity).toFixed(3)})">${dist01}px · ${deg}°</text>`);
+                }
+
+                techLayer.setAttribute('opacity', '1');
+                techLayer.innerHTML = parts.join('');
+            }
+
+            function renderApparatus() {
+                // Gentle mechanical smoothing (low resistance, subtle damping, no spring-to-center)
+                const smooth = 0.24;
+                state.px = lerp(state.px, state.targetPx, smooth);
+                state.py = lerp(state.py, state.targetPy, smooth);
+                state.angle = lerpAngle(state.angle, state.targetAngle, smooth);
+                state.triAngle = lerpAngle(state.triAngle, state.targetTriAngle, smooth);
+                state.triExt = lerp(state.triExt, state.targetTriExt, smooth);
+                state.unfold = lerp(state.unfold, state.targetUnfold, 0.16);
+                state.bars[0].ext = lerp(state.bars[0].ext, state.bars[0].targetExt, smooth);
+                state.bars[1].ext = lerp(state.bars[1].ext, state.bars[1].targetExt, smooth);
+
+                // Position bars
+                const b0 = getBarWorldPos(0);
+                const b1 = getBarWorldPos(1);
+                const barDeg = (state.angle * 180) / Math.PI;
+
+                const updateBar = (idx, pos, rectEl, hingeEl, hitEl) => {
+                    const b = state.bars[idx];
+                    const rot = b.anchored
+                        ? (b.boundary === 'top' || b.boundary === 'bottom' ? 90 : 0)
+                        : barDeg;
+                    // Shift bar vertically by barCenterOffsetY (+6) so it spans y = -22 to y = +34 relative to pivot
+                    const yTop = -CFG.barLength / 2 + CFG.barCenterOffsetY;
+                    rectEl.setAttribute('x', -CFG.barWidth / 2);
+                    rectEl.setAttribute('y', yTop);
+                    rectEl.setAttribute('width', CFG.barWidth);
+                    rectEl.setAttribute('height', CFG.barLength);
+                    rectEl.setAttribute('transform', `translate(${pos.x},${pos.y}) rotate(${rot})`);
+
+                    hitEl.setAttribute('x', -22);
+                    hitEl.setAttribute('y', yTop - 10);
+                    hitEl.setAttribute('width', 44);
+                    hitEl.setAttribute('height', CFG.barLength + 20);
+                    hitEl.setAttribute('transform', `translate(${pos.x},${pos.y}) rotate(${rot})`);
+
+                    hingeEl.setAttribute('cx', pos.x);
+                    hingeEl.setAttribute('cy', pos.y);
+                    hingeEl.setAttribute('opacity', b.anchored ? '1' : '0');
+                };
+
+                updateBar(0, b0, bar0Rect, bar0Hinge, bar0Hit);
+                updateBar(1, b1, bar1Rect, bar1Hinge, bar1Hit);
+
+                // Position triangle
+                const baseOffset = lerp(CFG.triCompactOffsetY, CFG.triFreeBaseOffsetY, state.unfold) + state.triExt;
+                const triRot = (state.triAngle * 180) / Math.PI - 90;
+                const pts = `${-CFG.triHalfBase},${baseOffset} ${CFG.triHalfBase},${baseOffset} 0,${baseOffset + CFG.triHeight}`;
+                triPoly.setAttribute('points', pts);
+                triPoly.setAttribute('transform', `translate(${state.px},${state.py}) rotate(${triRot})`);
+                triHit.setAttribute('cx', 0);
+                triHit.setAttribute('cy', baseOffset + CFG.triHeight * 0.55);
+                triHit.setAttribute('transform', `translate(${state.px},${state.py}) rotate(${triRot})`);
+
+                // Position red pivot / carriage
+                pivotCircle.setAttribute('cx', state.px);
+                pivotCircle.setAttribute('cy', state.py);
+                pivotHit.setAttribute('cx', state.px);
+                pivotHit.setAttribute('cy', state.py);
+                pivotCenterDot.setAttribute('cx', state.px);
+                pivotCenterDot.setAttribute('cy', state.py);
+
+                // Solid vs hollow ring visual rule
+                const isHollow =
+                    state.mode === 'C' ||
+                    state.mode === 'D' ||
+                    (state.mode === 'B.1' && state.stylusDown);
+                pivotCircle.setAttribute('r', CFG.pivotRadius);
+                pivotCircle.setAttribute('fill', isHollow ? '#ffffff' : '#c0392b');
+                pivotCenterDot.setAttribute('opacity', isHollow ? '0.6' : '0');
+
+                renderTechnicalLayer();
+                requestAnimationFrame(renderApparatus);
+            }
+
+            // Initialize on load
+            window.onload = () => {
+                handleResize();
+                // Start cleanly in compact storage (State A)
+                state.px = ws.x + ws.storageSize / 2;
+                state.py = ws.y + ws.storageSize / 2;
+                state.targetPx = state.px;
+                state.targetPy = state.py;
+                updateHUD();
+                renderApparatus();
+            };
+        })();
+    </script>
+</body>
+
+</html>
