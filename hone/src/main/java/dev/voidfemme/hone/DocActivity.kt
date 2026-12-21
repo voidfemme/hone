@@ -3499,6 +3499,9 @@ class DocActivity : ComponentActivity() {
         pushUndo()
         val before = doc
         block()
+        // items taken out of a list, put in, or moved: your numbers shift down the list with them
+        val shift = if (prefs.autoNumber) doc.shiftListNumbers(before) else null
+        shift?.let { doc = it.doc }
         // nothing on a locked layer changes, whatever asked for it (changing the layers themselves is fine)
         if (before.changesLocked(doc)) {
             doc = before
@@ -3510,6 +3513,26 @@ class DocActivity : ComponentActivity() {
         }
         changed()
         display()
+        shift?.toWrite?.takeIf { it.isNotEmpty() }?.let { writeListNumbers(it) }
+    }
+
+    /**
+     * The list numbers [Doc.shiftListNumbers] had none of yours for (the end of a list that
+     * grew), written in for you. Part of the edit that needed them: undo takes them back with it.
+     */
+    private fun writeListNumbers(plan: List<Pair<Long, String>>) {
+        val (xh, slant, color, width) = typeStyle()
+        engine.run({ plan.map { (id, t) -> id to engine.type(t, xh, slant, color, width, mapOf(Tags.AUTO_MARKER to "1")) } }, name = "engine.list_shift") { r ->
+            val made = r.getOrNull() ?: return@run
+            if (loading != null) return@run
+            val was = doc
+            for ((id, res) in made) {
+                val nw = res.words.singleOrNull() ?: continue
+                val old = doc.find(id) as? DocWord ?: continue
+                doc = doc.replace(setOf(id), listOf(nw.copy(size = old.size, style = old.style)))
+            }
+            if (doc !== was) { changed(); display() }
+        }
     }
 
     private fun changed() {
@@ -4094,7 +4117,7 @@ class DocActivity : ComponentActivity() {
         val plan = doc.renumberPlan(p)
         if (plan.isEmpty()) return
         val (xh, slant, color, width) = typeStyle()
-        engine.run({ plan.map { (w, t) -> w to engine.type(t, xh, slant, color, width) } }, name = "engine.renumber") { r ->
+        engine.run({ plan.map { (w, t) -> w to engine.type(t, xh, slant, color, width, mapOf(Tags.AUTO_MARKER to "1")) } }, name = "engine.renumber") { r ->
             val made = r.getOrNull() ?: return@run
             edit {
                 for ((old, res) in made) {
@@ -5126,7 +5149,7 @@ class DocActivity : ComponentActivity() {
         val p = doc.paragraphs.getOrNull(para) ?: return false
         val (w, m) = Lists.markerOf(p) ?: return false
         // just the number the app added: you're done with the list
-        if (p.items.size == 1 && w.main.any { it.tags[Tags.AUTO_MARKER] == "1" }) {
+        if (p.items.size == 1 && Lists.placedByApp(w)) {
             edit { doc = doc.remove(setOf(w.id)) }
             returns = 1
             status("↵  End of the list")
@@ -5151,8 +5174,7 @@ class DocActivity : ComponentActivity() {
                     returns = 0
                 }
             }
-            // the items after it count on
-            doc.position(nw.id)?.first?.let { renumberFrom(it) }
+            // the items after it count on: edit() shifts your numbers down past it
         }
         return true
     }

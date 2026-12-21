@@ -563,7 +563,7 @@ data class Doc(
         val gone = HashSet<Long>()
         for (p in paragraphs) {
             val a = p.items.getOrNull(0) as? DocWord ?: continue
-            if (a.main.none { it.tags[Tags.AUTO_MARKER] == "1" }) continue
+            if (!Lists.placedByApp(a)) continue
             val b = p.items.getOrNull(1) as? DocWord ?: continue
             val t = b.text?.text ?: continue
             if (Lists.marker(t) != null || Lists.todo(p.items.drop(1)) != null) gone.add(a.id)
@@ -609,6 +609,119 @@ data class Doc(
             if (m.value != expected.value) out.add(w to Lists.text(expected))
         }
         return out
+    }
+
+    /**
+     * Each numbered or lettered list in the flow: its items' paragraph indices in order, at
+     * its own level (a tabbed-in sub-list is a list of its own). Bulleted lists aren't counted.
+     */
+    fun numberedLists(): List<List<Int>> {
+        val taken = HashSet<Int>()
+        val out = ArrayList<List<Int>>()
+        for (start in paragraphs.indices) {
+            if (start in taken) continue
+            val first = Lists.markerOf(paragraphs[start])?.second ?: continue
+            if (first.kind == Lists.Kind.BULLET) continue
+            val level = paragraphs[start].indent
+            val list = arrayListOf(start)
+            for (i in start + 1 until paragraphs.size) {
+                if (paragraphs[i].indent > level) continue
+                if (paragraphs[i].indent < level) break
+                val m = Lists.markerOf(paragraphs[i])?.second ?: break
+                if (m.kind != first.kind) break
+                list.add(i)
+            }
+            taken.addAll(list)
+            out.add(list)
+        }
+        return out
+    }
+
+    /**
+     * What [shiftListNumbers] did: the document with your own numbers moved to where they now
+     * belong, and the list numbers it still has to write ([toWrite]: the marker word there now,
+     * and what it should say), for places none of your numbers fits.
+     */
+    data class ListShift(val doc: Doc, val toWrite: List<Pair<Long, String>>)
+
+    /**
+     * After an edit that took items out of a list, put new ones in, or moved them ([before] is
+     * the document as it was): every item from the first that changed place counts on again.
+     * The numbers you wrote stay in their places down the list and the items move past them:
+     * the item that is now third gets your "3." (from wherever it now is, or from the item
+     * that was taken out). Only a place with none of your numbers for it (the end of a list
+     * that grew) is left in [ListShift.toWrite]. Items added only at the end, a list that was
+     * split off another, and lists the edit didn't touch keep the numbers they have.
+     */
+    fun shiftListNumbers(before: Doc): ListShift {
+        if (before.paragraphs === paragraphs) return ListShift(this, emptyList())
+        val lists = numberedLists()
+        if (lists.isEmpty()) return ListShift(this, emptyList())
+        val beforeLists = before.numberedLists()
+        // where each item was: any of its paragraph's items, to its (list, place)
+        val was = HashMap<Long, Pair<Int, Int>>()
+        beforeLists.forEachIndexed { li, l -> l.forEachIndexed { o, p -> for (it in before.paragraphs[p].items) was[it.id] = li to o } }
+        val now = HashMap<Long, Pair<Int, Int>>()
+        lists.forEachIndexed { li, l -> l.forEachIndexed { o, p -> for (it in paragraphs[p].items) now[it.id] = li to o } }
+        fun placeOf(map: Map<Long, Pair<Int, Int>>, p: Paragraph) = p.items.firstNotNullOfOrNull { map[it.id] }
+        val here = words.mapTo(HashSet()) { it.id }
+
+        val swaps = HashMap<Long, DocWord>()
+        val toWrite = ArrayList<Pair<Long, String>>()
+        lists.forEachIndexed { li, list ->
+            val marks = list.map { Lists.markerOf(paragraphs[it])!! }
+            val kind = marks[0].second.kind
+            val from = list.map { placeOf(was, paragraphs[it]) }
+            // the first item that's new or has moved up or down
+            val k = from.indices.firstOrNull { j -> from[j]?.second != j } ?: return@forEachIndexed
+            // only new items at the end: the numbers on them are as you wrote them
+            if ((k until list.size).all { from[it] == null }) return@forEachIndexed
+            // the lists this one was made from
+            val sources = from.mapNotNull { it?.first }.toSet()
+            val start = if (k > 0) marks[k - 1].second.value + 1 else {
+                val src = from[0]?.first
+                if (src == null) marks[0].second.value
+                else {
+                    val head = beforeLists[src][0]
+                    val headNow = placeOf(now, before.paragraphs[head])
+                    // a list split off the one above it keeps its numbers
+                    if (headNow != null && headNow.first != li) return@forEachIndexed
+                    Lists.markerOf(before.paragraphs[head])?.second?.value ?: marks[0].second.value
+                }
+            }
+            // your numbers for this list: on its items now, and on items the edit took out
+            val pool = ArrayList<Pair<DocWord, Lists.Marker>>()
+            for (j in k until list.size) pool.add(marks[j])
+            for (s in sources) for (p in beforeLists[s]) {
+                val (w, m) = Lists.markerOf(before.paragraphs[p]) ?: continue
+                if (w.id !in here && m.kind == kind) pool.add(w to m)
+            }
+            val used = HashSet<Long>()
+            for (j in k until list.size) {
+                val (slot, m) = marks[j]
+                val value = start + (j - k)
+                val pick = pool.filter { (w, pm) -> pm.value == value && w.id !in used }
+                    .minWithOrNull(compareBy<Pair<DocWord, Lists.Marker>>({ if (Lists.typedByApp(it.first)) 1 else 0 }, { if (it.first.id == slot.id) 0 else 1 }, { if (it.second.style == m.style) 0 else 1 }))
+                when {
+                    pick != null -> { used.add(pick.first.id); if (pick.first.id != slot.id) swaps[slot.id] = movedMarker(pick.first, slot) }
+                    m.value != value -> toWrite.add(slot.id to Lists.text(Lists.Marker(kind, value, m.style)))
+                }
+            }
+        }
+        if (swaps.isEmpty()) return ListShift(this, toWrite)
+        var d = this
+        for ((id, w) in swaps) d = d.update(id) { w }
+        return ListShift(d, toWrite)
+    }
+
+    /** Your number [ink] put in place of [slot]: its ink (with new stroke ids) and reading, [slot]'s size and style. */
+    private fun movedMarker(ink: DocWord, slot: DocWord): DocWord {
+        fun fresh(ss: List<InkStroke>) = ss.map {
+            val tags = if (it.tags[Tags.AUTO_MARKER] == "1") it.tags else it.tags + (Tags.AUTO_MARKER to Lists.MOVED)
+            InkStroke(it.points, it.color, it.width, InkStroke.nextId(), tags)
+        }
+        return ink.copy(id = newId(), main = fresh(ink.main), minor = fresh(ink.minor), repaired = ink.repaired?.let { fresh(it) },
+            size = slot.size, style = slot.style, checked = null)
     }
 
     /**
@@ -1162,6 +1275,15 @@ object Lists {
             else -> text
         }
     }
+
+    /** [Tags.AUTO_MARKER] on a number of yours the app moved to another item (see [Doc.shiftListNumbers]). */
+    const val MOVED = "moved"
+
+    /** A marker the app wrote for you in typed ink. */
+    fun typedByApp(w: DocWord): Boolean = w.main.any { it.tags[Tags.AUTO_MARKER] == "1" }
+
+    /** A marker the app put there: written for you, or one of yours it moved from another item. */
+    fun placedByApp(w: DocWord): Boolean = w.main.any { it.tags[Tags.AUTO_MARKER] == "1" || it.tags[Tags.AUTO_MARKER] == MOVED }
 
     /** The marker that comes after [m] (2. after 1., b) after a)), or null for bullets. */
     fun next(m: Marker): Marker? = when (m.kind) {

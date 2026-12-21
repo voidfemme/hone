@@ -459,7 +459,7 @@ class Engine private constructor(context: Context) {
             val ws = p.items.filterIsInstance<DocWord>()
             ws.firstOrNull()?.let { starts.add(it.id) }
             // after the bullet or number the app wrote for you: a dash you write is that line's own bullet
-            if (ws.size >= 2 && ws[0].main.any { it.tags[Tags.AUTO_MARKER] == "1" }) afterAuto.add(ws[1].id)
+            if (ws.size >= 2 && Lists.placedByApp(ws[0])) afterAuto.add(ws[1].id)
             ws.lastOrNull()?.let { ends.add(it.id) }
         }
         val vocab = vocabulary()
