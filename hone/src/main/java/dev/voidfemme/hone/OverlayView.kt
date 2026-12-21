@@ -419,23 +419,46 @@ class OverlayView(context: Context) : View(context) {
     private var dragging = false
     private var tracking = false
     private var multi = false
-    private var lastSpan = 0f
-    private var lastFocusY = 0f
     /**
-     * What this two-finger touch is, decided once and kept until the fingers lift: a scroll
-     * never resizes the writing. Every two-finger scroll changes the fingers' spread a little,
-     * and each of those changes used to count as a pinch, so a scroll changed the letter size
-     * and laid the page out again when the fingers lifted (the page jumped).
+     * Two fingers on the page: a pinch or a scroll, decided once and kept until the fingers
+     * lift ([TwoFingerGesture]). Fingers are followed by pointer id, so a third finger or a
+     * finger lifting first never makes the page jump.
      */
-    private enum class Two { UNDECIDED, SCROLL, PINCH }
-    private var twoIs = Two.UNDECIDED
-    private var startSpan = 0f
-    private var startFocusY = 0f
+    private val twoFingers = TwoFingerGesture(resources.displayMetrics.density)
+    /** The widest any finger got in this two-finger touch (mm), for the timing log. */
+    private var twoWidestMm = 0f
+    /** A short record of this two-finger touch's fingers, for the timing log (how real pinches and scrolls go). */
+    private val twoTrace = StringBuilder()
+    private var twoTraceFrames = 0
 
-    private fun spanAndFocus(e: MotionEvent): Pair<Float, Float> {
-        val dx = e.getX(0) - e.getX(1)
-        val dy = e.getY(0) - e.getY(1)
-        return hypot(dx, dy) to (e.getY(0) + e.getY(1)) / 2
+    private fun touches(e: MotionEvent, except: Int = -1): List<Touch> {
+        val out = ArrayList<Touch>(e.pointerCount)
+        for (i in 0 until e.pointerCount) if (i != except) out.add(Touch(e.getPointerId(i), e.getX(i), e.getY(i)))
+        return out
+    }
+
+    private fun noteTwo(e: MotionEvent) {
+        val dm = resources.displayMetrics
+        val dpi = dm.xdpi.takeIf { it > 100f } ?: dm.densityDpi.toFloat()
+        for (i in 0 until e.pointerCount) twoWidestMm = maxOf(twoWidestMm, e.getTouchMajor(i) / dpi * 25.4f)
+        if (twoTraceFrames >= TRACE_FRAMES) return
+        twoTraceFrames++
+        if (twoTrace.isNotEmpty()) twoTrace.append('|')
+        twoTrace.append(e.eventTime - twoFingers.startedAt)
+        for (i in 0 until e.pointerCount) {
+            twoTrace.append(';').append(e.getPointerId(i)).append(',')
+                .append((e.getX(i) / dm.density).toInt()).append(',').append((e.getY(i) / dm.density).toInt())
+        }
+    }
+
+    /** The two-finger touch is over (every finger lifted, or it was called off): one line in the timing log. */
+    private fun logTwo(how: String, speed: Float) {
+        Perf.event("two_fingers", "was" to twoFingers.kind.name.lowercase(), "how" to how,
+            "ms" to (android.os.SystemClock.uptimeMillis() - twoFingers.startedAt), "decided_ms" to twoFingers.decidedAfterMs,
+            "spread_dp" to twoFingers.maxSpreadDp.toInt(), "travel_dp" to twoFingers.maxTravelDp.toInt(),
+            "third" to twoFingers.thirdFingers, "lifts" to twoFingers.lifts, "widest_mm" to twoWidestMm,
+            "coast" to speed.toInt(), "trace" to twoTrace.toString())
+        twoTrace.setLength(0); twoTraceFrames = 0; twoWidestMm = 0f
     }
     /** After a long-press: dragging highlights from the pressed word to wherever the finger goes. */
     private var selecting = false
@@ -466,6 +489,11 @@ class OverlayView(context: Context) : View(context) {
             if (kotlin.math.abs(flingV) > 40f) postOnAnimation(this) else flingV = 0f
         }
     }
+    /** A swipe let go at [speed] px/s coasts on, never faster than [COAST_MAX_DP_S]. */
+    private fun startCoast(speed: Float) {
+        val most = COAST_MAX_DP_S * density
+        flingV = speed.coerceIn(-most, most); flingLast = System.nanoTime(); postOnAnimation(fling)
+    }
     /** Stops a swipe that's still coasting (the pen came near: the page holds still to be written on). */
     fun stopFling() { if (flingV != 0f) { flingV = 0f; removeCallbacks(fling) } }
 
@@ -474,10 +502,15 @@ class OverlayView(context: Context) : View(context) {
         removeCallbacks(longPress); stopFling()
         val moved = scrolling || multi
         val wasScrolling = scrolling
+        val wasTwo = multi
+        // two fingers that had clearly pinched or scrolled meant it: the pen coming near ends the
+        // touch, but what they did stays (a pinch still sets the new size)
+        val deliberate = multi && twoFingers.decided
         // put back only what a hand did: a palm (by Android, or by size), or a touch the pen
         // cut short soon after it began; a long, deliberate scroll you then reach to write after stays
         val undo = voidRest || (e.flags and FLAG_CANCELED) != 0 || PalmGuard.calledOffAsPalm ||
-            e.eventTime - e.downTime < UNDO_WITHIN_MS
+            (!deliberate && e.eventTime - e.downTime < UNDO_WITHIN_MS)
+        if (wasTwo) { twoFingers.end(e.eventTime); logTwo(if (undo) "called_off_undone" else "called_off_kept", 0f) }
         tracking = false; scrolling = false; selecting = false; draggingCaret = false; ghost = null
         multi = false; three = false
         if (draggingSelection && dragging) onDrag?.invoke(0f, 0f, true)
@@ -485,7 +518,11 @@ class OverlayView(context: Context) : View(context) {
         draggingSelection = false; draggingTable = null; dragging = false
         voided = voidRest
         if ((moved || voidRest) && undo) onTouchCancelled?.invoke()
-        else if (wasScrolling) onScrollEnd?.invoke()
+        else {
+            // a pinch the pen cut short is still finished (before, its magnified preview stayed on)
+            if (wasTwo) onTwoFingerEnd?.invoke()
+            if (wasScrolling) onScrollEnd?.invoke()
+        }
     }
 
     private fun wordAt(x: Float, y: Float): ShownWord? {
@@ -515,8 +552,12 @@ class OverlayView(context: Context) : View(context) {
         if (voided) { if (e.actionMasked == MotionEvent.ACTION_UP) voided = false; return true }
         // two fingers: pinch to resize, drag to scroll (selection gestures stop for this touch)
         // three fingers: a sideways swipe changes document (nothing else happens in this touch)
-        if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && e.pointerCount == 3 && onSwipe != null) {
-            removeCallbacks(longPress); tracking = false; multi = false; three = true
+        // (a third finger once two have clearly pinched or scrolled is a knuckle or the side of a hand: ignored)
+        if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && e.pointerCount == 3 && onSwipe != null &&
+            !(multi && twoFingers.decided)) {
+            removeCallbacks(longPress); tracking = false
+            if (multi) { multi = false; twoFingers.end(e.eventTime); logTwo("three_fingers", 0f); onTwoFingerEnd?.invoke() }
+            three = true
             threeX = (0 until 3).map { e.getX(it) }.average().toFloat()
             return true
         }
@@ -532,33 +573,40 @@ class OverlayView(context: Context) : View(context) {
         val two = onTwoFinger
         if (two != null) {
             when (e.actionMasked) {
-                MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) {
+                MotionEvent.ACTION_POINTER_DOWN -> if (!multi && e.pointerCount == 2) {
                     removeCallbacks(longPress); tracking = false; multi = true
                     // a second finger turns a half-done move into a scroll: the selection goes back
                     if (draggingSelection) { if (dragging) onDrag?.invoke(0f, 0f, true); draggingSelection = false; dragging = false }
-                    spanAndFocus(e).let { (sp, fy) -> lastSpan = sp; lastFocusY = fy; startSpan = sp; startFocusY = fy }
-                    twoIs = Two.UNDECIDED
+                    // a one-finger scroll (free page) hands over to the two fingers
+                    if (scrolling) { scrolling = false; onScrollEnd?.invoke() }
+                    stopFling()
+                    twoFingers.begin(touches(e), e.eventTime)
+                    noteTwo(e)
                     return true
-                }
-                MotionEvent.ACTION_MOVE -> if (multi && e.pointerCount >= 2) {
-                    val (sp, fy) = spanAndFocus(e)
-                    var scale = if (lastSpan > 10f && sp > 10f) sp / lastSpan else 1f
-                    if (twoIs == Two.UNDECIDED && startSpan > 10f && sp > 10f) {
-                        // spread changed by an eighth before the fingers travelled together: a pinch,
-                        // which takes all of the spread so far; travelled first: a scroll, for good
-                        when (TwoFingers.decide(sp / startSpan, (fy - startFocusY) / density)) {
-                            true -> { twoIs = Two.PINCH; scale = sp / startSpan }
-                            false -> twoIs = Two.SCROLL
-                            null -> Unit
-                        }
-                    }
-                    if (twoIs != Two.PINCH) scale = 1f
+                } else if (multi) { twoFingers.added(touches(e), e.eventTime); noteTwo(e); return true }
+                MotionEvent.ACTION_MOVE -> if (multi) {
+                    noteTwo(e)
+                    val step = twoFingers.moved(touches(e), e.eventTime)
                     // locked: two fingers don't move the page either (only the scrollbar does)
-                    if (pageMoves != PageMoves.LOCKED) two(scale, fy - lastFocusY, (e.getX(0) + e.getX(1)) / 2, fy)
-                    lastSpan = sp; lastFocusY = fy
+                    if (step != null && pageMoves != PageMoves.LOCKED) two(step.scale, step.dy, step.fx, step.fy)
                     return true
                 }
-                MotionEvent.ACTION_UP -> if (multi) { multi = false; onTwoFingerEnd?.invoke(); return true }
+                MotionEvent.ACTION_POINTER_UP -> if (multi) {
+                    twoFingers.lifted(e.getPointerId(e.actionIndex), touches(e, except = e.actionIndex), e.eventTime)
+                    return true
+                }
+                MotionEvent.ACTION_UP -> if (multi) {
+                    multi = false
+                    noteTwo(e)
+                    val wasScroll = twoFingers.kind == TwoFingerGesture.Kind.SCROLL
+                    val speed = twoFingers.end(e.eventTime)
+                    val coast = wasScroll && pageMoves != PageMoves.LOCKED && onScroll != null && kotlin.math.abs(speed) > flingMin
+                    logTwo("lifted", if (coast) speed else 0f)
+                    onTwoFingerEnd?.invoke()
+                    // a quick two-finger scroll coasts on, like a one-finger swipe
+                    if (coast) startCoast(speed)
+                    return true
+                }
             }
             if (multi) return true
         }
@@ -640,7 +688,7 @@ class OverlayView(context: Context) : View(context) {
                     onScrollEnd?.invoke()
                     velocity?.let { v ->
                         v.computeCurrentVelocity(1000)
-                        if (kotlin.math.abs(v.yVelocity) > flingMin) { flingV = v.yVelocity; flingLast = System.nanoTime(); postOnAnimation(fling) }
+                        if (kotlin.math.abs(v.yVelocity) > flingMin) startCoast(v.yVelocity)
                     }
                     scrolling = false; tracking = false; dragging = false
                     return true
@@ -710,6 +758,13 @@ const val FLAG_CANCELED = 0x20
 const val PEN_RECENT_MS = 1500L
 /** A touch called off within this long of starting is put back (a hand landing just before the pen). */
 const val UNDO_WITHIN_MS = 900L
+/**
+ * The fastest a swipe coasts on, dp/s (Android lets one go to 8000). From this speed the page
+ * coasts about 780 dp, a bit over half an upright tablet screen; a harder flick goes no further.
+ */
+const val COAST_MAX_DP_S = 2500f
+/** How many moments of a two-finger touch go in the timing log (about two seconds). */
+private const val TRACE_FRAMES = 120
 
 /**
  * How the cursor moves when it's picked up and put down, in one place so everything
@@ -718,26 +773,4 @@ const val UNDO_WITHIN_MS = 900L
 object CursorMotion {
     /** Sliding into the caret when let go. No lift, no shadow, no bounce anywhere: it's an instrument. */
     const val DROP_MS = 200L
-}
-
-/** Whether two fingers on the page pinch or scroll: decided once a touch, from how they moved so far. */
-object TwoFingers {
-    /** How much two fingers' spread has to change (an eighth) before they pinch rather than scroll. */
-    const val PINCH_SPREAD = 0.125f
-    /** How far two fingers travel together, dp, before they are a scroll (and can't become a pinch). */
-    const val SCROLL_TRAVEL_DP = 18f
-
-    /**
-     * [spreadRatio]: the fingers' spread now over at the start; [travelDp]: how far their middle
-     * moved. True: a pinch; false: a scroll; null: not clear yet (it scrolls meanwhile).
-     */
-    fun decide(spreadRatio: Float, travelDp: Float): Boolean? {
-        val spread = kotlin.math.abs(spreadRatio - 1f) / PINCH_SPREAD
-        val travel = kotlin.math.abs(travelDp) / SCROLL_TRAVEL_DP
-        return when {
-            spread >= 1f && spread > travel -> true
-            travel >= 1f -> false
-            else -> null
-        }
-    }
 }
