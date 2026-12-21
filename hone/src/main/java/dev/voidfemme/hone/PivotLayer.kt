@@ -23,13 +23,19 @@ import dev.voidfemme.hone.core.apparatus.Vec2
  * The tray's well beside the apparatus's slot always holds one more piece: a red dot and a
  * triangle. Pull one out onto the page and it carries a faint circle, its rail: the dot is the
  * compass point and the triangle's tip how far it reaches. A finger (or the pen) on the dot
- * carries the piece; on the triangle it swings and stretches the reach. Bring a triangle's tip to
- * another piece's rail where the line through both dots crosses it and it clicks on: the two
- * pieces are joined there, the rails touch with one tangent, and a short red line marks the
- * meeting. Carrying a dot after that keeps every joint tangent (the tips slide to follow).
+ * carries the piece; on the triangle it swings and stretches the reach.
  *
- * The pen put down on a rail rides it; crossing a meeting line it's handed to the next rail, so
- * one stroke draws the whole compound curve. The stroke goes into the document as a drawing, like
+ * Triangle tips are magnetic (voidfemme, 12/20): bring one piece's tip to another's and they click
+ * together, lined up where the line through both dots crosses the rails, so the arcs touch with
+ * one tangent; a short red line marks the meeting (a finger's tap on it undoes it). The
+ * triangles are free again after: each is its piece's drawing point. The apparatus is a pivot
+ * too: its triangle's tip (never its red dot) is magnetic the same way, and the circle or line
+ * that tip sweeps joins the chain.
+ *
+ * The pen put down on a rail rides it, the piece's triangle going round under the pen; passing a
+ * meeting, the drawing point switches to the other piece's triangle, so one stroke draws the
+ * whole compound curve. For a third arc, swing the middle piece's triangle round its circle and
+ * kiss a third piece's there. The stroke goes into the document as a drawing, like
  * the apparatus's lines (one stroke, one undo). Carry a piece back to the tray to put it away.
  *
  * Flat: red dot, triangle in the text colour, hairlines, no shadows.
@@ -45,6 +51,21 @@ class PivotLayer(context: Context) : View(context) {
     var wellRect: () -> RectF? = { null }
     /** The whole tray, this view's px: a piece let go over it goes back. */
     var trayRect: () -> RectF? = { null }
+    /**
+     * The apparatus's rail (this view's dp, which the apparatus layer shares), or null while it
+     * can't be a pivot. Read every frame the apparatus moves (see [apparatusMoved]).
+     */
+    var hostRail: () -> PivotChain.Rail? = { null }
+    /** Whether the apparatus draws that rail itself (compass mode's swept circle): then it isn't drawn twice. */
+    var hostShowsRail: () -> Boolean = { false }
+
+    /** The apparatus moved (or changed state): pieces joined to it follow. */
+    fun apparatusMoved() {
+        val had = chain.host
+        chain.host = hostRail()
+        if (chain.pivots.isNotEmpty() && (had != chain.host)) wake()
+    }
+
     /** A finished stroke, this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
     /** Something worth a word in the status line ("joined", "put away"). */
@@ -111,7 +132,8 @@ class PivotLayer(context: Context) : View(context) {
                 val pen = tool == MotionEvent.TOOL_TYPE_STYLUS
                 val at = dp(e.x, e.y)
                 val page = pageRect()
-                drag = null; ride = null; fresh = null
+                chain.host = hostRail()
+                drag = null; ride = null; fresh = null; parting = null
                 when {
                     // from the well: a new piece under the finger, its triangle pointing up, away from the tray
                     wellRect()?.contains(e.x, e.y) == true -> {
@@ -120,14 +142,20 @@ class PivotLayer(context: Context) : View(context) {
                         drag = chain.beginDrag(at)
                     }
                     // the dot first: the pen carries a piece too
-                    chain.hit(at)?.second == PivotChain.Part.DOT -> drag = chain.beginDrag(at)
+                    chain.hit(at)?.part == PivotChain.Part.DOT -> drag = chain.beginDrag(at)
                     // the pen on a rail (over the page) draws along it
                     pen && page?.contains(e.x, e.y) == true && chain.railAt(at) != null -> ride = chain.startRide(at)
                     chain.hit(at) != null -> drag = chain.beginDrag(at)
+                    // a finger on a meeting's red line (not the pen, which draws through it)
+                    !pen && chain.meetingAt(at) != null -> parting = chain.meetingAt(at)
                     else -> return false
                 }
-                if (drag == null && ride == null) return false
+                if (drag == null && ride == null && parting == null) return false
+                movedFar = false
                 pointerId = e.getPointerId(0)
+                downAt = PointF(e.x, e.y); lastAt = at
+                joinsAtDown = chain.joints().size
+
                 parent?.requestDisallowInterceptTouchEvent(true)
                 wake()
                 return true
@@ -135,6 +163,7 @@ class PivotLayer(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 val i = e.findPointerIndex(pointerId)
                 if (i < 0) return pointerId >= 0
+                if (kotlin.math.hypot(e.getX(i) - downAt.x, e.getY(i) - downAt.y) > slop) movedFar = true
                 for (h in 0 until e.historySize) move(dp(e.getHistoricalX(i, h), e.getHistoricalY(i, h)))
                 move(dp(e.getX(i), e.getY(i)))
                 wake()
@@ -150,18 +179,33 @@ class PivotLayer(context: Context) : View(context) {
         return pointerId >= 0
     }
 
+    private var downAt = PointF()
+    private var lastAt = Vec2.Zero
+    private var joinsAtDown = 0
+    private var movedFar = false
+    /** A finger down on a meeting's red line: a tap there undoes the meeting. */
+    private var parting: ChainPivot? = null
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
     private fun move(at: Vec2) {
+        lastAt = at
         val d = drag
         if (d != null) {
-            val was = d.piece.joinedTo
+            val was = chain.joints().size
             d.move(at)
-            if (d.piece.joinedTo != null && d.piece.joinedTo != was) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            // tips clicking together: a small tick under the finger
+            if (chain.joints().size > was) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
         }
         ride?.move(at)
     }
 
     private fun finish(cancel: Boolean) {
         pointerId = -1
+        parting?.let { p ->
+            // a tap on a meeting's red line: the two pieces part
+            if (!cancel && !movedFar) { chain.part(p); onSay?.invoke("Meeting undone") }
+            parting = null
+        }
         drag?.let { d ->
             val c = chain.centre(d.piece, target = true)
             val cx = c.x * density; val cy = c.y * density
@@ -179,12 +223,12 @@ class PivotLayer(context: Context) : View(context) {
                     d.piece.centre.target = Vec2(cx.coerceIn(page.left, page.right) / density, cy.coerceIn(page.top, page.bottom) / density)
                 }
             }
-            if (d.part == PivotChain.Part.TRIANGLE && d.piece.joinedTo != null) onSay?.invoke("Joined: the pen carries on from one arc to the next here")
+            if (d.part == PivotChain.Part.TRIANGLE && chain.joints().size > joinsAtDown) onSay?.invoke("Joined: the pen carries on from one arc to the next here")
         }
         ride?.let { r ->
             if (!cancel && r.points.size >= 2) onInk?.invoke(r.points.map { PointF(it.x * density, it.y * density) })
         }
-        drag = null; ride = null; fresh = null
+        drag = null; ride = null; fresh = null; parting = null
         wake()
     }
 
@@ -241,13 +285,20 @@ class PivotLayer(context: Context) : View(context) {
             if (p.id == riding) continue
             canvas.drawCircle(c.x, c.y, chain.radius(p), hair)
         }
+        // the apparatus's rail, once a piece hangs off it (in compass mode the apparatus shows its own circle already)
+        if (chain.hostJoined && !hostShowsRail()) chain.host?.let { if (riding != PivotChain.HOST) drawRail(canvas, it) }
         hair.pathEffect = null
         // the rail the pen is on, a little firmer
-        chain.byId(riding)?.let { p ->
+        riding?.let { chain.railOf(it) }?.let { r ->
             hair.alpha = 0x60
-            canvas.drawCircle(p.centre.value.x, p.centre.value.y, chain.radius(p), hair)
+            drawRail(canvas, r)
         }
         hair.alpha = 0xff
+    }
+
+    private fun drawRail(canvas: Canvas, r: PivotChain.Rail) = when (r) {
+        is PivotChain.Rail.Circle -> canvas.drawCircle(r.c.x, r.c.y, r.r, hair)
+        is PivotChain.Rail.Line -> canvas.drawLine(r.a.x, r.a.y, r.b.x, r.b.y, hair)
     }
 
     /** Over the triangles that meet there, so it shows. */
@@ -279,16 +330,18 @@ class PivotLayer(context: Context) : View(context) {
 
     private fun drawPiece(canvas: Canvas, p: ChainPivot) {
         val c = p.centre.value
-        val tri = chain.triangle(p)
-        // the reach: a hairline from the dot to the triangle's base
-        val base = (tri[1] + tri[2]) * 0.5f
-        hair.strokeWidth = 0.75f
-        hair.alpha = 0x73
-        canvas.drawLine(c.x, c.y, base.x, base.y, hair)
-        hair.alpha = 0xff
-        path.reset()
-        path.moveTo(tri[0].x, tri[0].y); path.lineTo(tri[1].x, tri[1].y); path.lineTo(tri[2].x, tri[2].y); path.close()
-        canvas.drawPath(path, body)
+        run {
+            val tri = chain.triangle(p)
+            // the reach: a hairline from the dot to the triangle's base
+            val base = (tri[1] + tri[2]) * 0.5f
+            hair.strokeWidth = 0.75f
+            hair.alpha = 0x73
+            canvas.drawLine(c.x, c.y, base.x, base.y, hair)
+            hair.alpha = 0xff
+            path.reset()
+            path.moveTo(tri[0].x, tri[0].y); path.lineTo(tri[1].x, tri[1].y); path.lineTo(tri[2].x, tri[2].y); path.close()
+            canvas.drawPath(path, body)
+        }
         canvas.drawCircle(c.x, c.y, PivotChain.DOT_RADIUS, red)
     }
 

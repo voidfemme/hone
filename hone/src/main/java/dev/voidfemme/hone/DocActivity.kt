@@ -1399,6 +1399,10 @@ class DocActivity : ComponentActivity() {
         trayRect = { tray.takeIf { it.width > 0 }?.let { rectIn(it) } }
         onInk = { pts -> apparatusStroke(pts) }
         onSay = { s -> status(s) }
+        // the apparatus is one more pivot (voidfemme, 12/20): on a wall, between walls, or as a compass
+        hostRail = { apparatus.engine.chainRail() }
+        hostShowsRail = { apparatus.engine.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && apparatus.engine.compass }
+        apparatus.onFrame = { apparatusMoved() }
         inkColour = penColour(Mode.DOODLE)
         inkWidth = Ui.dp(this@DocActivity, prefs.strokeWidthDp)
     }

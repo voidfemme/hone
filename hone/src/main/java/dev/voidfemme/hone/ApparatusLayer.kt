@@ -74,6 +74,8 @@ class ApparatusLayer(context: Context) : View(context) {
      * cursor, which is always as tall as the text, stays under the finger. [done] on release.
      */
     var onCursorStretch: ((ratio: Float, done: Boolean) -> Unit)? = null
+    /** Every frame it moves: the chained pivots read its rail ([ApparatusEngine.chainRail]) to follow it. */
+    var onFrame: (() -> Unit)? = null
     /** A line the apparatus drew (pen on the triangle or the carriage), in this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
     /**
@@ -161,6 +163,7 @@ class ApparatusLayer(context: Context) : View(context) {
             val dt = if (lastFrameNs == 0L) ApparatusConfig.STEP_SECONDS else ((now - lastFrameNs) / 1e9f).coerceAtMost(0.1f)
             lastFrameNs = now
             tick(dt)
+            onFrame?.invoke()
             invalidate()
             if (engine.atRest() && !followingCaret()) { running = false; lastFrameNs = 0L; carry = 0f }
             else Choreographer.getInstance().postFrameCallback(this)

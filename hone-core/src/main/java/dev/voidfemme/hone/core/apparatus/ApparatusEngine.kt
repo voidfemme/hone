@@ -235,6 +235,33 @@ class ApparatusEngine {
     // A tap on the ring (pen or finger) still puts everything away, as everywhere else: the
     // red dot gets no new tap. Only a pen that moves draws.
 
+    /**
+     * The apparatus as one more pivot in a chain (voidfemme, 12/20), or null while it can't be one.
+     * Its drawing point is its triangle's tip, never its red dot (on the walls its legs hold it):
+     * free on the page in compass mode, the circle the tip sweeps round the red ring; on one wall
+     * (C), the arc the tip swings round the hinge; on two walls (D), the line the tip runs along
+     * as the carriage slides. The tip is magnetic to the pieces' triangle tips: they meet it tip
+     * to tip, and the pen is handed on to its rail and back.
+     */
+    fun chainRail(): PivotChain.Rail? {
+        if (mode == Mode.CURSOR || unfold.target < 0.5f) return null
+        val pose = currentPose()
+        val tip = kin.tip(pose)
+        return when (mode) {
+            Mode.C -> bars.firstOrNull { it.anchored }?.let { b ->
+                val r = tip.distanceTo(b.hinge)
+                if (r > 1f) PivotChain.Rail.Circle(b.hinge, r, mark = tip) else null
+            }
+            Mode.D -> carriageTrack()?.let { (a, b) ->
+                // the track, carried along by where the tip sits from the carriage
+                val off = tip - pose.pivot
+                if (a.distanceTo(b) < 1f) null else PivotChain.Rail.Line(a + off, b + off, mark = tip)
+            }
+            Mode.B, Mode.B1 -> if (!compass) null else PivotChain.Rail.Circle(pose.pivot, kin.tipDistance(pose), mark = tip)
+            else -> null
+        }
+    }
+
     /** The triangle is pulled out and the apparatus is open on a page it can draw on. */
     val compass: Boolean
         get() = drawsInk && unfold.target >= 0.5f && triExt.target >= Cfg.TRIANGLE_OUT &&

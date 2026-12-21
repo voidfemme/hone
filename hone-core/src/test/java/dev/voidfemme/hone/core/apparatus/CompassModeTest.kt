@@ -37,6 +37,18 @@ class CompassModeTest {
         strokes.clear()
     }
 
+    @org.junit.Test fun asACompassItIsAPivotWhoseTipIsTheTriangles() {
+        assertNull(e.chainRail(), "folded in the tray: not a pivot")
+        drag(e.pivot.value, Vec2(400f, 300f))
+        assertNull(e.chainRail(), "open with the triangle in: not a pivot")
+        compass()
+        val rail = assertNotNull(e.chainRail()) as PivotChain.Rail.Circle
+        val pose = e.currentPose()
+        assertEquals(pose.pivot, rail.c)
+        assertEquals(e.kin.tipDistance(pose), rail.r, 0.01f)
+        assertEquals(e.kin.tip(pose), rail.mark)
+    }
+
     @org.junit.Test fun theDotIsARingInCompassModeOnly() {
         drag(e.pivot.value, Vec2(400f, 300f))
         assertFalse(e.compass)
