@@ -343,6 +343,19 @@ class ApparatusEngine {
     /** 0 = full apparatus, 1 = text cursor. */
     var cursorT = 0f
         private set
+    /** How long turning into the cursor and back takes, seconds; the host sets them to the drawn cursor's motion. */
+    var enterSeconds = Cfg.CURSOR_SECONDS
+    var leaveSeconds = Cfg.CURSOR_SECONDS
+
+    /** Whether a press is on the cursor as the host draws it (see [CursorFigure]); unset: on the engine's own plain one. */
+    var cursorTouch: ((p: Vec2, device: InputDevice) -> Boolean)? = null
+
+    /** Leaving the cursor: the apparatus it is turning back into, as it is now. */
+    fun outPose(): Pose {
+        val s = entry ?: return currentPose()
+        return keepClear(Pose(pivot.target, s.angle, s.triAngle, s.triExt, s.ext0, s.ext1, unfold.value, opening = unfold.target >= 0.5f))
+    }
+
     private var cursorDir = 0           // +1 entering, -1 leaving, 0 resting
     private var cursorFrom = Mode.B
     private var entry: Pose? = null
@@ -419,7 +432,7 @@ class ApparatusEngine {
 
     private fun stepCursor(dt: Float) {
         if (cursorDir == 0) return
-        cursorT += cursorDir * dt / Cfg.CURSOR_SECONDS
+        cursorT += cursorDir * dt / (if (cursorDir > 0) enterSeconds else leaveSeconds)
         if (cursorT >= 1f) { cursorT = 1f; cursorDir = 0 }
         else if (cursorT <= 0f) { cursorT = 0f; cursorDir = 0; finishLeavingCursor() }
     }
@@ -1052,7 +1065,7 @@ class ApparatusEngine {
      * on a bar falls through to the page.
      */
     fun hitTest(p: Vec2, device: InputDevice = InputDevice.TOUCH, lines: Boolean = true): DragTarget? {
-        if (mode == Mode.CURSOR) return if (hitCursor(p)) DragTarget.PIVOT else null
+        if (mode == Mode.CURSOR) return if (cursorTouch?.invoke(p, device) ?: hitCursor(p)) DragTarget.PIVOT else null
         val pose = currentPose()
         val slop = Cfg.HIT_SLOP
         if (p.distanceTo(pose.pivot) <= kin.pivotRadius(pose) + slop) return DragTarget.PIVOT

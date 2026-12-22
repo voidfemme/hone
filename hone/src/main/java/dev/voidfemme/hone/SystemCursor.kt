@@ -10,8 +10,8 @@ import android.widget.EditText
 
 /**
  * Where the apparatus can't be a field's cursor (a system dialog is its own window, out of its
- * reach), Android's own caret and teardrop handles are redrawn in its shapes: the bar with the
- * red dot and triangle, and whole red circles for handles. Where the apparatus can, it hides these.
+ * reach), Android's own caret and teardrop handles are redrawn in its shapes: a plumb line
+ * (triangle, hairline, red circle), and whole red circles for handles. Where the apparatus can, it hides these.
  */
 object SystemCursor {
     fun dress(f: EditText) {
@@ -48,15 +48,15 @@ object SystemCursor {
             val x = bounds.exactCenterX()
             val top = bounds.top.toFloat(); val h = bounds.height().toFloat()
             paint.color = Ui.theme.text or (0xff shl 24)
-            canvas.drawRect(x - 1.5f * d, top, x + 1.5f * d, top + h * 0.68f, paint)
+            canvas.drawRect(x - 0.6f * d, top + 6 * d, x + 0.6f * d, top + h - 6 * d, paint)
             path.reset()
-            path.moveTo(x - 1.5f * d, top + h * 0.73f)
-            path.lineTo(x + 1.5f * d, top + h * 0.73f)
-            path.lineTo(x, top + h)
+            path.moveTo(x - 3 * d, top)
+            path.lineTo(x + 3 * d, top)
+            path.lineTo(x, top + 5 * d)
             path.close()
             canvas.drawPath(path, paint)
             paint.color = Ui.theme.signal
-            canvas.drawCircle(x, top + 3 * d, 3 * d, paint)
+            canvas.drawCircle(x, top + h - 2.6f * d, 2.6f * d, paint)
         }
     }
 }

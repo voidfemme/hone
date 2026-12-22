@@ -19,6 +19,12 @@ import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.apparatus.ApparatusConfig
 import dev.voidfemme.hone.core.apparatus.ApparatusEngine
 import dev.voidfemme.hone.core.apparatus.ApparatusGeometry
+import dev.voidfemme.hone.core.apparatus.CursorFigure
+import dev.voidfemme.hone.core.apparatus.CursorLook
+import dev.voidfemme.hone.core.apparatus.CursorMotion
+import dev.voidfemme.hone.core.apparatus.CursorMove
+import dev.voidfemme.hone.core.apparatus.CursorSpot
+import dev.voidfemme.hone.core.apparatus.Shapes
 import dev.voidfemme.hone.core.apparatus.InputDevice
 import dev.voidfemme.hone.core.apparatus.LineSnapper
 import dev.voidfemme.hone.core.apparatus.Mode
@@ -58,6 +64,10 @@ class ApparatusLayer(context: Context) : View(context) {
     var trayRect: () -> RectF? = { null }
     /** The caret on the page, in this view's px, or null when there isn't one. */
     var caretRect: () -> RectF? = { null }
+    /** How tall the cursor's line is there, px: more than the text beside a drawing, or 0 for just the text. */
+    var caretTall: () -> Float = { 0f }
+    /** Whether the caret is in typed text (else handwriting): each has its own cursor. */
+    var caretTyped: () -> Boolean = { true }
 
     /** The two ends of the page's selected text, or null when no text is selected there. */
     var pageSelection: () -> SelectionEnds? = { null }
@@ -231,6 +241,10 @@ class ApparatusLayer(context: Context) : View(context) {
     private val finished = ArrayList<List<Vec2>>()
 
     init {
+        engine.cursorTouch = { p, device ->
+            val reach = if (device == InputDevice.TOUCH) ApparatusConfig.CURSOR_HIT_SLOP else CURSOR_PEN_REACH_DP
+            (figure.shown()?.distanceTo(p) ?: Float.MAX_VALUE) <= reach
+        }
         // it can hold the focus when a field lets the cursor go, so no other field takes it; it shows no focus mark
         defaultFocusHighlightEnabled = false
         engine.ink.onStrokeEnd = { pts -> finished += pts.toList() }
@@ -283,7 +297,7 @@ class ApparatusLayer(context: Context) : View(context) {
     // ---------- the caret ----------
 
     /** The page scrolled: the cursor jumps with its caret instead of sliding after it. */
-    fun pageScrolled() { snapToCaret = true; wake() }
+    fun pageScrolled() { snapToCaret = true; figureAlong = true; wake() }
 
     /**
      * The host is switching documents with the cursor out: the caret's going away doesn't send it
@@ -395,7 +409,7 @@ class ApparatusLayer(context: Context) : View(context) {
                 val scroll = (f.scrollX.toLong() shl 32) or (f.scrollY.toLong() and 0xffffffffL)
                 if (c != null && c != lastField) {
                     // the field scrolled under it: jump with the text, as on the page
-                    if (scroll != lastScroll) snapToCaret = true
+                    if (scroll != lastScroll) { snapToCaret = true; figureAlong = true }
                     lastField = c
                     wake()
                 }
@@ -758,9 +772,9 @@ class ApparatusLayer(context: Context) : View(context) {
 
     /**
      * The lines at the two ends of a selection, in this view's px: left = right = the x of that end,
-     * top and bottom its line's. An end scrolled out of sight is null.
+     * top and bottom its line's. An end scrolled out of sight is null. [typed]: typed text, not handwriting.
      */
-    data class SelectionEnds(val start: RectF?, val end: RectF?)
+    data class SelectionEnds(val start: RectF?, val end: RectF?, val typed: Boolean = true)
 
     private var shownEnds: SelectionEnds? = null
     private var keptHandles: Pair<android.graphics.drawable.Drawable?, android.graphics.drawable.Drawable?>? = null
@@ -769,18 +783,13 @@ class ApparatusLayer(context: Context) : View(context) {
     private var halfGrab = PointF()
     /** In a field, the end of the selection that stays put while the other is dragged. */
     private var fieldAnchor = 0
-    /** 0 the cursor whole, 1 come apart to the two ends; and where each end is drawn, easing after the text. */
-    private var apart = 0f
-    private var startAt: RectF? = null
-    private var endAt: RectF? = null
-    private var splitDrawn = 0L
 
     private fun selectionNow(): SelectionEnds? {
         val f = field ?: return if (hostCursor()) pageSelection() else null
         if (!f.hasSelection()) return null
         val a = minOf(f.selectionStart, f.selectionEnd)
         val b = maxOf(f.selectionStart, f.selectionEnd)
-        return SelectionEnds(fieldLine(f, a), fieldLine(f, b))
+        return SelectionEnds(fieldLine(f, a), fieldLine(f, b), typed = true)
     }
 
     /** The line of [f] at text offset [off], as an end of a selection. */
@@ -797,89 +806,122 @@ class ApparatusLayer(context: Context) : View(context) {
         return RectF(o.left + x, o.top + top, o.left + x, o.top + bottom)
     }
 
-    /** One end's cursor, px: its top and bottom, its width, and the radius of its grown red dot. */
-    private class Half(val top: Float, val bottom: Float, val width: Float, val dot: Float)
-
-    private fun halfFor(line: RectF): Half {
-        val d = engine.dims
-        val h = maxOf(line.height(), cursorMinDp * density)
-        val u = h / (d.barBottom - d.barTop + d.triBarGap + d.triHeight)
-        val width = maxOf(4f * d.barHalfWidth * ApparatusGeometry.CURSOR_SLIM * u, 2.5f * density)
-        return Half(line.centerY() - h / 2f, line.centerY() + h / 2f, width, maxOf(width, HANDLE_DOT_DP * density))
-    }
-
-    /** The middle of an end's red dot: above the start's cursor, below the end's. */
+    /** The middle of an end's red dot, the one you drag. */
     private fun dotCentre(line: RectF, start: Boolean): PointF {
-        val s = halfFor(line)
-        return PointF(line.left, if (start) s.top - s.dot else s.bottom + s.dot)
+        val (at, _) = look.grip(spotOf(line), start, HANDLE_DOT_DP)
+        return PointF(at.x * density, at.y * density)
     }
 
-    /** [a] moved [k] of the way to [b]. */
-    private fun between(a: RectF, b: RectF, k: Float) = RectF(a.left + (b.left - a.left) * k, a.top + (b.top - a.top) * k,
-        a.right + (b.right - a.right) * k, a.bottom + (b.bottom - a.bottom) * k)
+    // ---------- the cursor as drawn (voidfemme's picks from the cursor studies, 12/22) ----------
+    //
+    // The engine keeps a plain cursor the height of the text, in the line: it knows where the
+    // cursor is, follows the finger and points into the text. What is seen is [figure]: under the
+    // line in handwriting, a plumb line in typed text.
 
-    /**
-     * A cursor at each end of the selection (voidfemme, 12/21): upright at the start with its red dot
-     * grown out of the top, upside down at the end with the dot below. The dots are whole circles,
-     * and are what you drag. They leave from the cursor's place, turning and growing on the way,
-     * and go back to it the same way when the selection clears.
-     */
-    private fun drawSplit(canvas: Canvas) {
-        val ends = selectionNow()
+    private val figure = CursorFigure()
+    private var look = CursorLook.PLUMB
+    /** The page or field scrolled: the cursor goes along with its text instead of setting off after it. */
+    private var figureAlong = false
+    private var figureAt = 0L
+    /** The apparatus as last drawn, to turn into the cursor from. */
+    private var lastOut: (CursorFigure.Goal)? = null
+    private var hollowOut = false
+    /** Turning in (1) or out (-1), and how far through the engine was when it began. */
+    private var turnDir = 0
+    private var turnFrom = 0f
+    private var lastT = 0f
+
+    /** A line of text (px) as a place for the cursor (dp), no smaller than the smallest cursor. */
+    private fun spotOf(line: RectF, tall: Float = 0f): CursorSpot {
+        val text = line.height() / density
+        val h = maxOf(text, cursorMinDp, 4f)
+        // grown to the least height round the middle of the line; what hangs under the line stays where the line is
+        val foot = line.bottom / density + (if (look == CursorLook.UNDER) 0f else (h - text) / 2f)
+        return CursorSpot(Vec2(line.left / density, foot), h, maxOf(h, tall / density))
+    }
+
+    /** Where the engine has it: in the hand, or while its text isn't laid out yet. */
+    private fun engineSpot(target: Boolean): CursorSpot =
+        CursorSpot(engine.kin.tip(if (target) engine.targetPose() else engine.currentPose()), engine.textHeight)
+
+    /** Tells the figure where to be, moves it on, and says whether the cursor is drawn by it now. */
+    private fun moveFigure(): Boolean {
         val now = SystemClock.uptimeMillis()
-        val dt = if (splitDrawn == 0L) 16f else (now - splitDrawn).coerceIn(0L, 64L).toFloat()
-        if (ends == null && apart <= 0f) { startAt = null; endAt = null; splitDrawn = 0L; return }
-        splitDrawn = now
-        apart = if (ends != null) minOf(1f, apart + dt / SPLIT_MS) else maxOf(0f, apart - dt / SPLIT_MS)
-        var moving = apart > 0f && apart < 1f || ends == null
-        // towards where the text's end is now: quickly, but never in one leap
-        fun ease(shown: RectF?, to: RectF?): RectF? {
-            if (ends == null) return shown
-            if (to == null) return null
-            if (shown == null) return RectF(to)
-            if (kotlin.math.abs(shown.left - to.left) + kotlin.math.abs(shown.top - to.top) < 1f) return RectF(to)
-            moving = true
-            return between(shown, to, 1f - kotlin.math.exp(-dt / EASE_MS))
+        val ms = if (figureAt == 0L) 16f else (now - figureAt).coerceIn(0L, 64L).toFloat()
+        val along = figureAlong || stretching
+        figureAlong = false
+        val ends = selectionNow()
+        val cursor = engine.mode == Mode.CURSOR
+        look = when {
+            field != null -> CursorLook.PLUMB
+            ends != null -> if (ends.typed) CursorLook.PLUMB else CursorLook.UNDER
+            caretRect() != null -> if (caretTyped()) CursorLook.PLUMB else CursorLook.UNDER
+            else -> look
         }
-        startAt = ease(startAt, ends?.start)
-        endAt = ease(endAt, ends?.end)
-        val home = caretNow()?.takeIf { engine.mode == Mode.CURSOR }
-        val k = apart * apart * (3f - 2f * apart)
-        for (start in listOf(true, false)) {
-            val r = (if (start) startAt else endAt) ?: continue
-            drawHalf(canvas, between(home ?: r, r, k), start, k)
-        }
-        if (moving) postInvalidateOnAnimation()
-    }
+        engine.enterSeconds = look.motion.timing(CursorMove.IN).ms / 1000f
+        engine.leaveSeconds = look.motion.timing(CursorMove.OUT).ms / 1000f
+        val picked = ends?.let { e -> CursorFigure.selection(look, e.start?.let { spotOf(it) }, e.end?.let { spotOf(it) }, HANDLE_DOT_DP) }
 
-    private fun drawHalf(canvas: Canvas, line: RectF, start: Boolean, k: Float) {
-        val s = halfFor(line)
-        val d = engine.dims
-        val u = (s.bottom - s.top) / (d.barBottom - d.barTop + d.triBarGap + d.triHeight)
-        val barLong = (d.barBottom - d.barTop) * u
-        val tri = d.triHeight * u
-        val x = line.left
+        if (!cursor) {
+            turnDir = 0; lastT = 0f
+            hollowOut = engine.ringHollow
+            val pose = engine.currentPose()
+            lastOut = CursorFigure.apparatus(engine.kin, pose, look, engine.textHeight / 102f) { engine.barPolygon(it, pose) }
+            // no cursor on the page, but text is selected: only the two ends, out of nothing and back
+            if (picked != null) {
+                if (figure.state != CursorFigure.State.SELECTION && figure.state != CursorFigure.State.GONE) { figure.clear(); figure.toward(CursorFigure.gone(picked)) }
+                figure.toward(picked, along)
+                leftFrom = picked
+            } else if (figure.state == CursorFigure.State.SELECTION && ends == null) leftFrom?.let { figure.toward(CursorFigure.gone(it)) }
+            else if (figure.state != CursorFigure.State.GONE || !figure.moving) figure.clear()
+        } else {
+            val dir = if (engine.cursorLeaving) -1 else if (engine.cursorT < 1f) 1 else 0
+            if (dir != turnDir) { turnDir = dir; turnFrom = lastT }
+            lastT = engine.cursorT
+            val share = when (dir) {
+                1 -> if (turnFrom < 1f) (engine.cursorT - turnFrom) / (1f - turnFrom) else 1f
+                -1 -> if (turnFrom > 0f) (turnFrom - engine.cursorT) / turnFrom else 1f
+                else -> 1f
+            }
+            if (figure.state == null || figure.state == CursorFigure.State.GONE) lastOut?.let { figure.beginAs(it.shapes, it.at, look) }
+            val c = caretNow()
+            val to = when {
+                dir < 0 -> CursorFigure.apparatus(engine.kin, engine.outPose(), look, engine.textHeight / 102f)
+                picked != null -> picked.also { leftFrom = it }
+                engine.isHeld && movedFar -> CursorFigure.carried(look, engineSpot(target = false))
+                stretching || c == null -> CursorFigure.resting(look, engineSpot(target = !stretching))
+                else -> CursorFigure.resting(look, spotOf(c, if (field == null) caretTall() else 0f))
+            }
+            figure.toward(to, along || caretOffPage() || (engine.isHeld && movedFar), share)
+        }
+        figure.step(ms)
+        figureAt = if (figure.moving) now else 0L
+        if (figure.moving) { movedAt = now; postInvalidateOnAnimation() }
+        return cursor || figure.state != null
+    }
+    private var leftFrom: CursorFigure.Goal? = null
+
+    /** The cursor's shapes (dp), over a thin rim of the page's colour so it stands clear of the ink behind it. */
+    private fun drawFigure(canvas: Canvas) {
+        val s = figure.shown(blinkNow()) ?: return
+        val bars = listOf(s.bar0, s.bar1).filter { it.w > 0.05f && it.h > 0.05f }.map { Shapes.barCorners(it) }
+        val tris = listOf(s.tri0, s.tri1).filter { it.w > 0.05f && it.h > 0.05f }.map { Shapes.triangleCorners(it) }
+        val dots = (if (s.dot0 == s.dot1) listOf(s.dot0) else listOf(s.dot0, s.dot1)).filter { it.w > 0.05f }
         keyline.color = Ui.theme.page
-        keyline.alpha = 0xff
-        keyline.strokeWidth = KEYLINE_DP * 2f * density
-        val save = canvas.save()
-        // drawn upright; the end's turns over as it goes (the shape is the same either side of its middle)
-        if (!start) canvas.rotate(180f * k, x, (s.top + s.bottom) / 2f)
-        val w = s.width / 2f
-        path.reset()
-        path.moveTo(x - w, s.bottom - tri)
-        path.lineTo(x + w, s.bottom - tri)
-        path.lineTo(x, s.bottom)
-        path.close()
-        val radius = w + (s.dot - w) * k
-        val cy = (s.top + w) + ((s.top - s.dot) - (s.top + w)) * k
-        canvas.drawRect(x - w, s.top, x + w, s.top + barLong, keyline)
-        canvas.drawPath(path, keyline)
-        canvas.drawCircle(x, cy, radius, keyline)
-        canvas.drawRect(x - w, s.top, x + w, s.top + barLong, body)
-        canvas.drawPath(path, body)
-        canvas.drawCircle(x, cy, radius, red)
-        canvas.restoreToCount(save)
+        keyline.alpha = if (engine.mode == Mode.CURSOR) (engine.cursorT * 255).toInt().coerceIn(0, 255) else 0xff
+        keyline.strokeWidth = KEYLINE_DP * 2f
+        for (p in bars) polygon(canvas, p, keyline)
+        for (p in tris) polygon(canvas, p, keyline)
+        for (d in dots) canvas.drawCircle(d.x, d.y, d.w, keyline)
+        for (p in bars) polygon(canvas, p, body)
+        for (p in tris) polygon(canvas, p, body)
+        // a ring that was open (compass, on a wall) fills in as it turns into the cursor, and opens again on the way back
+        val t = engine.cursorT / 0.4f
+        val open = if (engine.mode == Mode.CURSOR && (if (turnDir < 0) engine.ringHollow else hollowOut)) (1f - t).coerceIn(0f, 1f) else 0f
+        for (d in dots) {
+            if (open <= 0f) canvas.drawCircle(d.x, d.y, d.w, red)
+            else { val w = d.w * (1f - 0.7f * open); ring.strokeWidth = w; canvas.drawCircle(d.x, d.y, d.w - w / 2f, ring) }
+        }
     }
 
     /** Which end's red dot is under a press. */
@@ -902,9 +944,7 @@ class ApparatusLayer(context: Context) : View(context) {
     /** A press beside the resting cursor rather than on it. */
     private fun besideCursor(x: Float, y: Float): Boolean {
         if (engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f) return false
-        val (top, tip, mid) = cursorSpan()
-        val reach = TAP_OFF_DP * density
-        return kotlin.math.abs(x - mid) > reach || y < top - reach || y > tip + reach
+        return (figure.shown()?.distanceTo(dp(x, y)) ?: 0f) > TAP_OFF_DP
     }
 
     private fun grabHalf(start: Boolean, x: Float, y: Float) {
@@ -937,27 +977,25 @@ class ApparatusLayer(context: Context) : View(context) {
         return c.centerY() < page.top || c.centerY() > page.bottom
     }
 
+    /** Text is selected, but neither end of it is in sight. */
+    private fun selectionOffPage() = selectionNow()?.let { it.start == null && it.end == null } == true
+
     /** The cursor isn't there as a whole: it's in two halves round a selection, or off the page. */
-    private fun cursorAway() = engine.mode == Mode.CURSOR && !engine.isHeld && (selectionNow() != null || apart > 0f || caretOffPage())
+    private fun cursorAway() = engine.mode == Mode.CURSOR && !engine.isHeld && (selectionNow() != null || figure.apart || caretOffPage())
 
     // ---------- the rest of what a system cursor does: blink, magnify, pointer ----------
 
     /** When the cursor last moved or was touched: it stays solid for a moment after. */
     private var movedAt = 0L
 
-    /** Solid, then a soft blink, then solid again once left alone for a long while. */
-    private fun blinkAlpha(): Float {
-        if (!blink || engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f || inHand) return 1f
+    /** How far into its blink the resting cursor is, ms: still for a moment, then blinking, then still again once left alone for a long while (null). */
+    private fun blinkNow(): Float? {
+        if (!blink || engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f || inHand) return null
         val idle = SystemClock.uptimeMillis() - movedAt - BLINK_AFTER_MS
-        if (idle >= BLINK_FOR_MS) return 1f
-        if (idle < 0) { postInvalidateDelayed(-idle); return 1f }
-        // half a period dim, half solid, with a short fade between
-        val t = idle % (2 * BLINK_MS)
-        val into = t % BLINK_MS
-        val k = (into / BLINK_FADE_MS).coerceAtMost(1f)
-        if (into < BLINK_FADE_MS) postInvalidateOnAnimation() else postInvalidateDelayed(BLINK_MS - into)
-        val dim = if (t < BLINK_MS) k else 1f - k
-        return 1f - (1f - BLINK_LOW) * dim
+        if (idle >= BLINKS * CursorMotion.BLINK_MS) return null
+        if (idle < 0) { postInvalidateDelayed(-idle); return null }
+        postInvalidateOnAnimation()
+        return idle.toFloat()
     }
 
     /** The loupe while the cursor or a red dot is dragged: flat, no shadow. */
@@ -1150,6 +1188,8 @@ class ApparatusLayer(context: Context) : View(context) {
     /** A press on the resting cursor's foot (its lower part, or just under the tip) starts a stretch. */
     private fun onCursorFoot(x: Float, y: Float): Boolean {
         if (engine.mode != Mode.CURSOR || !engine.cursorEntering || engine.cursorT < 1f || (onCursorStretch == null && field == null)) return false
+        // the one under the line is too small to have a foot of its own: it is only carried (the size keys are in the cursor's strip)
+        if (look == CursorLook.UNDER) return false
         val (top, tip, mid) = cursorSpan()
         val h = tip - top
         if (h <= 0f) return false
@@ -1496,15 +1536,10 @@ class ApparatusLayer(context: Context) : View(context) {
         val guideXh = if (engine.measuring) sizeGuide()?.takeIf { it > 0f }?.let { it / density } else null
         if (guideXh != null) drawGuides(canvas, guideXh, under = true)
         val shownReading = drawJaws(canvas)
-        if (!cursorAway()) {
-            val alpha = blinkAlpha()
-            // (only the cursor's own patch of the screen is faded)
-            val at = engine.currentPose().pivot
-            val h = engine.textHeight + 8f
-            val layer = if (alpha < 1f) canvas.saveLayerAlpha(at.x - h, at.y - h, at.x + h, at.y + 2f * h, (alpha * 255).toInt()) else -1
-            drawApparatus(canvas)
-            if (layer >= 0) canvas.restoreToCount(layer)
-        }
+        val hidden = caretOffPage()
+        val drawn = moveFigure()
+        if (engine.mode != Mode.CURSOR) drawApparatus(canvas)
+        if (drawn && !hidden && !selectionOffPage()) drawFigure(canvas)
         if (guideXh != null) drawGuides(canvas, guideXh, under = false)
         canvas.restoreToCount(save)
         for ((p, s) in labels) canvas.drawText(s, p.x * density, p.y * density, label)
@@ -1518,7 +1553,6 @@ class ApparatusLayer(context: Context) : View(context) {
             canvas.drawText(r.text, 0f, -(fm.ascent + fm.descent) / 2f, reading)
             canvas.restoreToCount(keep)
         }
-        drawSplit(canvas)
         drawKeys(canvas)
     }
 
@@ -1633,15 +1667,6 @@ class ApparatusLayer(context: Context) : View(context) {
     private fun drawApparatus(canvas: Canvas) {
         val pose = engine.currentPose()
         val kin = engine.kin
-        // as the cursor: a thin rim of the page's colour, so it stands clear of the ink behind it
-        if (engine.cursorT > 0f) {
-            keyline.color = Ui.theme.page
-            keyline.alpha = (engine.cursorT * 255).toInt().coerceIn(0, 255)
-            keyline.strokeWidth = KEYLINE_DP * 2f
-            for (i in 0..1) polygon(canvas, engine.barPolygon(i, pose), keyline)
-            polygon(canvas, kin.triangleVertices(pose), keyline)
-            canvas.drawCircle(pose.pivot.x, pose.pivot.y, kin.pivotRadius(pose), keyline)
-        }
         for (i in 0..1) polygon(canvas, engine.barPolygon(i, pose), body)
         drawOuterFaces(canvas, pose)
         polygon(canvas, kin.triangleVertices(pose), body)
@@ -1828,19 +1853,16 @@ class ApparatusLayer(context: Context) : View(context) {
         /** Our own "word" key, beside Android's ids for cut, copy, paste and select all. */
         private const val KEY_WORD = 0x484f4e45
         private const val BLINK_AFTER_MS = 600L
-        private const val BLINK_FOR_MS = 20_000L
-        private const val BLINK_MS = 530L
-        private const val BLINK_FADE_MS = 120f
-        private const val BLINK_LOW = 0.2f
+        /** Whole blinks before it rests, about 20 s. */
+        private const val BLINKS = 19
+        /** How near the drawn cursor a press takes hold of it, dp: a finger is broad; a pen is writing beside it. */
+        private const val CURSOR_PEN_REACH_DP = 5f
         private const val RELEASE_MS = 250L
         /** How far outside the cursor, dp, a tap still counts as a tap on it. */
         private const val TAP_OFF_DP = 5f
         /** The grown red dot of a selection's end, its least radius and how near a press must be, dp. */
         private const val HANDLE_DOT_DP = 9f
         private const val HANDLE_REACH_DP = 24f
-        /** How long the cursor takes to come apart or rejoin, and how quickly an end eases after its text. */
-        private const val SPLIT_MS = 220f
-        private const val EASE_MS = 45f
         /** The width of the rim round the cursor, dp. */
         private const val KEYLINE_DP = 1.25f
 

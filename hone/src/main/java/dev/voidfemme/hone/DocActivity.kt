@@ -1362,14 +1362,14 @@ class DocActivity : ComponentActivity() {
         val first = picked.firstOrNull() ?: return null
         val last = picked.last()
         val page = rectIn(wordLayer)
+        val flow = lastFlow ?: return null
         fun end(w: ShownWord, x: Float): RectF? {
-            val row = wordLayer.words.filter { it.line == w.line }
-            val top = row.minOf { it.box.top }
-            val bottom = row.maxOf { it.box.bottom }
-            if (bottom < 0f || top > wordLayer.height) return null
-            return RectF(page.left + x, page.top + top, page.left + x, page.top + bottom)
+            val l = flow.placed.firstOrNull { it.key == w.key }?.let { textLine(flow, it).first } ?: return null
+            if (l.bottom < 0f || l.top > wordLayer.height) return null
+            return RectF(page.left + x, page.top + l.top, page.left + x, page.top + l.bottom)
         }
-        return ApparatusLayer.SelectionEnds(end(first, first.box.left - 6f), end(last, last.box.right + 6f))
+        val typed = picked.firstNotNullOfOrNull { doc.wordByKey(it.key) }?.let { TypedText.isTypeface(it) } == true
+        return ApparatusLayer.SelectionEnds(end(first, first.box.left - 6f), end(last, last.box.right + 6f), typed)
     }
 
     /** While a half of the cursor is dragged: the word at the other end of the selection, which stays. */
@@ -1406,15 +1406,13 @@ class DocActivity : ComponentActivity() {
         trayRect = { tray.slot.takeIf { it.width > 0 }?.let { rectIn(it) } }
         // while a settings file covers the page, the page's caret is out of reach
         caretRect = {
-            if (confPage != null) null else wordLayer.caret?.let { c ->
+            if (confPage != null) null else caretLine?.let { c ->
                 val r = rectIn(wordLayer)
-                // never shorter than a line of the page's writing
-                val min = 2.2f * docXf()
-                val h = maxOf(c.height(), min)
-                val top = c.centerY() - h / 2f
-                RectF(c.left + r.left, top + r.top, c.left + r.left, top + h + r.top)
+                RectF(c.box.left + r.left, c.box.top + r.top, c.box.left + r.left, c.box.bottom + r.top)
             }
         }
+        caretTall = { caretLine?.tall ?: 0f }
+        caretTyped = { caretLine?.typed == true }
         onCursorOn = { at ->
             Perf.input("tap", "button" to "apparatus_cursor")
             val p = toPage(at)
@@ -2202,6 +2200,7 @@ class DocActivity : ComponentActivity() {
         rail.update(docHeight, h, scroll, l.headings)
         if (outline.visibility == View.VISIBLE && outlineFor !== l) fillOutline()
         wordLayer.caret = lastFlow?.let { caretRect(it) }
+        caretLine = lastFlow?.let { f -> wordLayer.caret?.let { caretLineAt(f, it) } }
         syncTypeField()
         if (::apparatus.isInitialized) {
             apparatus.caretChanged(caret != null)   // however the caret came or went
@@ -3891,6 +3890,46 @@ class DocActivity : ComponentActivity() {
                 else p.box.minX.toFloat() + p.box.width.toFloat() * FontGlyphs.source(TypedText.faceOf(item)).fraction(text, spot.index)
         }
         return RectF(x, top, x, bottom)
+    }
+
+    /** The caret's line for the cursor: [box] as tall as the text (left = right = the caret), [tall] px to the top of a drawing right beside it (0: none), [typed] or handwriting. */
+    private class CaretLine(val box: RectF, val tall: Float, val typed: Boolean)
+    private var caretLine: CaretLine? = null
+
+    /**
+     * [p]'s line as text, px: from its ascenders to under its descenders, whatever is written there.
+     * A drawing isn't on a line (they all share line -1, which once made the cursor beside one as
+     * tall as every drawing on the page together: voidfemme, 12/22), so it takes the line of the nearest
+     * word beside it, or its own foot. And whether it is typed text.
+     */
+    private fun textLine(flow: FlowResult, p: Placed): Pair<RectF, Boolean> {
+        val near = p.takeIf { doc.wordByKey(it.key) != null } ?: flow.placed
+            .filter { it.anchorY >= p.box.minY && it.anchorY <= p.box.maxY + docXf() && doc.wordByKey(it.key) != null }
+            .minByOrNull { maxOf(it.box.minX - p.box.maxX, p.box.minX - it.box.maxX) }
+        val word = near?.let { doc.wordByKey(it.key) }
+        val X = docXf() * (word?.size ?: 1.0).toFloat()
+        val typed = word != null && TypedText.isTypeface(word)
+        return lineRound((near?.anchorY ?: p.box.maxY).toFloat(), X, typed) to typed
+    }
+
+    /** Text standing on [base] with letters [X] tall. */
+    private fun lineRound(base: Float, X: Float, typed: Boolean) =
+        if (typed) RectF(0f, base - 1.7f * X, 0f, base + 0.5f * X) else RectF(0f, base - 1.95f * X, 0f, base + 0.65f * X)
+
+    private fun caretLineAt(flow: FlowResult, at: RectF): CaretLine? {
+        val c = caret ?: return null
+        val x = at.left
+        if (c is Where.InCell) return CaretLine(lineRound(at.bottom, docXf(), false).apply { left = x; right = x }, 0f, false)
+        val item = doc.find(anchorOf(c)) ?: return null
+        val key = when (item) { is DocWord -> item.group.key; is DocFigure -> Flow.figureKey(item.strokes); else -> return null }
+        val p = flow.placed.firstOrNull { it.key == key } ?: return null
+        val (box, typed) = textLine(flow, p)
+        box.left = x; box.right = x
+        // a drawing within a letter or so of the caret, on this line
+        val reach = 1.2f * docXf()
+        val top = flow.placed.filter { it.key.startsWith("f:") && it.box.minY < box.top && it.box.maxY > box.top && x > it.box.minX - reach && x < it.box.maxX + reach }
+            .minOfOrNull { it.box.minY }?.toFloat()
+        return CaretLine(box, if (top != null) box.bottom - top else 0f, typed)
     }
 
     /** Where the ¶ watermark goes: where the next paragraph will start, if that's what comes next. */
