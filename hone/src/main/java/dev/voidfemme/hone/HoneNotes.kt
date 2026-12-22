@@ -22,11 +22,15 @@ object HoneNotes {
         "hub", "changelog", "questions", "controls", "tray", "wiki", "tags", "typed", "tables", "text-editing", "fixed-drawings",
         "samples", "recognition", "analysis", "stylus", "apparatus", "apparatus-port", "bauhaus", "triage",
         "apparatus-clearance", "apparatus-tools", "cursor-everywhere", "select-all", "review-apparatus",
-        "practice", "open-questions", "gears",
+        "practice", "open-questions", "gears", "euclid", "euclid1", "euclid2", "euclid3",
     )
     const val HUB = "hub"
     /** The apparatus practice page: the tutorial band shows over it. */
     const val PRACTICE = "practice"
+    /** The construction chapter a page belongs to, if it's one of theirs: its band shows over it. */
+    fun chapterOf(docId: String): String? =
+        dev.voidfemme.hone.core.apparatus.tutorial.Chapters.all.firstOrNull { id(it.id) == docId }?.id
+
     private const val FONT = "sans"
     private const val MAX_TRIES = 2
 

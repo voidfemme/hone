@@ -29,6 +29,9 @@ class LineSnapper(lines: List<FloatArray>, private val cell: Float = 48f) {
     private val line: IntArray
     private val seq: IntArray
     private val ends: FloatArray
+    /** The line each end belongs to, and where each line's segments start (one more at the end). */
+    private val endLine: IntArray
+    private val firstSeg: IntArray
     private val grid = HashMap<Long, IntArray>()
     private val endGrid = HashMap<Long, MutableList<Int>>()
 
@@ -37,13 +40,16 @@ class LineSnapper(lines: List<FloatArray>, private val cell: Float = 48f) {
         for (l in lines) n += max(0, l.size / 2 - 1)
         seg = FloatArray(n * 4); line = IntArray(n); seq = IntArray(n)
         val e = ArrayList<Float>()
+        val el = ArrayList<Int>()
+        firstSeg = IntArray(lines.size + 1)
         val cells = HashMap<Long, MutableList<Int>>()
         var k = 0
         for ((li, l) in lines.withIndex()) {
             val m = l.size / 2
+            firstSeg[li] = k
             if (m == 0) continue
-            e += l[0]; e += l[1]
-            if (m > 1) { e += l[2 * m - 2]; e += l[2 * m - 1] }
+            e += l[0]; e += l[1]; el += li
+            if (m > 1) { e += l[2 * m - 2]; e += l[2 * m - 1]; el += li }
             for (j in 0 until m - 1) {
                 val ax = l[2 * j]; val ay = l[2 * j + 1]; val bx = l[2 * j + 2]; val by = l[2 * j + 3]
                 seg[4 * k] = ax; seg[4 * k + 1] = ay; seg[4 * k + 2] = bx; seg[4 * k + 3] = by
@@ -55,7 +61,9 @@ class LineSnapper(lines: List<FloatArray>, private val cell: Float = 48f) {
             }
         }
         for ((kk, v) in cells) grid[kk] = v.toIntArray()
+        firstSeg[lines.size] = k
         ends = e.toFloatArray()
+        endLine = el.toIntArray()
         for (i in 0 until ends.size / 2) endGrid.getOrPut(key(cellOf(ends[2 * i]), cellOf(ends[2 * i + 1]))) { ArrayList(2) } += i
     }
 
@@ -119,6 +127,60 @@ class LineSnapper(lines: List<FloatArray>, private val cell: Float = 48f) {
         return bestEnd ?: bestLine
     }
 
+    /**
+     * Every crossing and every loose end on the page, for lining up with from afar (voidfemme, 12/22).
+     * Where a closed line meets itself isn't a place, nor is one line grazing along another.
+     * Worked out the first time it's asked for; a page too dense to pair up gives what was found
+     * within [PAIR_BUDGET], and near the ring [snap] still finds the rest.
+     */
+    val places: List<Vec2> by lazy {
+        val out = ArrayList<Vec2>()
+        val taken = HashMap<Long, MutableList<Vec2>>()
+        fun add(p: Vec2) {
+            val cx = floor(p.x / SAME_PLACE).toInt(); val cy = floor(p.y / SAME_PLACE).toInt()
+            for (x in cx - 1..cx + 1) for (y in cy - 1..cy + 1) taken[key(x, y)]?.let { if (it.any { q -> q.distanceTo(p) < SAME_PLACE }) return }
+            taken.getOrPut(key(cx, cy)) { ArrayList(1) } += p
+            out += p
+        }
+        var budget = PAIR_BUDGET
+        cells@ for (segs in grid.values) for (i in segs.indices) for (j in i + 1 until segs.size) {
+            if (--budget < 0) break@cells
+            val a = segs[i]; val b = segs[j]
+            if (line[a] == line[b] && kotlin.math.abs(seq[a] - seq[b]) <= SELF_GAP) continue
+            val ux = seg[4 * a + 2] - seg[4 * a]; val uy = seg[4 * a + 3] - seg[4 * a + 1]
+            val vx = seg[4 * b + 2] - seg[4 * b]; val vy = seg[4 * b + 3] - seg[4 * b + 1]
+            if (kotlin.math.abs(ux * vy - uy * vx) < GRAZING * hypot(ux, uy) * hypot(vx, vy)) continue
+            cross(a, b)?.let { add(Vec2(it.first, it.second)) }
+        }
+        for (i in 0 until ends.size / 2) {
+            if (!meetsItself(i)) add(Vec2(ends[2 * i], ends[2 * i + 1]))
+        }
+        out
+    }
+
+    /**
+     * Whether end [i] runs into its own line somewhere else along it: a circle closed up has no
+     * loose ends. (A line that stops at another line does have one, and it is worth aiming at.)
+     */
+    private fun meetsItself(i: Int): Boolean {
+        val x = ends[2 * i]; val y = ends[2 * i + 1]
+        val l = endLine[i]
+        var run = 0f
+        val from = firstSeg[l]; val to = firstSeg[l + 1]
+        val fromStart = i == 0 || endLine[i - 1] != l
+        for (k in from until to) {
+            val s = if (fromStart) k else to - 1 - (k - from)
+            val ax = seg[4 * s]; val ay = seg[4 * s + 1]; val dx = seg[4 * s + 2] - ax; val dy = seg[4 * s + 3] - ay
+            val len2 = dx * dx + dy * dy
+            val before = run
+            run += kotlin.math.sqrt(len2)
+            if (before < ITS_OWN_END) continue
+            val t = if (len2 < 1e-9f) 0f else (((x - ax) * dx + (y - ay) * dy) / len2).coerceIn(0f, 1f)
+            if (hypot(ax + dx * t - x, ay + dy * t - y) <= CLOSED_UP) return true
+        }
+        return false
+    }
+
     /** Where a line crosses the straight way from [a] to [b]; of several crossings, the one nearest [near]. */
     fun across(a: Vec2, b: Vec2, near: Vec2): Vec2? {
         val mid = (a + b) * 0.5f
@@ -153,5 +215,15 @@ class LineSnapper(lines: List<FloatArray>, private val cell: Float = 48f) {
         const val MAX_PAIRS = 160
         /** Segments of one line this close along it never count as crossing each other. */
         const val SELF_GAP = 3
+        /** Places nearer each other than this are one place. */
+        const val SAME_PLACE = 3f
+        /** Lines meeting at less than about 8 degrees graze rather than cross (a circle gone over twice). */
+        const val GRAZING = 0.14f
+        /** Pairs of segments looked at for [places] before giving up. */
+        const val PAIR_BUDGET = 600_000
+        /** An end this near another part of its own line closes it up... */
+        const val CLOSED_UP = 2.5f
+        /** ...but not the first stretch, which is always near. */
+        const val ITS_OWN_END = 14f
     }
 }

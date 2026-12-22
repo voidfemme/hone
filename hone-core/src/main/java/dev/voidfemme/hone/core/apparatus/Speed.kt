@@ -88,9 +88,10 @@ data class Speed private constructor(val num: Long, val den: Long) {
 
         /**
          * The speed the ring asks for at [ring] from its dot with an arrow [arrow] long: a simple
-         * ratio when the ring is close to that ratio's place, or as it is, to a thousandth.
+         * ratio when the ring is close to that ratio's place, or as it is, to a thousandth. Without [clicks], always as it is.
          */
-        fun fromRing(arrow: Float, ring: Float): Speed {
+        fun fromRing(arrow: Float, ring: Float, clicks: Boolean = true): Speed {
+            if (!clicks) return near((arrow / ring).toDouble())
             val places = STOPS.map { arrow / it.value.toFloat() }
             val k = places.indices.minBy { abs(places[it] - ring) }
             // the places crowd together on a short arrow: the click reaches a third of the way to the next one at most

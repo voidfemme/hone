@@ -243,7 +243,8 @@ class ApparatusEngine {
     val anchoredCount get() = bars.count { it.anchored }
 
     val ringHollow: Boolean
-        get() = if (compass) true else when (visualMode) {
+        // settled on a crossing the dot opens into a ring, to show what it is on
+        get() = if (compass || snapped != null) true else when (visualMode) {
             Mode.C, Mode.D -> cursorT < 0.4f
             Mode.B1 -> drag?.device == InputDevice.STYLUS
             else -> false
@@ -316,10 +317,114 @@ class ApparatusEngine {
     var snapped: LineSnapper.Snap? = null
         private set
 
+    /**
+     * The one switch for everything that settles by itself (voidfemme, 12/22: a toggle by the tray):
+     * the ring, the red tips, the thin line and the opening settling on what is drawn, and the
+     * arrow's steps as a finger turns it. Off, every part goes exactly where the hand puts it.
+     */
+    var snapping = true
+
+    /**
+     * The places on the page worth aiming at, workspace units: where lines cross, where they end
+     * and the middles of circles. Null (the default) means none.
+     */
+    var pagePoints: (() -> List<Vec2>)? = null
+
+    private fun points(): List<Vec2> = if (snapping) pagePoints?.invoke().orEmpty() else emptyList()
+
+    /** The place the thin line, or the opening, is settled on while it is being moved, so it holds on a little further. */
+    private var settledOn: Vec2? = null
+
+    /**
+     * The whole apparatus is being turned so the thin line lies at [axis]: the angle that puts it
+     * right through a place on the page (voidfemme, 12/22: a line between two crossings snaps to
+     * them), or [axis] when it passes none closely. What the legs already reach over comes first.
+     */
+    private fun aimLine(axis: Float): Float {
+        val at = pivot.target
+        val pose = targetPose()
+        val u = Vec2.fromAngle(axis)
+        var best: Vec2? = null; var bestTurn = 0f; var bestCost = Float.MAX_VALUE
+        for (q in points()) {
+            val v = q - at
+            val far = v.length()
+            if (far < Cfg.AIM_NEAREST) continue
+            // either leg may be the one that points at it
+            val along = v.dot(u)
+            val turn = angleDelta(axis, if (along >= 0f) v.angle() else (-v).angle())
+            val hold = if (settledOn == q) Cfg.SNAP_HOLD else 1f
+            if (abs(turn) > Math.toRadians(Cfg.AIM_DEGREES.toDouble()).toFloat() * hold || abs(turn) * far > Cfg.AIM_REACH * hold) continue
+            val leg = if (along >= 0f) 1 else 0
+            val over = far <= kin.contactDistance(pose, leg) + Cfg.AIM_REACH
+            val cost = abs(turn) + (if (over) 0f else 1f)
+            if (cost < bestCost) { best = q; bestTurn = turn; bestCost = cost }
+        }
+        settledOn = best
+        return axis + bestTurn
+    }
+
+    /** The arrow is being pulled to [ext]: the extension whose circle goes right through a place on the page, or [ext]. */
+    private fun settleOpening(ext: Float, most: Float): Float {
+        if (!drawsInk || ext < Cfg.TRIANGLE_OUT) { settledOn = null; return ext }
+        val pose = targetPose()
+        val reach = kin.tipDistance(pose.copy(triExt = ext))
+        val shortest = kin.tipDistance(pose.copy(triExt = Cfg.TRIANGLE_OUT))
+        val longest = kin.tipDistance(pose.copy(triExt = most))
+        var best: Vec2? = null; var move = 0f; var bestD = Float.MAX_VALUE
+        for (q in points()) {
+            val far = q.distanceTo(pivot.target)
+            if (far < shortest || far > longest) continue
+            val d = abs(far - reach)
+            if (d <= Cfg.OPENING_REACH * (if (settledOn == q) Cfg.SNAP_HOLD else 1f) && d < bestD) { best = q; bestD = d; move = far - reach }
+        }
+        settledOn = best
+        return ext + move / pose.size
+    }
+
+    /** The carriage is being slid to [t] along the track from [start] along [u]: where it stops, on a place the track runs through. */
+    private fun settleCarriage(t: Float, start: Vec2, u: Vec2, len: Float): Float {
+        var to = t; var bestD = Cfg.TRACK_REACH
+        for (q in points()) {
+            val v = q - start
+            if (abs(v.x * u.y - v.y * u.x) > Cfg.TRACK_WIDTH) continue
+            val at = v.dot(u)
+            if (at in 0f..len && abs(at - t) <= bestD) { bestD = abs(at - t); to = at }
+        }
+        return to
+    }
+
+    /**
+     * The places on the page the apparatus goes exactly through as it stands, for the host to
+     * mark: along the thin line while a leg is out, else on the compass's circle.
+     */
+    fun throughPoints(pose: Pose = currentPose()): List<Vec2> {
+        if (!snapping || pagePoints == null || unfold.target < 0.5f) return emptyList()
+        val clear = kin.pivotRadius(pose) + 2f
+        return when (mode) {
+            Mode.B1, Mode.C, Mode.D -> {
+                val u = Vec2.fromAngle(pose.angle)
+                val lo = -kin.contactDistance(pose, 0); val hi = kin.contactDistance(pose, 1)
+                points().filter { q -> val v = q - pose.pivot; val t = v.dot(u); t in lo..hi && abs(t) > clear && abs(v.x * u.y - v.y * u.x) <= 0.75f }
+            }
+            Mode.B -> if (!compass) emptyList() else {
+                val r = kin.tipDistance(pose)
+                points().filter { abs(it.distanceTo(pose.pivot) - r) <= 0.75f }
+            }
+            else -> emptyList()
+        }
+    }
+
     /** Where the ring wants to go with snapping applied: on a line (a crossing first) under it, if any. */
     private fun snapTo(want: Vec2): Vec2 {
         val find = snapper
-        if (find == null || !compass) { snapped = null; return want }
+        if (find == null || !snapping || (!compass && mode != Mode.B)) { snapped = null; return want }
+        if (!compass) {
+            // the arrow in: the red dot settles too (voidfemme, 12/22: help with constructions), so a line can start
+            // right on a crossing; only on crossings and ends, and only close by, so it still parks anywhere
+            val s = find(want, Cfg.DOT_REACH * (if (snapped != null) Cfg.SNAP_HOLD else 1f))?.takeIf { it.kind != LineSnapper.SnapKind.LINE }
+            snapped = s
+            return if (s == null) want else Vec2(s.x, s.y)
+        }
         // once on a line it holds on a little further, so it doesn't flicker on and off at the ring's edge
         val reach = kin.pivotRadius(targetPose()) * (if (snapped != null) Cfg.SNAP_HOLD else 1f)
         val s = find(want, reach)
@@ -926,6 +1031,7 @@ class ApparatusEngine {
             ink.endStroke(); tipInk.endStroke(); inkSource = null
         }
         tipSnaps.fill(null)
+        settledOn = null
         val target = hitTest(p, device) ?: return false
         if (mode == Mode.A && target != DragTarget.PIVOT) return false
         if (mode == Mode.C && target == DragTarget.TRIANGLE) return false      // locked in C
@@ -1204,13 +1310,13 @@ class ApparatusEngine {
         return caliperTargets?.invoke()?.marks(Vec2.fromAngle(pose.angle)).orEmpty()
     }
 
-    private fun caliperReach(held: Boolean) = caliperSnap * (if (held) Cfg.SNAP_HOLD else 1f)
+    private fun caliperReach(held: Boolean) = (if (snapping) caliperSnap else 0f) * (if (held) Cfg.SNAP_HOLD else 1f)
 
     /** Leg [i] is being pulled to [ext]: the extension that puts its tip on what is near, or [ext] when nothing is. */
     private fun settleLeg(i: Int, ext: Float, maxExt: Float): Float {
         val reach = caliperReach(tipSnaps[i] != null)
         tipSnaps[i] = null
-        if (caliperSnap <= 0f || ext < Cfg.RETRACTED_THRESHOLD) return ext
+        if (caliperSnap <= 0f || !snapping || ext < Cfg.RETRACTED_THRESHOLD) return ext
         val targets = caliperTargets?.invoke() ?: return ext
         val pose = targetPose().withExt(i, ext)
         val tip = tipEnd(i, pose)
@@ -1240,7 +1346,7 @@ class ApparatusEngine {
     private fun settleTips(want: Vec2): Vec2 {
         val held = tipSnaps.any { it != null }
         tipSnaps.fill(null)
-        if (caliperSnap <= 0f || compass || mode != Mode.B1) return want
+        if (caliperSnap <= 0f || !snapping || compass || mode != Mode.B1) return want
         val targets = caliperTargets?.invoke() ?: return want
         val reach = caliperReach(held)
         val pose = targetPose().copy(pivot = want)
@@ -1368,7 +1474,7 @@ class ApparatusEngine {
         val len = v.length()
         val u = v.normalized()
         val t = if (len < 1e-3f) 0f else (p - start).dot(u).coerceIn(0f, len)
-        pivot.target = start + u * t
+        pivot.target = start + u * settleCarriage(t, start, u, len)
         angle.target = (bars[1].hinge - bars[0].hinge).angle()
     }
 
@@ -1505,7 +1611,7 @@ class ApparatusEngine {
             TriangleGesture.RADIAL -> {
                 val along = (p - d.startPointer).dot(Vec2.fromAngle(d.startTriAngle))
                 val max = maxTriangleExt(pivot.target, triAngle.target)
-                triExt.target = (d.startTriExt + along).coerceIn(0f, max)
+                triExt.target = settleOpening((d.startTriExt + along).coerceIn(0f, max), max)
             }
             TriangleGesture.ROTATIONAL -> rotateTriangleDetented(d, p)
             null -> {}
@@ -1515,7 +1621,9 @@ class ApparatusEngine {
     /** Touch/mouse rotation with detents. In B the bars swing with it (compass). */
     private fun rotateTriangleDetented(d: DragSession, p: Vec2) {
         if ((p - pivot.target).length() < 1f) return
-        val snapped = snapToDetent((p - pivot.target).angle(), Cfg.detentCount(triExt.target))
+        val snapped = if (snapping) snapToDetent((p - pivot.target).angle(), Cfg.detentCount(triExt.target))
+            // no steps: it turns by as much as the finger does
+            else normalizeAngle(d.startTriAngle + angleDelta((d.startPointer - d.startPivot).angle(), (p - pivot.target).angle()))
         var pose = targetPose().copy(triAngle = snapped)
         if (mode == Mode.B) pose = pose.copy(angle = d.startAngle + angleDelta(d.startTriAngle, snapped))
         // Default for Q3: touch/mouse retract the triangle to fit at the new angle. The fit is
@@ -1552,7 +1660,8 @@ class ApparatusEngine {
         val from = d.startPointer - d.startPivot
         val to = p - pivot.target
         if (from.length() < 1f || to.length() < 1f) return
-        val delta = angleDelta(from.angle(), to.angle())
+        val turned = angleDelta(from.angle(), to.angle())
+        val delta = angleDelta(d.startAngle, aimLine(d.startAngle + turned))
         val current = angleDelta(d.startAngle, angle.target)
         fun poseAt(dl: Float) = targetPose().copy(angle = d.startAngle + dl, triAngle = d.startTriAngle + dl)
         val dl = approachValue(current, current + angleDelta(current, delta)) { fits(poseAt(it)) } ?: return

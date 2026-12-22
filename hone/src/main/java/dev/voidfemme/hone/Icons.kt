@@ -39,6 +39,8 @@ object Icons {
         "pen" to Icon(listOf("M5.5 3.5 H18.5 L12 21 Z", "M12 13.5 V21"), dots = listOf(Triple(12f, 10.5f, 2f))),
         // draw: a free line, two half circles
         "doodle" to Icon(emptyList(), arcs = listOf(floatArrayOf(7.5f, 13f, 4.5f, 180f, 180f), floatArrayOf(16.5f, 13f, 4.5f, 180f, -180f))),
+        // snapping: two lines and the point where they cross
+        "snap" to Icon(listOf("M4 4 L20 20", "M20 4 L4 20"), dots = listOf(Triple(12f, 12f, 4.5f))),
         "select" to Icon(listOf("M4 9 V4 H9", "M15 4 H20 V9", "M20 15 V20 H15", "M9 20 H4 V15")),
         "page" to Icon(listOf("M6 3 H14 L19 8 V21 H6 Z", "M14 3 V8 H19")),
         "doc" to Icon(listOf("M5 6 H19", "M5 10 H19", "M5 14 H19", "M5 18 H13")),

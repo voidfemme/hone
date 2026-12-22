@@ -500,7 +500,7 @@ class DocActivity : ComponentActivity() {
     /**
      * The keys, in four groups of three, two groups to a row (the upright tablet's layout):
      *
-     *   write  ink · type · draw        shape  head · list · table
+     *   write  ink · type · draw        shape  head · list · table     tool  snap
      *   find   look · link · tags       book   page · undo · more
      *
      * write and shape are what you reach for while writing, so they sit on the top row,
@@ -521,6 +521,9 @@ class DocActivity : ComponentActivity() {
                     k("list", "list", "list", "Lists and indents"),
                     k("table", "table", "table", "Tables and grid mode"),
                 )),
+                TrayGroup("tool", listOf(
+                    k("snap", "snap", "snap", "Snapping: things settle on crossings and lines, and turn in steps. Tap to turn it off or on"),
+                )),
             ),
             listOf(
                 TrayGroup("find", listOf(
@@ -537,10 +540,12 @@ class DocActivity : ComponentActivity() {
         )
     }
 
-    private val keyIds = listOf("ink", "type", "draw", "head", "list", "table", "look", "link", "tags", "page", "undo", "more")
+    private val keyIds = listOf("ink", "type", "draw", "head", "list", "table", "look", "link", "tags", "page", "undo", "more", "snap")
 
     /** A key in the tray was pressed. */
     private fun tapKey(id: String) {
+        // the switch changes nothing else: what is open or being written stays as it is
+        if (id == "snap") return toggleSnapping()
         putInWriting()
         when (id) {
             // the pen's modes: the first tap switches, the next opens the mode's strip
@@ -552,6 +557,20 @@ class DocActivity : ComponentActivity() {
             else -> toggleKey(id)
         }
         markKeys()
+    }
+
+    /** The one switch for everything that settles or steps by itself (voidfemme, 12/22), on the tray's snap key. */
+    private fun toggleSnapping() {
+        prefs.snapping = !prefs.snapping
+        showSnapping()
+        status(if (prefs.snapping) "Snapping is on: things settle on crossings and lines, and turn in steps" else "Snapping is off: everything goes exactly where you put it")
+    }
+
+    private fun showSnapping() {
+        if (::apparatus.isInitialized) { apparatus.engine.snapping = prefs.snapping; apparatus.wake() }
+        if (::pivots.isInitialized) pivots.chain.ringClicks = prefs.snapping
+        markKeys()
+        tutorial?.poll()
     }
 
     private fun toggleKey(id: String) = if (openKey == id) closeKey() else openKeyStrip(id)
@@ -580,6 +599,7 @@ class DocActivity : ComponentActivity() {
             "ink" -> mode == Mode.PEN || mode == Mode.SELECT || shown == id
             "draw" -> mode == Mode.DOODLE || shown == id
             "type" -> typeBar != null
+            "snap" -> prefs.snapping
             "tags" -> tagsDrawer.openness > 0.5f
             "look" -> findOpen || outline.visibility == View.VISIBLE || shown == id
             "table" -> tableBar != null || shown == id
@@ -1044,6 +1064,7 @@ class DocActivity : ComponentActivity() {
         apparatus.inkWidth = Ui.dp(this, prefs.strokeWidthDp)
         apparatus.engine.wallReleasePull = prefs.wallPullDp
         apparatus.engine.caliperSnap = prefs.caliperSnapDp
+        showSnapping()
         apparatus.cursorMinDp = prefs.cursorMinDp
         apparatus.blink = prefs.cursorBlink
         apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
@@ -1441,6 +1462,8 @@ class DocActivity : ComponentActivity() {
         }
         onInk = { pts -> apparatusStroke(pts) }
         snapLines = { at, r -> compassSnap(at, r) }
+        engine.pagePoints = { aimPoints() }
+        engine.snapping = prefs.snapping
         engine.caliperTargets = { caliperTargets() }
         // voidfemme (12/20, 12/21): the calipers read tip to tip (the red tips under the legs), in px, cm and inches;
         // tap the reading (or the folded apparatus) to type a width; hold the red dot for its menu
@@ -1478,6 +1501,7 @@ class DocActivity : ComponentActivity() {
         apparatus.onCue = { c -> feel?.cue(c) }
         hostShowsRail = { apparatus.engine.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && apparatus.engine.compass }
         apparatus.onFrame = { apparatusMoved(); tutorial?.poll() }
+        chain.ringClicks = prefs.snapping
         onRide = { path -> tutorial?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.Ride(path)) }
         onChanged = { tutorial?.poll() }
         inkColour = penColour(Mode.DOODLE)
@@ -1655,38 +1679,100 @@ class DocActivity : ComponentActivity() {
 
     // ---------- compass mode: the red ring settles on drawn lines ----------
 
-    /** The layout [compassLines] was built from; a new layout builds it again (only when it's asked for). */
-    private var compassLinesFor: Laid? = null
-    private var compassLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
-    /** The drawings [compassLines] was made from. */
-    private var compassInk: List<InkStroke> = emptyList()
+    /**
+     * The page's drawn lines as the apparatus and the chapters read them: [snapper] and [drawing]
+     * in the page's own px, and [points], the places worth aiming at (crossings, loose ends and
+     * the middles of circles).
+     */
+    private class PageLines(val ink: List<InkStroke>) {
+        private val xy = ink.map { s -> FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } }
+        val snapper = dev.voidfemme.hone.core.apparatus.LineSnapper(xy)
+        val drawing by lazy(LazyThreadSafetyMode.NONE) { dev.voidfemme.hone.core.apparatus.tutorial.Drawing.read(xy) }
+        val points by lazy(LazyThreadSafetyMode.NONE) { snapper.places + drawing.middles }
+    }
+
+    private var pageLines: PageLines? = null
+    /** What [pageLines] was last checked against: the layout, and the lines still waiting to join it. */
+    private var pageLinesFor: Laid? = null
+    private var pageLinesWaiting: List<InkStroke> = emptyList()
+
+    /**
+     * Drawings and table lines, not handwriting or pictures. A line just drawn waits a moment
+     * before it joins the document; it counts from the start, so the ring can go straight to it.
+     */
+    private fun pageLines(): PageLines? {
+        val l = laid ?: return null
+        val waiting = if (pending.isEmpty() && awaiting.isEmpty()) emptyList() else (awaiting + pending).filter { it.points.size >= 2 && it.tags[Tags.KIND] == Tags.DOODLE }
+        val same = waiting.size == pageLinesWaiting.size && waiting.indices.all { waiting[it] === pageLinesWaiting[it] }
+        pageLines?.let { if (pageLinesFor === l && same) return it }
+        pageLinesFor = l
+        pageLinesWaiting = waiting
+        val ink = ArrayList<InkStroke>()
+        for (s in l.strokes) {
+            val kind = s.tags[Tags.KIND]
+            if (s.points.size >= 2 && (kind == Tags.DOODLE || kind == Tags.TABLE)) ink += s
+        }
+        if (waiting.isNotEmpty()) {
+            val there = ink.mapTo(HashSet()) { it.id }
+            // where it was drawn on the screen, on the page as it is scrolled now
+            val from = rectIn(penFrame); val to = rectIn(docInk)
+            for (s in waiting) if (s.id !in there) ink += s.withPoints(s.points.map { it.copy(x = it.x + from.left - to.left, y = it.y + from.top - to.top + scroll) }, s.tags)
+        }
+        // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
+        val was = pageLines
+        if (was != null && waiting.isEmpty() && ink.size == was.ink.size && ink.indices.all { ink[it].points === was.ink[it].points }) return was
+        return PageLines(ink).also { pageLines = it }
+    }
 
     /**
      * Where the ring (its centre at [at], reaching [r], the apparatus layer's px) settles on the
-     * page's drawn lines: drawings and table lines, not handwriting or pictures. A crossing wins.
+     * page's drawn lines. A crossing wins, then a line's end, then a circle's middle.
      */
     private fun compassSnap(at: android.graphics.PointF, r: Float): dev.voidfemme.hone.core.apparatus.LineSnapper.Snap? {
-        val l = laid ?: return null
         // a selected circle's centre first (voidfemme, 12/22): that is where a compass goes
         selectedCentre(at, r)?.let { return it }
-        if (compassLinesFor !== l) {
-            compassLinesFor = l
-            val ink = l.strokes.filter { s ->
-                val kind = s.tags[Tags.KIND]
-                s.points.size >= 2 && (kind == Tags.DOODLE || kind == Tags.TABLE)
-            }
-            // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
-            if (compassLines == null || ink.size != compassInk.size || ink.indices.any { ink[it].points !== compassInk[it].points }) {
-                compassInk = ink
-                compassLines = dev.voidfemme.hone.core.apparatus.LineSnapper(ink.map { s ->
-                    FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } })
-            }
-        }
-        val lines = compassLines ?: return null
+        val lines = pageLines() ?: return null
         // the ink is drawn at its page position less the scroll
         val o = rectIn(docInk)
-        val s = lines.snap(at.x - o.left, at.y - o.top + scroll, r) ?: return null
+        val x = at.x - o.left; val y = at.y - o.top + scroll
+        val s = lines.drawing.settle(dev.voidfemme.hone.core.apparatus.Vec2(x, y), r, lines.snapper.snap(x, y, r)) ?: return null
         return dev.voidfemme.hone.core.apparatus.LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
+    }
+
+    private var aimPoints: List<dev.voidfemme.hone.core.apparatus.Vec2> = emptyList()
+    private var aimFrom: List<dev.voidfemme.hone.core.apparatus.Vec2>? = null
+    private var aimAt = android.graphics.PointF(Float.NaN, Float.NaN)
+
+    /** The places on the page worth aiming at, where they are on the screen now, in the apparatus's dp. */
+    private fun aimPoints(): List<dev.voidfemme.hone.core.apparatus.Vec2> {
+        val from = pageLines()?.points ?: return emptyList()
+        val o = rectIn(docInk)
+        val dy = o.top - scroll
+        if (from !== aimFrom || aimAt.x != o.left || aimAt.y != dy) {
+            val d = resources.displayMetrics.density
+            aimPoints = from.map { dev.voidfemme.hone.core.apparatus.Vec2((it.x + o.left) / d, (it.y + dy) / d) }
+            aimFrom = from
+            aimAt = android.graphics.PointF(o.left, dy)
+        }
+        return aimPoints
+    }
+
+    private var chapterDrawing = dev.voidfemme.hone.core.apparatus.tutorial.Drawing.NONE
+    private var chapterFrom: List<InkStroke>? = null
+    private var chapterAt = android.graphics.PointF(Float.NaN, Float.NaN)
+
+    /** The circles and lines on this page for the chapters' goals, in the apparatus's dp; without those in [ignore]. */
+    private fun chapterDrawing(ignore: Set<Long>): dev.voidfemme.hone.core.apparatus.tutorial.Drawing {
+        val lines = pageLines() ?: return chapterDrawing
+        val o = rectIn(docInk)
+        val dy = o.top - scroll
+        if (lines.ink !== chapterFrom || chapterAt.x != o.left || chapterAt.y != dy) {
+            val page = if (ignore.isEmpty()) lines.drawing else PageLines(lines.ink.filter { it.id !in ignore }).drawing
+            chapterDrawing = page.moved(o.left, dy, 1f / resources.displayMetrics.density)
+            chapterFrom = lines.ink
+            chapterAt = android.graphics.PointF(o.left, dy)
+        }
+        return chapterDrawing
     }
 
     // ---------- calipers: the red tips settle on lines, edges and a selected curve's guides ----------
@@ -2094,6 +2180,8 @@ class DocActivity : ComponentActivity() {
             l = Perf.part("layout") { layOut(settings, r, useClean, faded) }
             laid = l
             span?.put("relayout", 1)
+            // undone, erased or moved: the chapters read what is on the page now
+            if (tutorial?.chapter != null) handler.post { tutorial?.poll() }
         }
         // a cursor carried across from the last document lands once this one is in (not its empty stand-in while it loads)
         if (loading == null) cursorAcross?.let { at -> cursorAcross = null; handler.post { landCursorAcross(at) } }
@@ -2448,6 +2536,7 @@ class DocActivity : ComponentActivity() {
             if (holding) handler.postDelayed(settleTask, 900L + tableWait())
             else handler.postDelayed(commitTask, (if (doodle) 1400L else 900L + markWait()) + tableWait())
         }
+        if (tutorial?.chapter != null) tutorial?.poll()
     }
 
     /**
@@ -6402,7 +6491,8 @@ class DocActivity : ComponentActivity() {
         wordLayer.selected = emptySet()
         tagsDrawer.close()
         if (loading == null) updatePageLabel()
-        showTutorial(doc.id == HoneNotes.id(HoneNotes.PRACTICE))
+        chapterFrom = null
+        showTutorial()
         display()
     }
 
@@ -6410,24 +6500,33 @@ class DocActivity : ComponentActivity() {
      * The tutorial's band (voidfemme, 12/21) sits above the practice page, pushing the page down so
      * it covers nothing; on any other page it is gone. It only watches the apparatus.
      */
-    private fun showTutorial(practice: Boolean) {
+    private fun showTutorial() {
         if (!::root.isInitialized) return
-        // over the practice page always; over any other page while this build has steps you haven't met or skipped
-        val want = practice || (!tutorialAway && TutorialStrip.hasNew(prefs))
+        val practice = doc.id == HoneNotes.id(HoneNotes.PRACTICE)
+        val chapter = HoneNotes.chapterOf(doc.id)
+        // over the practice page and the chapters always; over any other page while this build has steps you haven't met or skipped
+        val want = practice || chapter != null || (!tutorialAway && TutorialStrip.hasNew(prefs))
         val t0 = tutorial
-        if (t0 != null && (!want || t0.practice != practice)) {
+        if (t0 != null && (!want || t0.practice != practice || t0.chapter != chapter)) {
             root.removeViewAt(1)
             root.removeView(t0)
             tutorial = null
         }
         if (!want || tutorial != null) return
-        val t = TutorialStrip(this, prefs, practice, onDone = {
+        val t = TutorialStrip(this, prefs, practice, chapter, onDone = {
             tutorialAway = true
-            showTutorial(doc.id == HoneNotes.id(HoneNotes.PRACTICE))
+            showTutorial()
         }).apply {
             engine = { if (::apparatus.isInitialized) apparatus.engine else null }
             chain = { if (::pivots.isInitialized) pivots.chain else null }
             mmPerUnit = { mmPerPx() * resources.displayMetrics.density }
+            if (chapter != null) {
+                // set aside when a chapter is started over: the lines already on the page
+                var before: Set<Long> = emptySet()
+                drawing = { chapterDrawing(before) }
+                onStartOver = { before = pageLines()?.ink?.mapTo(HashSet()) { it.id }.orEmpty(); chapterFrom = null }
+                onChapter = { id -> openLink(WordStyle.docLink(HoneNotes.id(id))) }
+            }
         }
         tutorial = t
         root.addView(t, 0, LinearLayout.LayoutParams(-1, -2))

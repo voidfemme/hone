@@ -54,6 +54,8 @@ class Observation(
     val chain: PivotChain?,
     val mmPerUnit: Double,
     val events: List<Event>,
+    /** The circles and lines on the page, for the chapters; empty where the host doesn't read them. */
+    val drawing: Drawing = Drawing.NONE,
 ) {
     val mode get() = engine.mode
     inline fun <reified T : Event> any(test: (T) -> Boolean = { true }) = events.any { it is T && test(it) }
@@ -79,6 +81,8 @@ class Memo {
  * One goal. [pen]: it needs a pen (a phone without one skips it or says [fingerHint]).
  * [reading]: for a precision goal, how far off the result was (shown like a ruler's reading,
  * smaller is closer), taken on the frame the goal is met; [readingUnit] labels it.
+ * [miss]: what to say when something was drawn or let go of and the goal still isn't met, or
+ * null to say nothing.
  */
 class Step(
     val id: String,
@@ -91,9 +95,17 @@ class Step(
     val readingUnit: String = "mm",
     val goal: (Observation, Memo) -> Boolean,
     val demo: Rig.() -> Unit,
+    val miss: (Observation) -> String? = { null },
 )
 
-class Lesson(val id: String, val title: String, val stamp: Stamp, val steps: List<Step>)
+/**
+ * [inOrder]: a construction ([Chapters]): each step builds on the one before, so it is done from
+ * the start or not at all. [finish]: what to say at the end. [sketch]: its small picture.
+ */
+class Lesson(
+    val id: String, val title: String, val stamp: Stamp, val steps: List<Step>,
+    val inOrder: Boolean = false, val finish: String? = null, val sketch: Sketch? = null,
+)
 
 /** How far round [c] a line goes, in degrees (both ways add up as one turn: the most it travels either way). */
 fun sweepDegrees(points: List<Vec2>, c: Vec2): Double {
@@ -145,6 +157,12 @@ class Tracker(val lessons: List<Lesson> = Lessons.all) {
     val lessonDone: Boolean get() = lesson.steps.all { it.id in done }
     fun stamps(): List<Stamp> = lessons.filter { l -> l.steps.all { it.id in done } }.map { it.stamp }
 
+    /** What to say about the last try at this step, when it didn't meet the goal (see [Step.miss]). */
+    var missed: String? = null
+        private set
+    private var linesSeen = -1
+    private var heldSeen = false
+
     private var memo = Memo()
     private var memoFor: String? = null
     private val pending = ArrayList<Event>()
@@ -160,6 +178,8 @@ class Tracker(val lessons: List<Lesson> = Lessons.all) {
     fun start(lessonId: String) {
         lesson = lessons.firstOrNull { it.id == lessonId } ?: return
         again = null
+        missed = null
+        linesSeen = -1
         memoFor = null
         onLog?.invoke("lesson ${lesson.id}")
     }
@@ -187,7 +207,15 @@ class Tracker(val lessons: List<Lesson> = Lessons.all) {
 
     /** Does step [id] of this lesson again, done or not. */
     fun repeat(id: String) {
+        if (lesson.inOrder) return
         if (lesson.steps.any { it.id == id }) { again = id; memoFor = null; onLog?.invoke("again $id") }
+    }
+
+    /** A chapter done over from its first step (the host sees to it that the old drawing no longer counts). */
+    fun startOver() {
+        done -= lesson.steps.map { it.id }.toSet()
+        again = null; memoFor = null; missed = null; linesSeen = -1
+        onLog?.invoke("over ${lesson.id}")
     }
 
     /** The lesson after this one, or null at the end. */
@@ -195,7 +223,7 @@ class Tracker(val lessons: List<Lesson> = Lessons.all) {
 
     fun note(e: Event) { pending += e }
 
-    fun frame(engine: ApparatusEngine, chain: PivotChain?, mmPerUnit: Double): Step? {
+    fun frame(engine: ApparatusEngine, chain: PivotChain?, mmPerUnit: Double, drawing: Drawing = Drawing.NONE): Step? {
         val mode = engine.mode
         val was = lastMode
         if (was != null && was != mode) {
@@ -215,10 +243,18 @@ class Tracker(val lessons: List<Lesson> = Lessons.all) {
 
         val events = pending.toList()
         pending.clear()
+        // a line more on the page, or a part let go of: a try at the step
+        val tried = (linesSeen >= 0 && drawing.count > linesSeen) || (heldSeen && !engine.isHeld)
+        linesSeen = drawing.count
+        heldSeen = engine.isHeld
         val s = step ?: return null
         if (memoFor != s.id) { memo = Memo(); memoFor = s.id }
-        val o = Observation(engine, chain, mmPerUnit, events)
-        if (!s.goal(o, memo)) return null
+        val o = Observation(engine, chain, mmPerUnit, events, drawing)
+        if (!s.goal(o, memo)) {
+            if (tried) missed = s.miss(o)
+            return null
+        }
+        missed = null
         s.reading?.invoke(o)?.let { r ->
             last[s.id] = r
             if (r < (best[s.id] ?: Double.MAX_VALUE)) best[s.id] = r

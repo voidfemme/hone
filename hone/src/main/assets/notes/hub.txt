@@ -3,6 +3,7 @@ title: Hone notes
 These notes came with the app. They say what was built, what was left out, and what I need you to decide. Each page has its own list of questions, and every question already has an answer built in, so nothing waits on you.
 ## Start here
 - [[practice|Apparatus practice]]: small goals with the real apparatus
+- [[euclid|Euclid with the apparatus]]: [[euclid1|a triangle]], [[euclid2|a line cut in half]] and [[euclid3|a square]], step by step
 - [[changelog|What changed]] in one list
 - [[questions|All the questions]] in one place
 - [[open-questions|Open questions]]: the ten that matter most, then the rest by theme

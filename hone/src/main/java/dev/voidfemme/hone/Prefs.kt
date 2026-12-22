@@ -185,6 +185,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("rootDoc", v).apply()
 
     /** The Hone notes pages already made (see HoneNotes), how many times making them was tried, and whether the Index was dealt with. */
+    /** The construction chapters' steps met. Kept apart from the lessons', which drop ids they don't know. */
+    var chaptersDone: String
+        get() = sp.getString("chaptersDone", "") ?: ""
+        set(v) = sp.edit().putString("chaptersDone", v).apply()
+
     /** The apparatus tutorial: steps met (ids, comma-separated) and closest readings ("id=mm;..."). */
     var tutorialDone: String
         get() = sp.getString("tutorialDone", "") ?: ""
@@ -306,6 +311,11 @@ class Prefs(context: Context) {
     var wallPullDp: Float
         get() = sp.getFloat("wallPullDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.ANCHOR_RELEASE_PULL)
         set(v) = sp.edit().putFloat("wallPullDp", v.coerceIn(4f, 60f)).apply()
+
+    /** The tray's snap key (voidfemme, 12/22): settling on drawn lines, and turning in steps, all on or all off. */
+    var snapping: Boolean
+        get() = sp.getBoolean("snapping", true)
+        set(v) = sp.edit().putBoolean("snapping", v).apply()
 
     /** How near, dp, the calipers' red tips settle on lines and guides; 0 is off (voidfemme, 12/22). */
     var caliperSnapDp: Float

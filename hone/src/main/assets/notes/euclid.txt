@@ -1,0 +1,13 @@
+title: Euclid with the apparatus
+# Euclid with the apparatus
+Shapes you can make with a compass and a ruler, one page each. The apparatus is both. The band above each page says what to do next and shows a small picture of it, with this step in red. It watches the page, so it moves on when the line is really there.
+## Chapters
+- [[euclid1|1. Three equal sides]]
+- [[euclid2|2. A line cut in half]]
+- [[euclid3|3. A square]]
+## Good to know
+- With the arrow out, the apparatus is a compass. Its size stays the same as you carry it.
+- With a leg on each edge of the page, it is a ruler. The pen on the red dot draws a straight line.
+- The red ring settles where lines cross. The thin line between the legs settles on crossings too, so a line goes right through them. Small red points show what it goes through.
+- The snap key in the tray turns all of that off, along with the steps you feel when you turn the arrow.
+- A wrong line does no harm. Undo it and try again.
