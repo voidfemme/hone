@@ -113,6 +113,21 @@ class Prefs(context: Context) {
         get() = sp.getFloat("docMargin", 2.5f)
         set(v) = sp.edit().putFloat("docMargin", v).apply()
 
+    /** The writing hand is the left one: the rail stands on the right. */
+    var leftHanded: Boolean
+        get() = sp.getBoolean("leftHanded", false)
+        set(v) = sp.edit().putBoolean("leftHanded", v).apply()
+
+    /** One finger on the page doesn't move it (two still do). */
+    var holdPage: Boolean
+        get() = sp.getBoolean("holdPage", false)
+        set(v) = sp.edit().putBoolean("holdPage", v).apply()
+
+    /** The document last open. */
+    var lastDoc: String?
+        get() = sp.getString("lastDoc", null)
+        set(v) = sp.edit().putString("lastDoc", v).apply()
+
     /** Extra space between paragraphs, in x-heights. */
     var docParagraphGap: Float
         get() = sp.getFloat("docParagraphGap", 1.2f)

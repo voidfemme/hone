@@ -177,6 +177,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         fun working(on: Boolean) {}
         /** Whether the stroke just drawn is a drawing although the mode is writing. [penButton]: the pen's button was down. */
         fun drawsNow(penButton: Boolean): Boolean = false
+        /** The pen finished a stroke of its own on the page (not on the instrument), and it has been taken in. */
+        fun strokeDone() {}
         /** Whether [mark] is looked for at all in what is written. */
         fun wantsMark(mark: InkMark): Boolean = false
         /** [mark] was drawn at [at] (the page's px). True: it's dealt with. False: it goes in as ink. */
@@ -299,6 +301,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private var bgJobs = 0
     private val handler = Handler(Looper.getMainLooper())
     private val undo = ArrayDeque<Doc>()
+    /** What undo took back, latest last; any new change clears it. */
+    private val redo = ArrayDeque<Doc>()
     private var replay: Runnable? = null
     private val saveTask = Runnable { save() }
     private val cleanTask = Runnable { requestClean() }
@@ -1092,7 +1096,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         c.color = penColour(mode)
         c.strokeWidth = Ui.dp(activity, prefs.strokeWidthDp)
         c.drawWithFinger = false
-        c.listener = InkListener { s -> onStroke(s) }
+        c.listener = InkListener { s -> onStroke(s); host.strokeDone() }
         penFrame.addView(c.view, FrameLayout.LayoutParams(-1, -1))
         canvas = c
         c.view.post { display() }
@@ -2884,6 +2888,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Wraps a change to the document so it can be undone and everything downstream refreshes. */
     private fun edit(block: () -> Unit) {
         if (loading != null) return
+        val ahead = redo.toList()
         pushUndo()
         val before = doc
         block()
@@ -2894,6 +2899,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (before.changesLocked(doc)) {
             doc = before
             undo.removeLastOrNull()
+            redo.addAll(ahead)   // nothing changed, so what was undone can still come back
             Perf.input("locked_refused")
             say("That's on a locked layer. Unlock it to change it.")
             display()
@@ -2935,6 +2941,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private fun pushUndo() {
+        redo.clear()
         undo.addLast(doc)
         while (undo.size > 100) undo.removeFirst()
     }
@@ -2942,7 +2949,19 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun undoLast() {
         // words still held on screen go in first, so undo takes back the last of them
         putInWriting()
-        doc = undo.removeLastOrNull() ?: return say("Nothing to undo")
+        val back = undo.removeLastOrNull() ?: return say("Nothing to undo")
+        redo.addLast(doc)
+        doc = back
+        changed()
+        display()
+    }
+
+    /** What [undoLast] took back, put back. Writing still waiting is a new change, so then there is nothing to put back. */
+    fun redoLast() {
+        putInWriting()
+        val on = redo.removeLastOrNull() ?: return say("Nothing to redo")
+        undo.addLast(doc)
+        doc = on
         changed()
         display()
     }
@@ -3281,7 +3300,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun wordAt(x: Float, y: Float): ShownWord? = wordLayer.wordAt(x, y)
     fun selectedText(): String = wordLayer.selectedText()
     val canPaste: Boolean get() = inkClip != null
-    val canUndo: Boolean get() = undo.isNotEmpty()
+    val canUndo: Boolean get() = undo.isNotEmpty() || waiting
+    val canRedo: Boolean get() = redo.isNotEmpty() && !waiting
 
     /** Everything from [a] to [b] (keys), in reading order. */
     fun selectBetween(a: String, b: String) {
@@ -4621,6 +4641,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun resetForDoc() {
         laid = null
         undo.clear()
+        redo.clear()
         caret = null
         returns = 0
         cleaned = null

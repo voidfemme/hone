@@ -21,6 +21,9 @@ object DocIo {
     /** Deleted, but the file may not be gone yet. */
     private val deleted = ConcurrentHashMap.newKeySet<String>()
 
+    /** The document being written now: out of [unsaved], and a new one's file isn't there yet. */
+    @Volatile private var writing: String? = null
+
     /** Writes [d] soon (a newer version asked for before then replaces it). */
     fun save(store: PageStore, d: Doc, onError: (Throwable) -> Unit = {}) {
         if (d.id.isEmpty()) return
@@ -28,7 +31,8 @@ object DocIo {
         if (unsaved.put(d.id, d) != null) return   // already queued: that run takes this version
         val cause = Perf.lastInput
         io.execute {
-            val latest = unsaved.remove(d.id) ?: return@execute
+            writing = d.id   // before it leaves [unsaved], so it is always listed
+            val latest = unsaved.remove(d.id) ?: run { writing = null; return@execute }
             Perf.span("save_doc", cause) { span ->
                 span?.put("words", latest.words.size)
                 runCatching { store.saveDoc(latest) }.onFailure { e ->
@@ -36,6 +40,7 @@ object DocIo {
                     main.post { onError(e) }
                 }
             }
+            writing = null
         }
     }
 
@@ -46,7 +51,7 @@ object DocIo {
     }
 
     /** Every document, counting ones still waiting to be written for the first time. */
-    fun ids(store: PageStore): List<String> = (store.docIds() + unsaved.keys).distinct().filter { it !in deleted }.sorted()
+    fun ids(store: PageStore): List<String> = (unsaved.keys + listOfNotNull(writing) + store.docIds()).distinct().filter { it !in deleted }.sorted()
 
     fun newId(store: PageStore): String = "doc-%06d".format((ids(store).mapNotNull { it.removePrefix("doc-").toIntOrNull() }.maxOrNull() ?: 0) + 1)
 

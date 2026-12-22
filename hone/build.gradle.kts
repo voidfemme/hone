@@ -21,6 +21,7 @@ android {
             it.maxHeapSize = "2g"
             // each class of tests as in a new process: fonts and colours set by one don't reach the next
             it.setForkEvery(1)
+            it.maxParallelForks = 3
             // where Robolectric gets Android itself from, when Maven Central can't be reached
             System.getenv("ROBOLECTRIC_REPO")?.let { url -> it.systemProperty("robolectric.dependency.repo.url", url) }
         }

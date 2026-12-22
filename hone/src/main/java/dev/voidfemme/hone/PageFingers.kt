@@ -1,0 +1,231 @@
+package dev.voidfemme.hone
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.PointF
+import android.graphics.RectF
+import android.graphics.Region
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.widget.OverScroller
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * What fingers do on the page, and the pen while [penSelects]. It lies on top of the page's own
+ * layers, under its palm guard, and lets through what isn't its own: the pen's writing and
+ * touches on placed controls.
+ *
+ * One finger: a tap puts the cursor there (or ticks a box, or follows a link); a drag moves the
+ * page, or what is selected if it begins there; held on a word it selects, and dragged on from
+ * there it selects up to where it is. Two fingers: apart or together, the letter size; side by
+ * side, the page; a tap, undo.
+ */
+@Suppress("ViewConstructor")
+class PageFingers(context: Context, private val page: HonePage) : View(context) {
+    /** The pen selects instead of writing. */
+    var penSelects = false
+
+    private enum class Doing { NOTHING, MAYBE, SCROLL, CARRY, EXTEND, TWO, ZOOM, LASSO, SPENT }
+    private var doing = Doing.NOTHING
+    private val slop = Ui.dp(context, 8f)
+    private var x0 = 0f; private var y0 = 0f
+    private var lastX = 0f; private var lastY = 0f
+    private var downAt = 0L
+    private var from: ShownWord? = null
+    private var onSelected = false
+    private var spread0 = 0f; private var spread = 0f
+    private var mid0 = PointF(); private var midY = 0f
+    private var speed: VelocityTracker? = null
+    private val scroller = OverScroller(context)
+    private var flungTo = 0
+    private val lasso = Path()
+    private val trail = ArrayList<PointF>()
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    private val hold = Runnable {
+        val w = from ?: return@Runnable
+        if (doing != Doing.MAYBE) return@Runnable
+        doing = Doing.EXTEND
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        page.selection = setOf(w.key)
+    }
+
+    private val fling = object : Runnable {
+        override fun run() {
+            if (!scroller.computeScrollOffset()) return
+            page.scrollBy((scroller.currY - flungTo).toFloat()); flungTo = scroller.currY
+            postOnAnimation(this)
+        }
+    }
+
+    private fun stopFling() { scroller.forceFinished(true); removeCallbacks(fling) }
+
+    /** The word whose box (a little wider) is under the touch. */
+    private fun under(x: Float, y: Float): ShownWord? = page.wordAt(x, y)?.takeIf {
+        x > it.box.left - slop && x < it.box.right + slop && y > it.box.top - slop && y < it.box.bottom + slop }
+
+    @Suppress("ClickableViewAccessibility")   // the page's words are reached by other keys, not by a click on this
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val pen = PalmGuard.isPen(e, 0)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            stopFling()
+            if (pen && !penSelects) return false
+            if (!pen && page.controlAt(e.x, e.y) != null) return false
+            x0 = e.x; y0 = e.y; lastX = x0; lastY = y0; downAt = e.eventTime
+            if (pen) {
+                doing = Doing.LASSO; trail.clear(); trail.add(PointF(x0, y0)); lasso.rewind(); lasso.moveTo(x0, y0)
+                return true
+            }
+            doing = Doing.MAYBE
+            from = under(x0, y0)
+            onSelected = from?.key?.let { it in page.selection } == true
+            speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }
+            if (from != null && !onSelected) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+            return true
+        }
+        if (doing == Doing.LASSO) { lassoed(e); return true }
+        speed?.addMovement(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && (doing == Doing.MAYBE || doing == Doing.SCROLL)) {
+                removeCallbacks(hold)
+                doing = Doing.TWO
+                spread0 = spreadOf(e); spread = spread0
+                mid0 = PointF((e.getX(0) + e.getX(1)) / 2, (e.getY(0) + e.getY(1)) / 2); midY = mid0.y
+            } else if (e.pointerCount > 2) { if (doing == Doing.ZOOM) page.zoomDone(); doing = Doing.SPENT }
+            MotionEvent.ACTION_MOVE -> moved(e)
+            MotionEvent.ACTION_POINTER_UP -> when (doing) {
+                Doing.TWO -> {
+                    doing = Doing.SPENT
+                    if (e.eventTime - downAt < TWO_TAP_MS) page.undoLast()
+                }
+                Doing.ZOOM -> { page.zoomDone(); doing = Doing.SPENT }
+                else -> Unit
+            }
+            MotionEvent.ACTION_UP -> { removeCallbacks(hold); lifted(e); end() }
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(hold)
+                when (doing) {
+                    Doing.CARRY -> page.dragSelection(0f, 0f, true)
+                    Doing.ZOOM -> page.zoomCancel()
+                    else -> Unit
+                }
+                end()
+            }
+        }
+        return true
+    }
+
+    private fun end() { doing = Doing.NOTHING; from = null; speed?.recycle(); speed = null }
+
+    private fun spreadOf(e: MotionEvent) = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)).coerceAtLeast(1f)
+
+    private fun moved(e: MotionEvent) {
+        if (doing == Doing.MAYBE && hypot(e.x - x0, e.y - y0) > slop) {
+            removeCallbacks(hold)
+            doing = if (onSelected) Doing.CARRY else if (page.settings.holdPage) Doing.SPENT else Doing.SCROLL
+        }
+        when (doing) {
+            Doing.SCROLL -> page.scrollBy(lastY - e.y)
+            Doing.CARRY -> page.dragSelection(e.x - x0, e.y - y0, false)
+            Doing.EXTEND -> page.wordAt(e.x, e.y)?.let { w -> from?.let { page.selectBetween(it.key, w.key) } }
+            Doing.TWO, Doing.ZOOM -> if (e.pointerCount >= 2) {
+                val now = spreadOf(e); val my = (e.getY(0) + e.getY(1)) / 2
+                if (doing == Doing.TWO && abs(now - spread0) > 2 * slop && page.document.meta.page == null) { doing = Doing.ZOOM; spread = now }
+                if (doing == Doing.ZOOM) page.zoomBy(now / spread, mid0.x, mid0.y)
+                else if (abs(my - mid0.y) > slop || downAt == 0L) { page.scrollBy(midY - my); downAt = 0L }
+                spread = now; midY = my
+            }
+            else -> Unit
+        }
+        lastX = e.x; lastY = e.y
+    }
+
+    private fun lifted(e: MotionEvent) {
+        when (doing) {
+            Doing.MAYBE -> tapped(e.x, e.y)
+            Doing.CARRY -> page.dragSelection(e.x - x0, e.y - y0, true)
+            Doing.SCROLL -> speed?.let { v ->
+                v.computeCurrentVelocity(1000)
+                val s = -v.yVelocity
+                if (abs(s) > ViewConfiguration.get(context).scaledMinimumFlingVelocity) {
+                    flungTo = 0
+                    scroller.fling(0, 0, 0, s.toInt(), 0, 0, -1_000_000, 1_000_000)
+                    postOnAnimation(fling)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun tapped(x: Float, y: Float) {
+        val w = from
+        if (w != null && !onSelected) {
+            if (page.toggleTodo(w.key)) return
+            page.linkAt(w.key)?.let { page.openLink(it); return }
+        }
+        if (page.selection.isNotEmpty()) page.selection = emptySet()
+        page.apparatus.pageTookCaret()
+        page.dropCaret(x, y, true)
+    }
+
+    // ---------------------------------------------------------------- the pen, selecting
+
+    private fun lassoed(e: MotionEvent) {
+        for (h in 0 until e.historySize) grow(e.getHistoricalX(h), e.getHistoricalY(h))
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> grow(e.x, e.y)
+            MotionEvent.ACTION_UP -> { grow(e.x, e.y); choose(); clearLasso() }
+            MotionEvent.ACTION_CANCEL -> clearLasso()
+        }
+    }
+
+    private fun grow(x: Float, y: Float) { trail.add(PointF(x, y)); lasso.lineTo(x, y); invalidate() }
+    private fun clearLasso() { lasso.rewind(); trail.clear(); doing = Doing.NOTHING; invalidate() }
+
+    /** Drawn round things: what's inside. Drawn across them: what it crossed. A tap: that one, in or out. */
+    private fun choose() {
+        val b = RectF(); lasso.computeBounds(b, true)
+        if (b.width() < slop && b.height() < slop) {
+            val w = under(x0, y0)
+            page.selection = if (w == null) emptySet() else if (w.key in page.selection) page.selection - w.key else page.selection + w.key
+            return
+        }
+        val gap = hypot(trail.last().x - trail.first().x, trail.last().y - trail.first().y)
+        val round = gap < 0.35f * PathMeasure(lasso, false).length
+        val got = HashSet<String>()
+        if (round) {
+            val area = Region().apply { setPath(Path(lasso).apply { close() }, Region(b.left.toInt(), b.top.toInt(), b.right.toInt() + 1, b.bottom.toInt() + 1)) }
+            for (w in page.shownWords) if (area.contains(w.box.centerX().toInt(), w.box.centerY().toInt())) got.add(w.key)
+        } else for (w in page.shownWords) if (crosses(w.box)) got.add(w.key)
+        page.selection = got
+    }
+
+    /** The trail's points can lie further apart than a word is wide, so it is walked in small steps. */
+    private fun crosses(r: RectF): Boolean {
+        for (i in 1 until trail.size) {
+            val a = trail[i - 1]; val z = trail[i]
+            val n = (hypot(z.x - a.x, z.y - a.y) / slop).toInt() + 1
+            for (k in 0..n) if (r.contains(a.x + (z.x - a.x) * k / n, a.y + (z.y - a.y) * k / n)) return true
+        }
+        return false
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (lasso.isEmpty) return
+        line.color = Ui.theme.text; line.strokeWidth = Ui.rule(context).toFloat()
+        c.drawPath(lasso, line)
+    }
+
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); stopFling(); removeCallbacks(hold) }
+
+    companion object { const val TWO_TAP_MS = 300L }
+}

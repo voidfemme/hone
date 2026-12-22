@@ -1,63 +1,142 @@
 package dev.voidfemme.hone
 
-import android.graphics.Color
 import android.os.Bundle
-import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.activity.ComponentActivity
-import dev.voidfemme.hone.core.HexColor
+import dev.voidfemme.hone.core.apparatus.Cue
+import dev.voidfemme.hone.core.apparatus.CueKind
 
-/**
- * A bare harness, not a design: the page, the pivots and the apparatus, so they can be run and
- * tried on a device. There is nothing here to reach any of [HonePage]'s other operations.
- *
- * ARBITRARY: the two plain squares (where the apparatus is stored, where pivots come from) are in
- * the middle of the right-hand edge only because they have to be somewhere. Where they go, how
- * big they are, what they look like and everything else on screen is for the interface to decide.
- * Replace this whole file.
- */
+/** Hone on a tablet: one page, the instruments, and the rail beside it. */
 class MainActivity : ComponentActivity() {
     private lateinit var page: HonePage
-    private lateinit var storage: View
-    private lateinit var supply: View
+    private lateinit var shell: Shell
+    private lateinit var fingers: PageFingers
+    private var feel: Feel? = null
+
+    /** What the pen does. */
+    private enum class Pen { WRITE, DRAW, SELECT }
+    private var pen = Pen.WRITE
+    /** What it goes back to when a held key is let go. */
+    private var before = Pen.WRITE
+    /** Drawing for one stroke only. */
+    private var once = false
+
+    /** The document open now, so the app comes back to it. */
+    private var last: String? = null
+    private var opened = false
+    /** The document [Shell.Strip.title] was last made from. */
+    private var titled: dev.voidfemme.hone.core.Doc? = null
+    private var lightBars: Boolean? = null
+
+    private lateinit var write: ModeKey
+    private lateinit var draw: ModeKey
+    private lateinit var select: ModeKey
+    private lateinit var undo: StepKey
+    private lateinit var redo: StepKey
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = FrameLayout(this)
-        fun square() = View(this).apply { setBackgroundColor(HexColor.withAlpha(Color.GRAY, 0x30)) }
-        storage = square(); supply = square()
+        page = HonePage(this, Around())
+        page.showText = false   // the page is your writing; what it was read as shows when asked for
+        shell = Shell(this, page)
+        feel = Feel(this, shell)
+        fingers = PageFingers(this, page)
+        page.surface.addView(fingers, FrameLayout.LayoutParams(-1, -1))
 
-        page = HonePage(this, object : HonePage.Host {
-            override fun say(text: String) = Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
-            override fun storage() = storage
-            override fun supply() = supply
-            override fun pivotReturn() = supply
-        })
+        write = ModeKey(this, Sign.WRITE, "write", { use(Pen.WRITE) }, ::useBefore)
+        draw = ModeKey(this, Sign.DRAW, "draw", { use(Pen.DRAW) }, ::useBefore, again = { once = true; shell.strip.say("Draws once, then writes again."); refresh() })
+        select = ModeKey(this, Sign.SELECT, "select", { use(Pen.SELECT) }, ::useBefore)
+        val out = { if (shell.mirrored) -1 else 1 }
+        undo = StepKey(this, Sign.UNDO, "undo", out, ::step, ::tick)
+        redo = StepKey(this, Sign.REDO, "redo", out, { on -> step(!on) }, ::tick)
+        shell.assemble(listOf(write, draw, select, null, undo, redo))
 
-        val side = Ui.dpi(this, ApparatusLayer.storedSizeDp(this))
-        val gap = Ui.dpi(this, 16f)
-        root.addView(page.surface, FrameLayout.LayoutParams(-1, -1))
-        root.addView(storage, FrameLayout.LayoutParams(side, side, Gravity.END or Gravity.CENTER_VERTICAL).apply { topMargin = -side; rightMargin = gap })
-        root.addView(supply, FrameLayout.LayoutParams(side, side, Gravity.END or Gravity.CENTER_VERTICAL).apply { topMargin = side; rightMargin = gap })
-        root.addView(page.pivots, FrameLayout.LayoutParams(-1, -1))
-        root.addView(page.apparatus, FrameLayout.LayoutParams(-1, -1))
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-            v.setPadding(i.left, i.top, i.right, i.bottom)
+        shell.setOnApplyWindowInsetsListener { _, insets ->
+            val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            shell.setInsets(i.left, i.top, i.right, i.bottom)
             WindowInsets.CONSUMED
         }
-        root.setBackgroundColor(Ui.theme.page)
-        setContentView(root)
-        root.post { page.open() }
+        setContentView(shell)
+        refresh()
+        last = page.settings.lastDoc?.takeIf { it in page.docIds() }
+        shell.post { opened = true; page.open(last) }
+    }
+
+    private fun use(p: Pen) {
+        before = pen; once = false
+        pen = p
+        fingers.penSelects = p == Pen.SELECT
+        val m = if (p == Pen.DRAW) HonePage.Mode.DOODLE else HonePage.Mode.PEN
+        if (page.mode != m) page.setMode(m) else refresh()
+    }
+
+    private fun useBefore() = use(before)
+
+    /** One change back, or on again. False when there is none. */
+    private fun step(back: Boolean): Boolean {
+        val can = if (back) page.canUndo else page.canRedo
+        if (back) page.undoLast() else page.redoLast()
+        return can
+    }
+
+    private fun tick() { feel?.cue(Cue(CueKind.SPIN)) }
+
+    /** Everything around the page says what is so now. */
+    private fun refresh() {
+        if (!::redo.isInitialized) return
+        write.on = pen == Pen.WRITE; draw.on = pen == Pen.DRAW; select.on = pen == Pen.SELECT
+        draw.label = if (once) "once" else "draw"
+        draw.contentDescription = if (once) "draw, once" else "draw"
+        shell.mirrored = page.settings.leftHanded
+        feel?.let { it.volume = page.settings.soundVolume / 100f; it.haptics = page.settings.haptics }
+        val light = !Ui.theme.dark
+        if (light != lightBars) window.decorView.windowInsetsController?.let { c ->
+            lightBars = light
+            val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            c.setSystemBarsAppearance(if (light) bars else 0, bars)
+        }
+        shell.refresh()
+        moved()
+    }
+
+    /** The page was drawn again: the few things that follow it, each redrawn only when it changed. */
+    private fun moved() {
+        if (!::redo.isInitialized) return
+        undo.quiet = !page.canUndo; redo.quiet = !page.canRedo
+        if (titled !== page.document) { titled = page.document; shell.strip.title.text = page.title() }
+        shell.invalidate()
+    }
+
+    private inner class Around : HonePage.Host {
+        override fun say(text: String) { if (::shell.isInitialized) shell.strip.say(text) }
+        override fun storage(): View? = if (::shell.isInitialized) shell.home else null
+        override fun supply(): View? = if (::shell.isInitialized) shell.supply else null
+        override fun pivotReturn(): View? = supply()
+        override fun changed() {
+            if (opened && page.document.id.isNotEmpty() && page.document.id != last) { last = page.document.id; page.settings.lastDoc = last }
+            refresh()
+        }
+        override fun shown() = moved()
+        override fun busy(label: String?) { say(label ?: "") }
+        override fun strokeDone() { if (once) use(Pen.WRITE) }
+    }
+
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        if (e.isCtrlPressed) when (code) {
+            KeyEvent.KEYCODE_Z -> { step(!e.isShiftPressed); return true }
+            KeyEvent.KEYCODE_Y -> { step(false); return true }
+            KeyEvent.KEYCODE_A -> { page.selectAll(); return true }
+        }
+        return page.key(code, e) || super.onKeyDown(code, e)
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean { page.hover(ev); return super.dispatchGenericMotionEvent(ev) }
     override fun onResume() { super.onResume(); page.resumed() }
     override fun onPause() { page.paused(); super.onPause() }
     override fun onLowMemory() { super.onLowMemory(); page.lowMemory() }
-    override fun onDestroy() { page.closed(); super.onDestroy() }
+    override fun onDestroy() { feel?.release(); feel = null; page.closed(); super.onDestroy() }
 }

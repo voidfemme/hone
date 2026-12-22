@@ -1,0 +1,150 @@
+package dev.voidfemme.hone
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import kotlin.math.roundToInt
+
+/**
+ * The whole screen: the rail on the side away from the writing hand, the page beside it inside
+ * real lines (the instrument's legs rest on them), a strip of small type under it, and the pivots
+ * and the apparatus over everything. The rail's keys never change place.
+ */
+@SuppressLint("ViewConstructor")
+class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
+    /** Where the folded apparatus lives, and where pivots come from: empty places on the rail that they draw in themselves. */
+    val home = View(context).apply { contentDescription = "apparatus" }
+    val supply = View(context).apply { contentDescription = "pivot supply" }
+    val strip = Strip(context)
+    private val keys = ArrayList<Key>()
+    /** The keys' places, two to a row; null is a place with nothing in it. */
+    private val slots = ArrayList<Key?>()
+
+    /** The rail stands on the right. */
+    var mirrored = false
+        set(v) { if (v != field) { field = v; requestLayout(); invalidate() } }
+
+    private var insetL = 0; private var insetT = 0; private var insetR = 0; private var insetB = 0
+    private val paint = Paint()
+    private fun px(dp: Float) = Ui.dp(context, dp).roundToInt()
+
+    init { setWillNotDraw(false); clipChildren = false }
+
+    /** Puts everything on, back to front. */
+    fun assemble(rail: List<Key?>) {
+        addView(page.surface)
+        addView(strip)
+        addView(home); addView(supply)
+        for (k in rail) { slots.add(k); if (k != null) { keys.add(k); addView(k) } }
+        addView(page.pivots); addView(page.apparatus)
+    }
+
+    fun setInsets(l: Int, t: Int, r: Int, b: Int) {
+        if (l == insetL && t == insetT && r == insetR && b == insetB) return
+        insetL = l; insetT = t; insetR = r; insetB = b
+        requestLayout()
+    }
+
+    private val side get() = px(ApparatusLayer.storedSizeDp(context))
+    /** Two keys wide, and never narrower than the apparatus. */
+    private val column get() = maxOf(px(112f), side + px(8f))
+    private val stripHeight get() = maxOf(px(32f), insetB)
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
+        setMeasuredDimension(w, h)
+        place(w, h) { v, l, t, r, b -> v.measure(MeasureSpec.makeMeasureSpec(maxOf(0, r - l), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(maxOf(0, b - t), MeasureSpec.EXACTLY)) }
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = place(r - l, b - t) { v, x0, y0, x1, y1 -> v.layout(x0, y0, x1, y1) }
+
+    /** The one place that says where everything goes. */
+    private fun place(w: Int, h: Int, put: (View, Int, Int, Int, Int) -> Unit) {
+        val rule = Ui.rule(context); val col = column; val edge = px(24f)
+        val railL = if (mirrored) w - insetR - col else insetL
+        val pageL = if (mirrored) maxOf(insetL, edge) else railL + col
+        val pageR = if (mirrored) railL else w - maxOf(insetR, edge)
+        val bottom = h - stripHeight
+        put(page.surface, pageL + rule, insetT + rule, pageR - rule, bottom - rule)
+        put(strip, pageL, bottom, pageR, h)
+        val s = side
+        val cx = railL + col / 2
+        var y = insetT + px(8f)
+        put(home, cx - s / 2, y, cx + s / 2, y + s); y += s
+        val sup = minOf(s, px(72f))
+        put(supply, cx - sup / 2, y, cx + sup / 2, y + sup); y += sup + px(8f)
+        val half = col / 2; val kh = px(56f)
+        slots.forEachIndexed { i, k ->
+            if (k == null) return@forEachIndexed
+            val c = i % 2; val top = y + i / 2 * kh
+            put(k, railL + c * half, top, railL + (c + 1) * half, top + kh)
+        }
+        put(page.pivots, 0, 0, w, h); put(page.apparatus, 0, 0, w, h)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val t = Ui.theme
+        c.drawColor(t.chrome)
+        val p = page.surface; val rule = Ui.rule(context).toFloat()
+        val l = p.left - rule; val top = p.top - rule; val r = p.right + rule; val b = p.bottom + rule
+        paint.color = t.text
+        c.drawRect(l, top, r, top + rule, paint); c.drawRect(l, b - rule, r, b, paint)
+        c.drawRect(l, top, l + rule, b, paint); c.drawRect(r - rule, top, r, b, paint)
+        // the rail's own edge, heavier over the part of the document in view
+        val total = maxOf(page.height, page.scrolled + page.viewHeight)
+        if (total > page.viewHeight + 1f && page.viewHeight > 0f) {
+            val x = if (mirrored) r - rule else l - rule
+            val span = b - top
+            c.drawRect(x, top + span * page.scrolled / total, x + 2 * rule, top + span * (page.scrolled + page.viewHeight) / total, paint)
+        }
+        // the keys, ruled off from the instruments above them
+        if (keys.isNotEmpty()) {
+            val x0 = keys[0].left.toFloat(); val x1 = keys[1].right.toFloat()
+            c.drawRect(x0, keys[0].top - rule, x1, keys[0].top.toFloat(), paint)
+            c.drawRect(x0, keys.last().bottom.toFloat(), x1, keys.last().bottom + rule, paint)
+        }
+    }
+
+    /** The theme or what is shown changed: everything drawn again. */
+    fun refresh() { strip.restyle(); invalidate(); for (k in keys) k.invalidate() }
+
+    /** Under the page: the document's title, and for a few seconds what just happened. Nothing to press. */
+    class Strip(context: Context) : ViewGroup(context) {
+        val title = TextView(context); val said = TextView(context)
+        private val quiet = Runnable { said.text = "" }
+        init {
+            for (v in listOf(title, said)) {
+                v.maxLines = 2; v.gravity = android.view.Gravity.CENTER_VERTICAL
+                v.setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                addView(v)
+            }
+            said.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END
+            said.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            restyle()
+        }
+
+        fun restyle() {
+            for (v in listOf(title, said)) v.typeface = Ui.sans
+            title.setTextColor(Ui.theme.labels); said.setTextColor(Ui.theme.text)
+        }
+
+        fun say(s: String) {
+            removeCallbacks(quiet)
+            said.text = s
+            if (s.isNotEmpty()) postDelayed(quiet, 5000)
+        }
+
+        override fun onMeasure(w: Int, h: Int) {
+            val width = MeasureSpec.getSize(w); val height = MeasureSpec.getSize(h)
+            setMeasuredDimension(width, height)
+            for ((v, r) in split(width)) v.measure(MeasureSpec.makeMeasureSpec(r.last - r.first, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        }
+        override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) { for ((v, x) in split(r - l)) v.layout(x.first, 0, x.last, b - t) }
+        private fun split(w: Int) = listOf(title to 0..(w * 0.3f).toInt(), said to (w * 0.34f).toInt()..w)
+        override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(quiet) }
+    }
+}
