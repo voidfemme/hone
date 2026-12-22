@@ -16,6 +16,7 @@ import dev.voidfemme.hone.core.apparatus.ChainPivot
 import dev.voidfemme.hone.core.apparatus.Cue
 import dev.voidfemme.hone.core.apparatus.CueKind
 import dev.voidfemme.hone.core.apparatus.HALF_PI_F
+import dev.voidfemme.hone.core.apparatus.PageCut
 import dev.voidfemme.hone.core.apparatus.PivotChain
 import dev.voidfemme.hone.core.apparatus.StringLoop
 import dev.voidfemme.hone.core.apparatus.Vec2
@@ -303,6 +304,7 @@ class PivotLayer(context: Context) : View(context) {
         }
         ride?.takeIf { it !is PivotChain.Ride }?.let { r ->
             if (!cancel && movedFar) linesOnPage(r.points).takeIf { it.isNotEmpty() }?.let { onLines?.invoke(it) }
+            if (!cancel && (r as? PivotChain.GearRide)?.full == true) onSay?.invoke("That's as long as one line can be. Lift and start again to go on")
             r.end()
             if (!cancel && movedFar) onRide?.invoke(r.path)
         }
@@ -311,6 +313,7 @@ class PivotLayer(context: Context) : View(context) {
             if (!cancel && r.points.size >= 2) onRide?.invoke(r.path.toList())
         }
         drag = null; ride = null; fresh = null; parting = null
+        wet.clear()
         wake()
         onChanged?.invoke()
     }
@@ -352,16 +355,14 @@ class PivotLayer(context: Context) : View(context) {
         chain.isGear(p) && chain.numberAt(p).let { n -> kotlin.math.abs(at.x - n.x) <= NUMBER_HIT_X && kotlin.math.abs(at.y - n.y) <= NUMBER_HIT_Y }
     }
 
-    /** [pts] (dp) in px, cut where the line leaves the page: the pen's ink stops at the edge and goes on where it comes back. */
+    /**
+     * [pts] (dp) in px, cut where the line leaves the page: the pen's ink stops at the edge and goes
+     * on where it comes back. A very long line comes in several pieces, end to end.
+     */
     private fun linesOnPage(pts: List<Vec2>): List<List<PointF>> {
         val page = pageRect() ?: return emptyList()
-        val out = ArrayList<ArrayList<PointF>>()
-        var open = false
-        for (p in pts) {
-            val x = p.x * density; val y = p.y * density
-            if (page.contains(x, y)) { if (!open) { out += ArrayList<PointF>(); open = true }; out.last() += PointF(x, y) } else open = false
-        }
-        return out.filter { it.size >= 2 }
+        val box = floatArrayOf(page.left / density, page.top / density, page.right / density, page.bottom / density)
+        return PageCut.cut(pts, box[0], box[1], box[2], box[3], PIECE).map { l -> l.map { PointF(it.x * density, it.y * density) } }
     }
 
     /** Every piece back in the well. */
@@ -554,16 +555,25 @@ class PivotLayer(context: Context) : View(context) {
         canvas.drawText(p.speed.label, at.x, at.y - (number.ascent() + number.descent()) / 2f, number)
     }
 
+    /** The line being drawn. What won't change is painted once, onto [wet]; only its end is drawn each frame. */
     private fun drawRide(canvas: Canvas) {
-        val pts = ride?.points ?: return
+        val r = ride ?: return
+        val pts = r.points
         if (pts.size < 2) return
+        wet.add(pts, r.settled, density, inkWidth)
+        canvas.save()
+        canvas.scale(1f / density, 1f / density)
+        wet.draw(canvas, inkColour)
+        canvas.restore()
         ink.color = inkColour
         ink.strokeWidth = inkWidth / density
         path.reset()
-        path.moveTo(pts[0].x, pts[0].y)
-        for (k in 1 until pts.size) path.lineTo(pts[k].x, pts[k].y)
+        val from = (r.settled - 1).coerceAtLeast(0)
+        path.moveTo(pts[from].x, pts[from].y)
+        for (k in from + 1 until pts.size) path.lineTo(pts[k].x, pts[k].y)
         canvas.drawPath(path, ink)
     }
+    private val wet = WetInk()
 
     private fun drawPiece(canvas: Canvas, p: ChainPivot) {
         val c = p.centre.value
@@ -593,5 +603,7 @@ class PivotLayer(context: Context) : View(context) {
         /** How far from a number's middle a tap still counts, dp. */
         const val NUMBER_HIT_X = 20f
         const val NUMBER_HIT_Y = 14f
+        /** The most points in one stroke of a drawn line: a longer one is several strokes of one drawing. */
+        const val PIECE = 4000
     }
 }

@@ -53,12 +53,13 @@ class FrontBufferInkCanvas(context: Context) : InkCanvas {
         lowLatency.setRenderCallback(object : LowLatencyCanvasView.Callback {
             // Each callback runs on its own render thread, so each gets its own painter.
             private val painter = StrokePainter()
+            private val whole = StrokePainter()
 
             @WorkerThread
             override fun onRedrawRequested(canvas: Canvas, width: Int, height: Int) {
                 canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                for (s in committed) painter.stroke(canvas, s)
-                painter.points(canvas, live, color, strokeWidth)
+                for (s in committed) whole.stroke(canvas, s)
+                whole.points(canvas, live, color, strokeWidth)
             }
 
             @WorkerThread
@@ -121,8 +122,11 @@ class FrontBufferInkCanvas(context: Context) : InkCanvas {
     }
 
     override fun setStrokes(newStrokes: List<InkStroke>) {
+        // the ink that is on it already (the app hands back each stroke once it is drawn): nothing to paint
+        val same = newStrokes.size == committed.size && committed.indices.all { sameLook(committed[it], newStrokes[it]) }
         committed.clear()
         committed.addAll(newStrokes)
+        if (same) return
         live.clear()
         // Repaint the whole buffer through the front-buffer path, then commit it.
         fullRedraw = true

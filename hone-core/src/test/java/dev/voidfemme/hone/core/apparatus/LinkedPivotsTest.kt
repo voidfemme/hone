@@ -156,7 +156,7 @@ class LinkedPivotsTest {
         assertTrue(ride.closed); assertEquals(ride.points.first(), ride.points.last())
         for (p in ride.points) assertEquals(1f, hypot(p.x / 130f, p.y / 50f), 1e-3f)
         assertEquals(1, kinds().count { it == CueKind.CLOSED })
-        assertTrue(ride.points.zipWithNext().all { (p, q) -> p.distanceTo(q) < 3f })
+        assertTrue(ride.points.zipWithNext().all { (p, q) -> p.distanceTo(q) < 10.01f })
     }
 
     @org.junit.Test fun halfSpeedNeedsTwoTurnsAndNeverJumps() {
@@ -168,7 +168,7 @@ class LinkedPivotsTest {
         assertEquals(PI, abs(b.arm.angle.toDouble()), 1e-3)
         val (ch2, _, b2) = gears(); ch2.speed(b2, "+1/2")
         val twice = ch2.turn(0..725 step 5, 90f)
-        assertTrue(twice.closed); assertTrue(twice.points.zipWithNext().all { (p, q) -> p.distanceTo(q) < 3f })
+        assertTrue(twice.closed); assertTrue(twice.points.zipWithNext().all { (p, q) -> p.distanceTo(q) < 10.01f })
     }
 
     @org.junit.Test fun goingBackRunsAlongTheSameLineAndTheNextStrokeCarriesOn() {

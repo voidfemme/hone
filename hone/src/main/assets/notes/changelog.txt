@@ -2,6 +2,7 @@ title: What changed
 # What changed
 The newest work is first. Each item links to the page that has the detail.
 ## Latest
+- Long gear lines are far lighter: fewer points, and each bit is painted once. [[gears|More]]
 - Pivots joined tip to tip no longer break when one arrow is stretched past the other's dot. The pen can start a gear curve from any arrow. [[gears|More]]
 - Gear pivots, the string ellipse, and sounds for the apparatus and pivots. [[gears|More]]
 - Review of the apparatus, controls and analysis: six fixes and a list of questions. [[review-apparatus|More]]

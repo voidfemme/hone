@@ -64,3 +64,6 @@ class InkStroke(
 fun interface InkListener {
     fun onStroke(stroke: InkStroke)
 }
+
+/** Whether [a] and [b] are painted the same: the same points in the same colour and width (one of them may have been given tags since). */
+internal fun sameLook(a: InkStroke, b: InkStroke) = a === b || a.points === b.points && a.color == b.color && a.width == b.width

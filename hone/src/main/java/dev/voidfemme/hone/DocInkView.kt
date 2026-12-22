@@ -1,7 +1,6 @@
 package dev.voidfemme.hone
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -24,7 +23,8 @@ import java.util.concurrent.atomic.AtomicReference
  * document, on the screen thread, for every pen stroke and every scroll step); here the
  * ink is painted in the background into two masks (writing and drawings) covering the
  * screen and some way above and below it, and the screen just shows them, offset by the
- * scroll, in the theme's colours. Only a change to the layout paints again.
+ * scroll, in the theme's colours. Only a change to the layout paints again, and then only
+ * where the page looks different ([PageInk]).
  *
  * Masks are one byte a pixel and take their colour when shown, so a theme change costs
  * nothing. Ink you coloured goes on a full-colour layer, made only when there is some.
@@ -33,11 +33,13 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class DocInkView(context: Context) : View(context) {
 
-    /** The ink, laid out from the document's top; strokes in [faded] are drawn faint, ones in [hidden] not at all. */
-    private class Content(val gen: Int, val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray,
-                          val faded: Set<Long>, val hidden: Set<Long>, val width: Float, val shapes: List<Shape>, val coloured: Boolean)
-    /** A painted stretch of the document, from [top] to [top] + height (document px). [colour]: ink you coloured, if any. */
-    private class Painted(val gen: Int, val top: Float, val ink: Bitmap, val doodle: Bitmap, val colour: Bitmap?)
+    /** The ink as [PageInk] paints it, and the [shapes] drawn straight onto the screen. */
+    private class Content(val ink: PageInk.Content, val shapes: List<Shape>) {
+        val gen get() = ink.gen
+        val hidden get() = ink.hidden
+        /** The same, with only [hidden] left out. */
+        fun hiding(gen: Int, hidden: Set<Long>) = Content(PageInk.Content(gen, ink.strokes, ink.tops, ink.bottoms, ink.faded, hidden, ink.width), shapes)
+    }
     /** A highlight, heading band or link mark: a line from (x0, y0) to (x1, y1), [w] thick (document px). */
     private class Shape(val kind: String, val x0: Float, val y0: Float, val x1: Float, val y1: Float, val w: Float, val color: Int?, val level: Int, val id: Long,
                         /** A tick's points (x, y, x, y…). */ val pts: FloatArray? = null)
@@ -73,7 +75,10 @@ class DocInkView(context: Context) : View(context) {
     private val main = Handler(Looper.getMainLooper())
     private val next = AtomicReference<Pair<Content, Float>?>(null)
     @Volatile private var content: Content? = null
-    private var painted: Painted? = null
+    private var painted: PageInk.Painted? = null
+    /** What [painted] took the place of: its memory is used again once the screen has moved on from it. */
+    private var retiring: PageInk.Painted? = null
+    private val pageInk = PageInk()
     private var gen = 0
     private var scroll = 0f
     private var painting = false
@@ -103,35 +108,7 @@ class DocInkView(context: Context) : View(context) {
     }
 
     /** Where pictures' files are (the app's images folder). */
-    var imagesDir: java.io.File? = null
-
-    /** Pictures decoded at about the size they're shown, newest kept (painter thread only). */
-    private val pictures = object : LinkedHashMap<String, android.graphics.Bitmap>(16, 0.75f, true) {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, android.graphics.Bitmap>?) = size > 12
-    }
-
-    /** [name] decoded to about [w] × [h] px (a power-of-two shrink of the file, so it stays sharp). */
-    private fun picture(name: String, w: Int, h: Int): android.graphics.Bitmap? {
-        val dir = imagesDir ?: return null
-        val f = java.io.File(dir, name)
-        if (!f.isFile || w <= 0 || h <= 0) return null
-        val key = "$name@${w / 64}x${h / 64}"
-        pictures[key]?.let { return it }
-        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeFile(f.path, bounds)
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= w && bounds.outHeight / (sample * 2) >= h) sample *= 2
-        val b = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        pictures[key] = b
-        return b
-    }
-
-    /** Whether [st] is painted into a mask in the theme's ink (its own strokes, underlines and strikes without a colour of their own). */
-    private fun inMask(st: InkStroke): Boolean {
-        if (st.tags.containsKey(Tags.INK) || st.tags[Tags.KIND] == Tags.PICTURE) return false
-        val d = st.tags[Tags.DECO] ?: return true
-        return d == Deco.UNDERLINE || d == Deco.STRIKE || d == Deco.QUOTE || d == Deco.TODO
-    }
+    var imagesDir: java.io.File? by pageInk::imagesDir
 
     private fun shapesOf(strokes: List<InkStroke>): List<Shape> = strokes.mapNotNull { st ->
         val d = st.tags[Tags.DECO] ?: return@mapNotNull null
@@ -195,8 +172,7 @@ class DocInkView(context: Context) : View(context) {
         val m = if (moves.isEmpty()) null else Motion(moves, moves.flatMapTo(HashSet()) { mv -> mv.strokes.map { it.id } }, ms, gen)
         // a new layout ends any glide still going (its words are painted where they now are)
         motion = m
-        content = Content(gen, strokes, tops, bottoms, faded, hidden + (m?.ids ?: emptySet()), Ui.dp(context, 1f), shapesOf(strokes),
-            strokes.any { (it.tags.containsKey(Tags.INK) && it.tags[Tags.DECO] != Deco.HIGHLIGHT) || it.tags[Tags.KIND] == Tags.PICTURE })
+        content = Content(PageInk.Content(gen, strokes, tops, bottoms, faded, hidden + (m?.ids ?: emptySet()), Ui.dp(context, 1f)), shapesOf(strokes))
         paint()
         if (m != null) invalidate()
         return gen
@@ -209,7 +185,7 @@ class DocInkView(context: Context) : View(context) {
         val all = motion?.takeIf { !it.released }?.let { hidden + it.ids } ?: hidden
         if (c.hidden == all) return
         gen++
-        content = Content(gen, c.strokes, c.tops, c.bottoms, c.faded, all, c.width, c.shapes, c.coloured)
+        content = c.hiding(gen, all)
         paint()
     }
 
@@ -247,7 +223,7 @@ class DocInkView(context: Context) : View(context) {
             val c = content
             if (c != null) {
                 gen++
-                content = Content(gen, c.strokes, c.tops, c.bottoms, c.faded, c.hidden - m.ids, c.width, c.shapes, c.coloured)
+                content = c.hiding(gen, c.hidden - m.ids)
                 m.releaseGen = gen
                 paint()
             }
@@ -259,8 +235,8 @@ class DocInkView(context: Context) : View(context) {
         scroll = s
         val p = painted
         val h = height.toFloat()
-        // painted far enough around the screen: just slide; near the edge of it: paint more
-        if (p == null || s < p.top + 0.1f * h || s + h > p.top + p.ink.height - 0.1f * h) paint()
+        // painted far enough around the screen: just slide; well before the edge of it: paint more
+        if (p == null || !p.covers(s, h)) paint()
         invalidate()
     }
 
@@ -278,9 +254,15 @@ class DocInkView(context: Context) : View(context) {
                 val job = next.getAndSet(null)
                 if (job == null) { main.post { painting = false; if (next.get() != null) paint() }; return }
                 val (ct, s) = job
-                val result = Perf.span("paint_ink", cause = null) { span -> render(ct, s, w, h).also { span?.put("strokes", ct.strokes.size) } }
+                val result = Perf.span("paint_ink", cause = null) { span ->
+                    pageInk.paint(ct.ink, s, w, h, Ui.theme).also {
+                        // [painted]: how much of the page was painted again, percent
+                        span?.put("strokes", ct.ink.strokes.size); span?.put("painted", (it.share * 100).toInt())
+                    }
+                }
                 main.post {
-                    // the old masks are left to the collector: the drawing thread may still be showing them
+                    // the drawing thread may still be showing the old masks: see onDraw
+                    if (painted !== result) retiring = painted
                     painted = result
                     invalidate()
                     if (result.gen > shownGen) { shownGen = result.gen; onShown?.invoke(result.gen) }
@@ -289,91 +271,6 @@ class DocInkView(context: Context) : View(context) {
                 if (next.get() != null) painter.execute(this) else main.post { painting = false; if (next.get() != null) paint() }
             }
         })
-    }
-
-    private fun render(c: Content, s: Float, w: Int, h: Int): Painted {
-        // the screen and some way above and below (no taller than a texture can be)
-        val span = minOf(h * 2.2f, 4000f)
-        val top = s - (span - h) / 2f
-        val ih = span.toInt()
-        val ink = Bitmap.createBitmap(w, ih, Bitmap.Config.ALPHA_8)
-        val doodle = Bitmap.createBitmap(w, ih, Bitmap.Config.ALPHA_8)
-        val ci = Canvas(ink)
-        val cd = Canvas(doodle)
-        val colour = if (c.coloured) Bitmap.createBitmap(w, ih, Bitmap.Config.ARGB_8888) else null
-        val cc = colour?.let { Canvas(it) }
-        val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-        val bottom = top + ih
-        // typeface letters are filled shapes, not outlines: their contours gather here, drawn together
-        // (even-odd, so the inside of an o stays open) when something else comes or the strokes end
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL_AND_STROKE; strokeJoin = Paint.Join.ROUND }
-        var fillPath: Path? = null
-        var fillOn: Canvas? = null
-        fun flushFill() {
-            val fp = fillPath; val on = fillOn
-            if (fp != null && on != null) on.drawPath(fp, fillPaint)
-            fillPath = null; fillOn = null
-        }
-        for (i in c.strokes.indices) {
-            val st = c.strokes[i]
-            if (st.id in c.hidden || c.bottoms[i] < top - 20 || c.tops[i] > bottom + 20 || st.points.isEmpty()) continue
-            // a picture: drawn into its frame, in full colour
-            if (st.tags[Tags.KIND] == Tags.PICTURE) {
-                // the frame may be turned: the picture is drawn upright into it, then turned about its middle
-                val pf = dev.voidfemme.hone.core.FigureRotate.pictureFrame(st)
-                val xs = st.points.map { it.x }; val ys = st.points.map { it.y }
-                val dst = if (pf != null) android.graphics.RectF(pf.cx - pf.w / 2, pf.cy - pf.h / 2 - top, pf.cx + pf.w / 2, pf.cy + pf.h / 2 - top)
-                    else android.graphics.RectF(xs.min(), ys.min() - top, xs.max(), ys.max() - top)
-                val bmp = st.tags[Tags.IMAGE]?.let { picture(it, dst.width().toInt(), dst.height().toInt()) }
-                if (cc != null) {
-                    cc.save()
-                    if (pf != null && pf.angle != 0f) cc.rotate(Math.toDegrees(pf.angle.toDouble()).toFloat(), dst.centerX(), dst.centerY())
-                    if (bmp != null) cc.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG).apply { if (st.id in c.faded) alpha = 0x60 })
-                    else {
-                        // not there (deleted, or not copied over): its frame, so the space shows
-                        pen.color = Ui.theme.ink; pen.alpha = 0x50; pen.strokeWidth = maxOf(c.width, 2f)
-                        cc.drawRect(dst, pen)
-                    }
-                    cc.restore()
-                }
-                continue
-            }
-            val mask = inMask(st)
-            val decor = st.tags[Tags.KIND] == Tags.DECOR
-            if (!mask && (cc == null || decor && st.tags[Tags.DECO] !in COLOURED_DECOR)) continue
-            if (decor) pen.strokeWidth = maxOf(c.width, st.width) else {
-                // about as heavy as the canvas draws it: the stroke's width, thicker where you pressed harder
-                var pr = 0f
-                for (p in st.points) pr += p.pressure
-                pr /= st.points.size
-                pen.strokeWidth = maxOf(c.width, st.width * (0.55f + 0.9f * pr.coerceIn(0f, 1f)))
-            }
-            // faded (being rewritten) or muted (a ticked to-do's line)
-            val faded = st.id in c.faded || st.tags[Deco.MUTED] == "1"
-            if (mask) pen.color = 0xff000000.toInt() else pen.color = st.tags[Tags.INK]?.toIntOrNull()?.let { HexColor.withAlpha(it, 0xff) } ?: Ui.theme.ink
-            pen.alpha = if (faded) 0x38 else 0xff
-            if (!decor && st.points.size >= 3 && st.tags[Tags.FONT] != null) {
-                val target = when { !mask -> cc!!; st.tags[Tags.KIND] == Tags.DOODLE -> cd; else -> ci }
-                if (fillOn !== target || fillPaint.color != pen.color || fillPaint.alpha != pen.alpha) flushFill()
-                fillPaint.color = pen.color; fillPaint.alpha = pen.alpha
-                fillPaint.strokeWidth = pen.strokeWidth * 0.5f
-                val fp = fillPath ?: Path().also { it.fillType = Path.FillType.EVEN_ODD; fillPath = it; fillOn = target }
-                st.points.forEachIndexed { k, p -> if (k == 0) fp.moveTo(p.x, p.y - top) else fp.lineTo(p.x, p.y - top) }
-                fp.close()
-                continue
-            }
-            flushFill()
-            val path = Path()
-            st.points.forEachIndexed { k, p -> if (k == 0) path.moveTo(p.x, p.y - top) else path.lineTo(p.x, p.y - top) }
-            if (st.points.size == 1) path.lineTo(st.points[0].x + 0.1f, st.points[0].y - top)
-            when {
-                !mask -> cc!!.drawPath(path, pen)
-                st.tags[Tags.KIND] == Tags.DOODLE -> cd.drawPath(path, pen)
-                else -> ci.drawPath(path, pen)
-            }
-        }
-        flushFill()
-        return Painted(c.gen, top, ink, doodle, colour)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -410,8 +307,10 @@ class DocInkView(context: Context) : View(context) {
         if (p != null) {
             val y = p.top - scroll
             canvas.drawBitmap(p.ink, 0f, y, inkPaint)
-            canvas.drawBitmap(p.doodle, 0f, y, doodlePaint)
+            p.doodle?.let { canvas.drawBitmap(it, 0f, y, doodlePaint) }
             p.colour?.let { canvas.drawBitmap(it, 0f, y, colourPaint) }
+            // by the next frame this one has been handed over, so nothing shows the masks before these any more
+            retiring?.let { old -> retiring = null; if (canvas.isHardwareAccelerated) postOnAnimation { pageInk.recycle(old) } }
         }
         drawMotion(canvas)
         // ticks in done to-dos: in the accent colour, over the faint line
@@ -511,8 +410,6 @@ class DocInkView(context: Context) : View(context) {
     }
 
     private companion object {
-        /** Coloured decorations drawn with the coloured ink. */
-        val COLOURED_DECOR = setOf(Deco.UNDERLINE, Deco.STRIKE)
         /** A heading band's strength by level (1 is the strongest). */
         val BAND_ALPHA = intArrayOf(0x2a, 0x20, 0x18, 0x12)
     }
@@ -525,5 +422,13 @@ class DocInkView(context: Context) : View(context) {
     fun release() {
         painter.shutdownNow()
         painted = null
+        retiring = null
+        pageInk.trim()
+    }
+
+    /** Out of sight: the spare masks go (they are made again when needed). */
+    fun trim() {
+        retiring = null
+        pageInk.trim()
     }
 }

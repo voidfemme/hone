@@ -1660,6 +1660,8 @@ class DocActivity : ComponentActivity() {
     /** The layout [compassLines] was built from; a new layout builds it again (only when it's asked for). */
     private var compassLinesFor: Laid? = null
     private var compassLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
+    /** The drawings [compassLines] was made from. */
+    private var compassInk: List<InkStroke> = emptyList()
 
     /**
      * Where the ring (its centre at [at], reaching [r], the apparatus layer's px) settles on the
@@ -1671,10 +1673,16 @@ class DocActivity : ComponentActivity() {
         selectedCentre(at, r)?.let { return it }
         if (compassLinesFor !== l) {
             compassLinesFor = l
-            compassLines = dev.voidfemme.hone.core.apparatus.LineSnapper(l.strokes.filter { s ->
+            val ink = l.strokes.filter { s ->
                 val kind = s.tags[Tags.KIND]
                 s.points.size >= 2 && (kind == Tags.DOODLE || kind == Tags.TABLE)
-            }.map { s -> FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } })
+            }
+            // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
+            if (compassLines == null || ink.size != compassInk.size || ink.indices.any { ink[it].points !== compassInk[it].points }) {
+                compassInk = ink
+                compassLines = dev.voidfemme.hone.core.apparatus.LineSnapper(ink.map { s ->
+                    FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } })
+            }
         }
         val lines = compassLines ?: return null
         // the ink is drawn at its page position less the scroll
@@ -1733,15 +1741,18 @@ class DocActivity : ComponentActivity() {
     }
 
     /** A line of linked pivots, in the parts of it that are on the page: they go in as one drawing, one undo. */
-    private fun apparatusLines(parts: List<List<android.graphics.PointF>>) =
-        parts.forEachIndexed { i, pts -> apparatusStroke(pts, more = i > 0) }
+    private fun apparatusLines(parts: List<List<android.graphics.PointF>>) {
+        if (parts.isNotEmpty()) onStroke(apparatusInk(parts[0]), forceDoodle = true, more = parts.drop(1).map { apparatusInk(it) })
+    }
 
-    /** A line drawn with the apparatus: it joins the document as a drawing, like a line drawn in Draw. [more]: a part of the line before it. */
-    private fun apparatusStroke(pts: List<android.graphics.PointF>, more: Boolean = false) {
+    /** A line drawn with the apparatus: it joins the document as a drawing, like a line drawn in Draw. */
+    private fun apparatusStroke(pts: List<android.graphics.PointF>) = onStroke(apparatusInk(pts), forceDoodle = true)
+
+    private fun apparatusInk(pts: List<android.graphics.PointF>): InkStroke {
         val r = rectIn(penFrame)
         val times = apparatus.stampsFor(pts.size)
         val points = pts.mapIndexed { i, p -> dev.voidfemme.ink.InkPoint(p.x - r.left, p.y - r.top, 0.6f, 0f, 0f, times[i]) }
-        onStroke(InkStroke(points, penColour(Mode.DOODLE), Ui.dp(this, prefs.strokeWidthDp)), forceDoodle = true, more = more)
+        return InkStroke(dev.voidfemme.hone.core.PackedPoints.of(points), penColour(Mode.DOODLE), Ui.dp(this, prefs.strokeWidthDp))
     }
 
     /** The paragraph the cursor is in (or the last one), or null for an empty document. */
@@ -2380,8 +2391,8 @@ class DocActivity : ComponentActivity() {
     // writing: ink waits where you wrote it, then joins the document
     // ======================================================================
 
-    /** [more]: another part of the line just drawn, so it waits and goes in with it, however far off it is. */
-    private fun onStroke(s: InkStroke, forceDoodle: Boolean = false, more: Boolean = false) {
+    /** [more]: the other parts of the same line (a drawing): they wait and go in with it, however far off they are. */
+    private fun onStroke(s: InkStroke, forceDoodle: Boolean = false, more: List<InkStroke> = emptyList()) {
         tutorial?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.PageStroke)
         val byButton = prefs.buttonDoodles && penFrame.buttonAtDown
         val doodle = forceDoodle || mode == Mode.DOODLE || byButton
@@ -2391,12 +2402,13 @@ class DocActivity : ComponentActivity() {
             "pts" to s.points.size, "dur_ms" to s.durationMs, "waiting" to pending.size, "held" to held.size)
         // a drawing keeps the colour it was drawn in (unless that's the theme's, which follows the theme)
         val drawInk = prefs.drawInk
-        val tagged = if (doodle) s.withPoints(s.points, s.tags + (Tags.KIND to Tags.DOODLE) +
-            (if (drawInk != null) mapOf(Tags.INK to drawInk.toString()) else emptyMap())) else s
+        fun drawing(d: InkStroke) = d.withPoints(d.points, d.tags + (Tags.KIND to Tags.DOODLE) +
+            (if (drawInk != null) mapOf(Tags.INK to drawInk.toString()) else emptyMap()))
+        val tagged = if (doodle) drawing(s) else s
         val next = HeldWords.next(writeStrip != null, rewriting != null, doodle, prefs.holdWords)
         // writing in the writing strip: everything waits, together, until Put in
         if (next == HeldWords.Next.PUT_IN) {
-            pending.add(tagged); drawPending(); handler.removeCallbacks(commitTask)
+            pending.add(tagged); more.mapTo(pending) { drawing(it) }; drawPending(); handler.removeCallbacks(commitTask)
             return
         }
         val holding = next == HeldWords.Next.HOLD
@@ -2425,8 +2437,9 @@ class DocActivity : ComponentActivity() {
         if (rewriting == null && !doodle && !HeldWords.quoteWith(pending, tagged, writtenXh()) &&
             (pending.isEmpty() || farFromPending(tagged) || lateCross(tagged) || offPending(tagged)) && attachToWord(tagged)) return
         // somewhere else (another line, well to one side, a drawing): what's waiting goes in first
-        if (rewriting == null && !more && (pending.isNotEmpty() || held.isNotEmpty()) && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
+        if (rewriting == null && (pending.isNotEmpty() || held.isNotEmpty()) && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
         pending.add(tagged)
+        more.mapTo(pending) { drawing(it) }
         drawPending()
         handler.removeCallbacks(commitTask)
         handler.removeCallbacks(settleTask)
@@ -6610,7 +6623,7 @@ class DocActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         // out of sight, or in the background (since Android 14 the only times it calls): other documents' cleaned copies can be made again
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) recent.clear()
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) { recent.clear(); if (::docInk.isInitialized) docInk.trim() }
     }
 
     override fun onDestroy() {

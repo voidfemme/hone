@@ -731,6 +731,8 @@ class PivotChain {
     /** A pen stroke being drawn by the pieces: [move] it, and [points] is the line so far. */
     interface PenRide {
         val points: List<Vec2>
+        /** How many of [points], from the first, won't change any more: they can be painted once and left. */
+        val settled: Int get() = points.size
         /** Rails the pen has been handed along, in order (the first is where it started). */
         val path: List<Int>
         /** The rail the pen is on now (a piece's id, or [HOST]). */
@@ -781,6 +783,8 @@ class PivotChain {
         private val w: DoubleArray
         /** The most the drawing tip can move for each radian of the lead, dp. */
         val reach: Double
+        /** How far the lead turns between two points of the drawn line: as far as it can with no corner showing. */
+        val step: Double
         /** Turns of the lead that bring the curve back to its start, or null past [MOST_TURNS]. */
         val turns: Long? = Speed.closingTurns(turning.map { it.speed }, MOST_TURNS)
 
@@ -795,6 +799,8 @@ class PivotChain {
                 w[k + 1] = if (p.reverse) -p.speed.value else p.speed.value
             }
             reach = r.indices.sumOf { r[it] * abs(w[it]) }
+            // the line between two points strays from the curve by at most (step² ÷ 8) × this sum
+            step = minOf(kotlin.math.sqrt(8 * CURVE_ERROR / r.indices.sumOf { r[it] * w[it] * w[it] }.coerceAtLeast(1e-6)), LONGEST_STEP / max(reach, 1e-6))
         }
 
         internal val start get() = a[0]
@@ -897,11 +903,20 @@ class PivotChain {
         private var way = 0
         var closed = false
             private set
+        /** The line has all the points a line may have ([MOST_INK]): the arms still turn, but nothing more is drawn. */
+        var full = false
+            private set
+        /** The turn of the last point that stays; one more after it, the end of the line, moves with the pen. */
+        private var kept = 0.0
+        private var going = 0
+        override val settled get() = if (closed || full) points.size else points.size - 1
 
         init {
             if (on == HOST) riding = lead
             turned = if (arm == 0) delta(gears.start, pen) else gears.follow(arm, 0.0, pen, 0)
             from = turned
+            kept = turned
+            points += gears.pen(turned)
             points += gears.pen(turned)
             place()
         }
@@ -920,15 +935,26 @@ class PivotChain {
             // once round (as many turns as it takes): the end goes exactly onto the start
             val whole = gears.turns?.let { it * 2 * Math.PI }
             val stop = if (!closed && whole != null && abs(to - from) >= whole) from + whole * sign(to - from) else null
-            if (!closed) {
-                val end = stop ?: to
-                val n = max(1, ceil(abs(end - turned) * gears.reach / ARC_STEP).toInt())
-                for (k in 1 until n) points += gears.pen(turned + (end - turned) * k / n)
-                points += if (stop != null) points.first() else gears.pen(end)
-            }
+            if (!closed && !full) draw(stop ?: to, stop != null)
             if (stop != null) { closed = true; cue(CueKind.CLOSED, chord(lead)) }
             turned = to
             place()
+        }
+
+        /**
+         * The line on to the lead's turn [end]. Points go down a fixed [Gears.step] apart however
+         * slowly the pen goes, so a long curve is no heavier than it has to be.
+         */
+        private fun draw(end: Double, last: Boolean) {
+            val dir = sign(end - turned).toInt()
+            if (dir == 0) return
+            // turned back: where it turned is a point that stays
+            if (going != 0 && dir != going) { points += points.last(); kept = turned }
+            going = dir
+            points.removeAt(points.lastIndex)
+            while (abs(end - kept) > gears.step && points.size < MOST_INK) { kept += dir * gears.step; points += gears.pen(kept) }
+            if (points.size >= MOST_INK) { full = true; return }
+            points += if (last) points.first() else gears.pen(end)
         }
 
         /** Every piece where the lead's turn has put it, at once: the pen is on them. */
@@ -994,6 +1020,7 @@ class PivotChain {
         private val down = pen
         /** The pen came down on two tips that meet: which circle it follows is settled by where it goes. */
         private var open: Joint?
+        override val settled get() = if (open != null) 0 else points.size
 
         init {
             last = railOf(start)?.project(pen) ?: pen
@@ -1106,6 +1133,12 @@ class PivotChain {
         const val BACK_COST = 0.35
         /** Most points in a curve's preview. */
         const val MOST_POINTS = 4000
+        /** How far a gear curve's drawn line may stray from the true curve, dp: well under a pixel. */
+        const val CURVE_ERROR = 0.05
+        /** The longest piece of a gear curve between two points, dp. */
+        const val LONGEST_STEP = 10.0
+        /** The most points one gear line may have. */
+        const val MOST_INK = 60_000
         /** Spacing of the points along a ridden arc, dp. */
         const val ARC_STEP = 1.5f
     }
