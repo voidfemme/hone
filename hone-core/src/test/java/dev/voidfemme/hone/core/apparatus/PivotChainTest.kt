@@ -266,7 +266,7 @@ class PivotChainTest {
         ch.host = PivotChain.Rail.Line(Vec2(0f, 0f), Vec2(300f, 0f), mark = Vec2(198f, 0f))
         val b = ch.add(Vec2(200f, 80f), angle = -HALF_PI_F, length = 50f)
         ch.settleNow()
-        assertEquals(PivotChain.HOST, ch.aim(b, Vec2(205f, 6f)))
+        assertEquals(PivotChain.HOST, ch.aim(b, Vec2(204f, 5f)))
         val t = ch.tip(b)
         assertEquals(200f, t.x, 0.01f); assertEquals(0f, t.y, 0.01f)
         assertEquals(80f, ch.radius(b), 0.01f)

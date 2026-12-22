@@ -89,6 +89,11 @@ class ApparatusLayer(context: Context) : View(context) {
     var onCursorStretch: ((ratio: Float, done: Boolean) -> Unit)? = null
     /** Every frame it moves: the chained pivots read its rail ([ApparatusEngine.chainRail]) to follow it. */
     var onFrame: (() -> Unit)? = null
+    /** Something to hear and feel: a leg on or off the page's edge, out of the tray and back, the cursor. */
+    var onCue: ((dev.voidfemme.hone.core.apparatus.Cue) -> Unit)? = null
+    private val cues = dev.voidfemme.hone.core.apparatus.ApparatusCues { onCue?.invoke(it) }
+    /** Whether a pen here is the linked pivots' (it goes round this apparatus's circle to turn them), not the apparatus's. */
+    var penIsPivots: (at: PointF) -> Boolean = { false }
     /** A line the apparatus drew (pen on the triangle or the carriage), in this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
     /**
@@ -179,6 +184,7 @@ class ApparatusLayer(context: Context) : View(context) {
             val dt = if (lastFrameNs == 0L) ApparatusConfig.STEP_SECONDS else ((now - lastFrameNs) / 1e9f).coerceAtMost(0.1f)
             lastFrameNs = now
             tick(dt)
+            if (onCue != null) cues.frame(engine)
             onFrame?.invoke()
             invalidate()
             if (engine.atRest() && !followingCaret()) { running = false; lastFrameNs = 0L; carry = 0f }
@@ -1186,6 +1192,7 @@ class ApparatusLayer(context: Context) : View(context) {
                     return true
                 }
                 if (cursorAway()) return false
+                if (device == InputDevice.STYLUS && penIsPivots(PointF(e.x, e.y))) return false
                 // only a tap on the cursor itself turns it back; a near miss is a tap in the text beside it
                 nearMiss = besideCursor(e.x, e.y)
                 // the red dot's tap is cursor mode, and only that: it needs somewhere to put the cursor

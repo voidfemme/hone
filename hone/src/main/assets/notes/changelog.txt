@@ -2,6 +2,7 @@ title: What changed
 # What changed
 The newest work is first. Each item links to the page that has the detail.
 ## Latest
+- Gear pivots, the string ellipse, and sounds for the apparatus and pivots. [[gears|More]]
 - Review of the apparatus, controls and analysis: six fixes and a list of questions. [[review-apparatus|More]]
 - The apparatus is the cursor in every text field. [[cursor-everywhere|More]]
 - The apparatus as a ruler on Samples and Ink analysis: calipers and size guides. [[apparatus-tools|More]]

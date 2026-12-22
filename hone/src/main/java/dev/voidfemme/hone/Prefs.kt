@@ -285,6 +285,16 @@ class Prefs(context: Context) {
         get() = sp.getFloat("flickHomeSpeed", dev.voidfemme.hone.core.apparatus.ApparatusConfig.FLICK_HOME_SPEED)
         set(v) = sp.edit().putFloat("flickHomeSpeed", if (v <= 0f) 0f else v.coerceIn(300f, 6000f)).apply()
 
+    /** How loud the apparatus and the pivots are, 0 (silent) to 100. */
+    var soundVolume: Int
+        get() = sp.getInt("soundVolume", 40)
+        set(v) = sp.edit().putInt("soundVolume", v.coerceIn(0, 100)).apply()
+
+    /** The apparatus and the pivots vibrate too. */
+    var haptics: Boolean
+        get() = sp.getBoolean("haptics", true)
+        set(v) = sp.edit().putBoolean("haptics", v).apply()
+
     var cursorBlink: Boolean
         get() = sp.getBoolean("cursorBlink", true)
         set(v) = sp.edit().putBoolean("cursorBlink", v).apply()

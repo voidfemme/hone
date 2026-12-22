@@ -296,6 +296,10 @@ class ApparatusEngine {
         }
     }
 
+    /** The red dot, where it can be a pin for the pivots' string: open on the page, not folded and not the cursor. */
+    fun pinDot(): Vec2? =
+        if (mode == Mode.A || mode == Mode.CURSOR || unfold.target < 0.5f) null else currentPose().pivot
+
     /** The triangle is pulled out and the apparatus is open on a page it can draw on. */
     val compass: Boolean
         get() = drawsInk && unfold.target >= 0.5f && triExt.target >= Cfg.TRIANGLE_OUT &&

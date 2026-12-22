@@ -33,10 +33,11 @@ class TutorialDriftTest {
     @Test fun compass() { play(Lessons.compass) }
     @Test fun wall() { play(Lessons.wall) }
     @Test fun pivots() { play(Lessons.pivots) }
+    @Test fun gears() { play(Lessons.gears) }
 
     @Test fun everyLessonIsPlayed() {
         // a lesson added to the list but not to the tests above would go unchecked
-        assertEquals(listOf("first", "calipers", "compass", "wall", "pivots"), Lessons.all.map { it.id })
+        assertEquals(listOf("first", "calipers", "compass", "wall", "pivots", "gears"), Lessons.all.map { it.id })
     }
 
     @Test fun everyFeatureHasAStep() {

@@ -24,6 +24,7 @@ These notes came with the app. They say what was built, what was left out, and w
 - [[apparatus-port|The apparatus in the app]]
 - [[apparatus-clearance|Triangle clear of the bars]]
 - [[apparatus-tools|The apparatus as a ruler]]
+- [[gears|Gears, string and sounds]]
 - [[cursor-everywhere|The apparatus as every cursor]]
 - [[select-all|Select all]]
 - [[bauhaus|The Bauhaus look]]

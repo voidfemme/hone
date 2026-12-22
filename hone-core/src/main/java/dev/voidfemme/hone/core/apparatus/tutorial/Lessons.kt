@@ -182,5 +182,50 @@ object Lessons {
             }),
     ))
 
-    val all = listOf(firstMinute, calipers, compass, wall, pivots)
+    val gears = Lesson("gears", "Gears and string", Stamp.DOT, listOf(
+        Step("gears.link", setOf(Feature.PIVOT_LINK), "Tip on a dot",
+            "Drag one pivot's triangle until its tip is on another pivot's red dot. They link.",
+            goal = { o, _ -> o.chain?.let { c -> c.leads().any { !c.isString(it) } } == true },
+            demo = {
+                val a = chain.add(middle + Vec2(-160f, 160f), angle = 0f, length = 60f)
+                val b = chain.add(middle + Vec2(-40f, 160f), angle = 0f, length = 50f)
+                chain.settleNow(); frame()
+                chain.beginDrag(chain.tip(a) - Vec2(2f, 0f))?.move(chain.centre(b))
+                chain.settleNow(); frame()
+            }),
+        Step("gears.draw", setOf(Feature.GEAR_CURVE), "Let it turn",
+            "Go round the first pivot's circle with the pen. The other one turns by itself, and its tip draws.", pen = true,
+            goal = { o, _ -> o.any<Event.Ride> { it.path.size == 1 } && o.chain?.let { c -> c.leads().any { !c.isString(it) } } == true },
+            demo = {
+                val a = chain.leads().first { !chain.isString(it) }
+                val c = chain.leadCircle(a)!!
+                val pen = (0..365 step 5).map { c.c + Vec2.fromAngle(it * PI.toFloat() / 180f) * c.r }
+                val ride = chain.startLinkedRide(pen.first())
+                if (ride != null) { for (p in pen.drop(1)) ride.move(p); ride.end(); tracker.note(Event.Ride(ride.path)) }
+                frame()
+            }),
+        Step("gears.speed", setOf(Feature.GEAR_SPEED), "Change its speed",
+            "Drag the gray ring in or out, or tap the number and type one. The dashed line shows the new curve.",
+            goal = { o, _ -> o.chain?.let { c -> c.pivots.any { c.isGear(it) && it.speed != dev.voidfemme.hone.core.apparatus.Speed.ONE } } == true },
+            demo = {
+                val b = chain.pivots.first { chain.isGear(it) }
+                // straight up or down from the dot, clear of the arrows
+                val out = Vec2.fromAngle(chain.angle(b)).perpendicular()
+                chain.beginDrag(chain.centre(b) + out * chain.ring(b))?.move(chain.centre(b) + out * (chain.radius(b) / 2f))
+                chain.settleNow(); frame()
+            }),
+        Step("gears.string", setOf(Feature.STRING_ELLIPSE), "Pins and string",
+            "Push the last arrow all the way into its dot. Then touch the page with the pen: the string goes tight, and you can draw round it.", pen = true,
+            goal = { o, _ -> o.chain?.let { c -> c.leads().any { c.string(it) != null } } == true },
+            demo = {
+                val a = chain.leads().first(); val b = chain.from(a).last()
+                chain.beginDrag(chain.tip(b) - (chain.tip(b) - chain.centre(b)).normalized() * 2f)?.move(chain.centre(b))
+                chain.settleNow(); frame()
+                val mid = (chain.centre(a) + chain.centre(b)) * 0.5f
+                chain.startLinkedRide(mid + (chain.centre(b) - mid).perpendicular(), anywhere = true)?.end()
+                frame()
+            }),
+    ))
+
+    val all = listOf(firstMinute, calipers, compass, wall, pivots, gears)
 }

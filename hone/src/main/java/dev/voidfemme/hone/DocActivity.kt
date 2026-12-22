@@ -1044,6 +1044,7 @@ class DocActivity : ComponentActivity() {
         apparatus.blink = prefs.cursorBlink
         apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
         if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth }
+        feel?.let { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         canvas?.color = penColour(mode)
         sizeLabel?.text = sizeText()
         if (HoneConf.Effect.LAYOUT in fx) applyScrollbar()
@@ -1462,12 +1463,56 @@ class DocActivity : ComponentActivity() {
         onSay = { s -> status(s) }
         // the apparatus is one more pivot (voidfemme, 12/20): on a wall, between walls, or as a compass
         hostRail = { apparatus.engine.chainRail() }
+        hostDot = { apparatus.engine.pinDot() }
+        hostTurned = { apparatus.engine.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE }
+        // the pen on the circle of an apparatus that leads gears turns them, rather than its own arrow
+        apparatus.penIsPivots = { at -> leadsUnder(at) }
+        onLines = { parts -> apparatusLines(parts) }
+        onNumberTap = { p -> askSpeed(p) }
+        feel = Feel(this@DocActivity, this).also { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
+        onCue = { c -> feel?.cue(c) }
+        onRing = { n -> feel?.hum(n) }
+        apparatus.onCue = { c -> feel?.cue(c) }
         hostShowsRail = { apparatus.engine.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && apparatus.engine.compass }
         apparatus.onFrame = { apparatusMoved(); tutorial?.poll() }
         onRide = { path -> tutorial?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.Ride(path)) }
         onChanged = { tutorial?.poll() }
         inkColour = penColour(Mode.DOODLE)
         inkWidth = Ui.dp(this@DocActivity, prefs.strokeWidthDp)
+    }
+
+    /** The apparatus's and the pivots' sounds and vibration. */
+    private var feel: Feel? = null
+
+    /** Type a linked pivot's speed: a fraction or a decimal, exactly as typed. */
+    private fun askSpeed(p: dev.voidfemme.hone.core.apparatus.ChainPivot) {
+        val field = Ui.field(this, p.speed.label).apply {
+            hint = "3/2, 1.618, -2…"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            minWidth = Ui.dpi(context, 160f)
+            selectAll()
+        }
+        // the apparatus may be leading these pivots: it stays where it is while you type
+        ApparatusLayer.keepOwnCursor(field)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(field, LinearLayout.LayoutParams(-1, -2))
+            addView(Ui.muted(this@DocActivity, "Turns for each turn of the first pivot. A minus sign turns it the other way.", 12f))
+        }
+        var close: () -> Unit = {}
+        fun set(): Boolean {
+            val t = dev.voidfemme.hone.core.apparatus.Speed.parse(field.text.toString())
+            if (t == null) { status("That isn't a speed: try 5/3, 1.618 or -2 (from 0.01 to 100)"); return false }
+            hideKeyboard(field)
+            pivots.typeSpeed(p, t)
+            return true
+        }
+        field.setOnEditorActionListener { _, _, _ -> if (set()) close(); true }
+        close = cards.sheet("Pivot speed", body, listOf(
+            CardLayer.Action("Cancel"),
+            CardLayer.Action("Set", primary = true) { set() },
+        ))
+        field.requestFocus()
     }
 
     // ---------- the calipers: reading, typed width, a picture under the legs ----------
@@ -1631,12 +1676,16 @@ class DocActivity : ComponentActivity() {
         return dev.voidfemme.hone.core.apparatus.LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
     }
 
-    /** A line drawn with the apparatus: it joins the document as a drawing, like a line drawn in Draw. */
-    private fun apparatusStroke(pts: List<android.graphics.PointF>) {
+    /** A line of linked pivots, in the parts of it that are on the page: they go in as one drawing, one undo. */
+    private fun apparatusLines(parts: List<List<android.graphics.PointF>>) =
+        parts.forEachIndexed { i, pts -> apparatusStroke(pts, more = i > 0) }
+
+    /** A line drawn with the apparatus: it joins the document as a drawing, like a line drawn in Draw. [more]: a part of the line before it. */
+    private fun apparatusStroke(pts: List<android.graphics.PointF>, more: Boolean = false) {
         val r = rectIn(penFrame)
         val times = apparatus.stampsFor(pts.size)
         val points = pts.mapIndexed { i, p -> dev.voidfemme.ink.InkPoint(p.x - r.left, p.y - r.top, 0.6f, 0f, 0f, times[i]) }
-        onStroke(InkStroke(points, penColour(Mode.DOODLE), Ui.dp(this, prefs.strokeWidthDp)), forceDoodle = true)
+        onStroke(InkStroke(points, penColour(Mode.DOODLE), Ui.dp(this, prefs.strokeWidthDp)), forceDoodle = true, more = more)
     }
 
     /** The paragraph the cursor is in (or the last one), or null for an empty document. */
@@ -2273,7 +2322,8 @@ class DocActivity : ComponentActivity() {
     // writing: ink waits where you wrote it, then joins the document
     // ======================================================================
 
-    private fun onStroke(s: InkStroke, forceDoodle: Boolean = false) {
+    /** [more]: another part of the line just drawn, so it waits and goes in with it, however far off it is. */
+    private fun onStroke(s: InkStroke, forceDoodle: Boolean = false, more: Boolean = false) {
         tutorial?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.PageStroke)
         val byButton = prefs.buttonDoodles && penFrame.buttonAtDown
         val doodle = forceDoodle || mode == Mode.DOODLE || byButton
@@ -2317,7 +2367,7 @@ class DocActivity : ComponentActivity() {
         if (rewriting == null && !doodle && !HeldWords.quoteWith(pending, tagged, writtenXh()) &&
             (pending.isEmpty() || farFromPending(tagged) || lateCross(tagged) || offPending(tagged)) && attachToWord(tagged)) return
         // somewhere else (another line, well to one side, a drawing): what's waiting goes in first
-        if (rewriting == null && (pending.isNotEmpty() || held.isNotEmpty()) && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
+        if (rewriting == null && !more && (pending.isNotEmpty() || held.isNotEmpty()) && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
         pending.add(tagged)
         drawPending()
         handler.removeCallbacks(commitTask)
@@ -6508,6 +6558,7 @@ class DocActivity : ComponentActivity() {
         replay?.let { handler.removeCallbacks(it) }
         docInk.release()
         canvas?.release()
+        feel?.release(); feel = null
         super.onDestroy()
     }
 

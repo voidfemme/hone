@@ -1,0 +1,23 @@
+title: Gears, string and sounds
+# Gears, string and sounds
+Drag a pivot's triangle until its tip is on another pivot's red dot, and the two link. The last pivot's arrow decides what they do. Out, they turn as gears. Folded into its dot, the dots are pins for a string.
+## Gears
+- Go round the first pivot's circle with the pen. The others turn by themselves, and the last tip draws. The dashed line shows the whole curve first.
+- Drag an arrow to change its size. Its speed stays the same.
+- Drag the gray ring to change the speed. A smaller ring turns faster. It clicks at 1/2, 1, 3/2, 2 and 3.
+- Tap the number to type an exact speed: 5/3, 1.618, or -2 for the other way.
+- Tap the pivot's red dot to turn it the other way. The round arrow shows which way it goes.
+- A new link turns the other way at speed 1, so it draws an ellipse straight away.
+- The apparatus's triangle can lead gears too. Bring its tip onto a pivot's dot.
+## Pins and string
+- Push the last arrow all the way into its dot. Then touch the page with the pen: that sets how long the string is.
+- The dashed line is the string's path. Draw on it, or tap it with a finger to let the string loose.
+- Move a pin and the string keeps its length. Link more pivots for more pins.
+- The apparatus's red dot can be the last pin.
+## Undoing
+- Tap the short red line halfway along an arm to unlink.
+- Tips now connect at 9 dp, both tip to tip and tip to dot. It was 18.
+## Sounds
+- A pivot's speed is its pitch. Speed 2 is an octave above the first pivot, 3/2 is a fifth, and 1/2 is an octave below.
+- hone.conf has sound-volume (0 is silent) and vibration.
+- To use your own recording, put a .wav with the same name in files/sounds. The names are connect, part, wall-on, wall-off, fold, unfold, taut, loose, lift, set-down and cursor, then note, tick and hum, each with -low, -high and -top.

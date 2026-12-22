@@ -9,3 +9,4 @@ Draw anywhere on this page. Nothing here is graded, and your lines stay.
 - Compass: the arrow, a circle, a crossing, drawing twice.
 - The wall: lean on it, an arc, both walls, a ruled line, pulling off by the line.
 - Pivots: two pivots, tip to tip, one smooth curve, the apparatus as a pivot.
+- Gears and string: a tip on a dot, a curve that turns itself, its speed, pins and string.
