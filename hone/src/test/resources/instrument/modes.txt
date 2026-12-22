@@ -1,0 +1,24 @@
+== stored: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+folded
+== folded tapped: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+cue LIFT
+== taken out: B/B at 330.0,550.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+cue WALL_ON
+== a bar pulled left: C/C at 330.0,550.0 angle 0.0 arrow 270.0 out 0.0 bars 297.6 0.0 open 1.0 size 1.0 walls 1 parked false
+cue WALL_ON
+== the other pulled right: D/D at 330.0,550.0 angle 0.0 arrow 270.0 out 0.0 bars 297.6 307.6 open 1.0 size 1.0 walls 2 parked false
+== the pen on the carriage: D/D at 330.0,550.0 angle 0.0 arrow 270.0 out 0.0 bars 297.6 307.6 open 1.0 size 1.0 walls 2 parked false
+ink 28 660.0,1100.0
+  to 899.8,1100.0
+== the pen on the carriage, along the line: D/D at 450.0,550.0 angle 0.0 arrow 270.0 out 0.0 bars 417.6 187.6 open 1.0 size 1.0 walls 2 parked false
+== the arrow pulled out: D/D at 450.0,550.0 angle 0.0 arrow 270.0 out 80.0 bars 417.6 187.6 open 1.0 size 1.0 walls 2 parked false
+== the pen on the arrow: D/D at 450.0,550.0 angle 0.0 arrow 270.0 out 80.0 bars 417.6 187.6 open 1.0 size 1.0 walls 2 parked false
+ink 25 900.0,837.4
+  to 703.9,925.4
+== the pen on the arrow, across: D/D at 450.0,550.0 angle 0.0 arrow 221.2 out 80.0 bars 417.6 187.6 open 1.0 size 1.0 walls 2 parked false
+== dot dragged: D/D at 350.0,550.0 angle 0.0 arrow 221.2 out 80.0 bars 317.6 287.6 open 1.0 size 1.0 walls 2 parked false
+cue WALL_OFF
+== first bar pulled in: C/C at 350.0,550.0 angle 0.0 arrow 270.0 out 80.0 bars 3.0 287.6 open 1.0 size 1.0 walls 1 parked false
+cue WALL_OFF
+== second bar pulled in: B/B at 350.0,550.0 angle 0.0 arrow 90.0 out 80.0 bars 3.0 3.0 open 1.0 size 1.0 walls 0 parked false
+== carried home: B/B at 735.0,439.3 angle 0.0 arrow 90.0 out 80.0 bars 3.0 3.0 open 1.0 size 1.0 walls 0 parked false

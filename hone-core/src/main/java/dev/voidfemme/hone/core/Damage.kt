@@ -1,0 +1,85 @@
+package dev.voidfemme.hone.core
+
+import dev.voidfemme.ink.InkPoint
+import dev.voidfemme.ink.InkStroke
+
+/**
+ * Which parts of a painted page have to be painted again when its ink changes: like a game's
+ * dirty rectangles. A word added at the end of a page touches one line of it, so only that much
+ * is painted, not everything on screen.
+ */
+object Damage {
+    /** A stretch of the page (px), left to right and top to bottom. */
+    class Band(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+        val area: Float get() = (right - left) * (bottom - top)
+        override fun toString() = "($left, $top)-($right, $bottom)"
+    }
+
+    /** The ink of one layout, as it is painted: strokes in [hidden] not at all, those in [faded] faint. */
+    class Page(val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray, val faded: Set<Long>, val hidden: Set<Long>)
+
+    /**
+     * The bands between [top] and [bottom] that look different in [new] than in [old], none
+     * overlapping, or null when the whole stretch should be painted again (the strokes changed
+     * places in the pile, or an id is used twice, so they can't be told apart).
+     */
+    fun bands(old: Page, new: Page, top: Float, bottom: Float): List<Band>? {
+        val before = HashMap<Long, Int>()
+        for (i in old.strokes.indices) if (seen(old, i, top, bottom)) if (before.put(old.strokes[i].id, i) != null) return null
+        val changed = ArrayList<Band>()
+        // colours lie over each other in order; ink in one colour looks the same in any
+        var last = -1
+        val after = HashSet<Long>()
+        for (i in new.strokes.indices) {
+            if (!seen(new, i, top, bottom)) continue
+            val s = new.strokes[i]
+            if (!after.add(s.id)) return null
+            val j = before.remove(s.id)
+            if (j == null) { changed += box(new, i); continue }
+            if (Tags.INK in s.tags || s.tags[Tags.KIND] == Tags.PICTURE) { if (j < last) return null; last = j }
+            if (s.id in new.faded != s.id in old.faded || !same(old.strokes[j], s)) { changed += box(old, j); changed += box(new, i) }
+        }
+        for (j in before.values) changed += box(old, j)
+        return merge(changed, top, bottom)
+    }
+
+    /** Whether stroke [i] shows anywhere between [top] and [bottom]. */
+    private fun seen(p: Page, i: Int, top: Float, bottom: Float): Boolean {
+        val s = p.strokes[i]
+        return s.id !in p.hidden && p.bottoms[i] >= top - room(s) && p.tops[i] <= bottom + room(s) && s.points.isNotEmpty()
+    }
+
+    private fun box(p: Page, i: Int): Band {
+        val s = p.strokes[i]
+        val room = room(s)
+        return Band(s.extent[0] - room, p.tops[i] - room, s.extent[2] + room, p.bottoms[i] + room)
+    }
+
+    /** How far past its points a stroke's ink can reach: half its line at the heaviest, and the soft edge. */
+    fun room(s: InkStroke): Float = maxOf(s.width, 2f) + 3f
+
+    private fun same(a: InkStroke, b: InkStroke): Boolean =
+        a === b || a.width == b.width && a.color == b.color && samePoints(a.points, b.points) && a.tags == b.tags
+
+    private fun samePoints(a: List<InkPoint>, b: List<InkPoint>): Boolean {
+        if (a === b) return true
+        // a layout hands back the same list for ink that hasn't moved; only the few lines it draws itself are made each time
+        if (a.size != b.size || a.size > 8) return false
+        return a.indices.all { a[it].x == b[it].x && a[it].y == b[it].y && a[it].pressure == b[it].pressure }
+    }
+
+    /** Boxes one above another become one band, so nothing is painted twice. Whole px, and only between [top] and [bottom]. */
+    fun merge(boxes: List<Band>, top: Float, bottom: Float): List<Band> {
+        val out = ArrayList<Band>()
+        for (b in boxes.filter { it.bottom > top && it.top < bottom }.sortedBy { it.top }) {
+            val c = Band(floor(b.left), floor(maxOf(b.top, top)), ceil(b.right), ceil(minOf(b.bottom, bottom)))
+            val o = out.lastOrNull()
+            if (o != null && c.top <= o.bottom) out[out.lastIndex] = Band(minOf(o.left, c.left), o.top, maxOf(o.right, c.right), maxOf(o.bottom, c.bottom))
+            else out += c
+        }
+        return out
+    }
+
+    private fun floor(v: Float) = kotlin.math.floor(v)
+    private fun ceil(v: Float) = kotlin.math.ceil(v)
+}

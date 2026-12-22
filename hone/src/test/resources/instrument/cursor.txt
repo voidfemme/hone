@@ -1,0 +1,26 @@
+cue LIFT
+== taken out: B/B at 330.0,550.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+cursorOn 660.0,1131.5
+cue CURSOR
+== the dot tapped: the cursor: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+cursorDrag 900.0,788.2
+== the cursor carried: CURSOR/B at 450.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+cursorHold 900.0,730.0
+== the cursor held: CURSOR/B at 450.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+cursorOff
+cue CURSOR
+== the cursor tapped: the apparatus again: A/A at 335.0,588.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+cursorOn 670.0,1208.1
+cue CURSOR
+== the cursor once more: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+cursorHome
+cue CURSOR
+cue SET_DOWN
+== carried home: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+cue LIFT
+== taken out: B/B at 330.0,550.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+cue CURSOR
+== in a text field: CURSOR/B at 104.0,1015.1 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+== the field's caret moved: CURSOR/B at 163.7,1015.1 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+cue CURSOR
+== the field gone: B/B at 330.0,550.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false

@@ -1,0 +1,4834 @@
+package dev.voidfemme.hone
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PointF
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import dev.voidfemme.hone.core.Binding
+import dev.voidfemme.hone.core.Box
+import dev.voidfemme.hone.core.CellAlign
+import dev.voidfemme.hone.core.ControlKind
+import dev.voidfemme.hone.core.ControlMath
+import dev.voidfemme.hone.core.Dashes
+import dev.voidfemme.hone.core.Doc
+import dev.voidfemme.hone.core.DocBox
+import dev.voidfemme.hone.core.DocControl
+import dev.voidfemme.hone.core.DocFigure
+import dev.voidfemme.hone.core.DocFrame
+import dev.voidfemme.hone.core.DocItem
+import dev.voidfemme.hone.core.DocMeta
+import dev.voidfemme.hone.core.DocTable
+import dev.voidfemme.hone.core.DocTags
+import dev.voidfemme.hone.core.DocWord
+import dev.voidfemme.hone.core.DocWrite
+import dev.voidfemme.hone.core.Flow
+import dev.voidfemme.hone.core.FlowCache
+import dev.voidfemme.hone.core.FlowResult
+import dev.voidfemme.hone.core.FlowSettings
+import dev.voidfemme.hone.core.Gestures
+import dev.voidfemme.hone.core.Heading
+import dev.voidfemme.hone.core.HeldWords
+import dev.voidfemme.hone.core.HexColor
+import dev.voidfemme.hone.core.JoinDrawings
+import dev.voidfemme.hone.core.Layered
+import dev.voidfemme.hone.core.Layers
+import dev.voidfemme.hone.core.Links
+import dev.voidfemme.hone.core.Lists
+import dev.voidfemme.hone.core.MAX_INDENT
+import dev.voidfemme.hone.core.Marks
+import dev.voidfemme.hone.core.PageFlow
+import dev.voidfemme.hone.core.PageSetup
+import dev.voidfemme.hone.core.PageValues
+import dev.voidfemme.hone.core.PagedResult
+import dev.voidfemme.hone.core.Paragraph
+import dev.voidfemme.hone.core.Placed
+import dev.voidfemme.hone.core.QuoteMarks
+import dev.voidfemme.hone.core.Styling
+import dev.voidfemme.hone.core.TableGrid
+import dev.voidfemme.hone.core.Tables
+import dev.voidfemme.hone.core.Tags
+import dev.voidfemme.hone.core.TypedText
+import dev.voidfemme.hone.core.Typing
+import dev.voidfemme.hone.core.Underlines
+import dev.voidfemme.hone.core.ValueSpec
+import dev.voidfemme.hone.core.Where
+import dev.voidfemme.hone.core.WordStyle
+import dev.voidfemme.hone.core.WordText
+import dev.voidfemme.hone.core.Wrap
+import dev.voidfemme.hone.core.addFrame
+import dev.voidfemme.hone.core.addLayer
+import dev.voidfemme.hone.core.apparatus.Calipers
+import dev.voidfemme.hone.core.apparatus.ChainPivot
+import dev.voidfemme.hone.core.apparatus.LengthUnit
+import dev.voidfemme.hone.core.apparatus.Speed
+import dev.voidfemme.hone.core.attachMarks
+import dev.voidfemme.hone.core.changesLocked
+import dev.voidfemme.hone.core.control
+import dev.voidfemme.hone.core.controlMovable
+import dev.voidfemme.hone.core.corrected
+import dev.voidfemme.hone.core.fixFrames
+import dev.voidfemme.hone.core.frameItems
+import dev.voidfemme.hone.core.frameOf
+import dev.voidfemme.hone.core.headings
+import dev.voidfemme.hone.core.holderOf
+import dev.voidfemme.hone.core.inDrawOrder
+import dev.voidfemme.hone.core.inReadingOrder
+import dev.voidfemme.hone.core.inkBox
+import dev.voidfemme.hone.core.isEditable
+import dev.voidfemme.hone.core.isMade
+import dev.voidfemme.hone.core.layer
+import dev.voidfemme.hone.core.layerIndex
+import dev.voidfemme.hone.core.layerOf
+import dev.voidfemme.hone.core.layerOfControl
+import dev.voidfemme.hone.core.layers
+import dev.voidfemme.hone.core.mergeDown
+import dev.voidfemme.hone.core.moveBoxTo
+import dev.voidfemme.hone.core.moveControl
+import dev.voidfemme.hone.core.moveFrame
+import dev.voidfemme.hone.core.newItemLayer
+import dev.voidfemme.hone.core.newLayerName
+import dev.voidfemme.hone.core.removeControl
+import dev.voidfemme.hone.core.removeLayer
+import dev.voidfemme.hone.core.renameLayer
+import dev.voidfemme.hone.core.resizeFrame
+import dev.voidfemme.hone.core.setLayerLocked
+import dev.voidfemme.hone.core.setLayerVisible
+import dev.voidfemme.hone.core.shiftLayer
+import dev.voidfemme.hone.core.shownControls
+import dev.voidfemme.hone.core.stack
+import dev.voidfemme.hone.core.steadyMetrics
+import dev.voidfemme.hone.core.tagsToStyles
+import dev.voidfemme.hone.core.textWritable
+import dev.voidfemme.hone.core.tidyStrayMarks
+import dev.voidfemme.hone.core.title
+import dev.voidfemme.hone.core.toBack
+import dev.voidfemme.hone.core.toFlowing
+import dev.voidfemme.hone.core.toFront
+import dev.voidfemme.hone.core.toLayer
+import dev.voidfemme.hone.core.toMarkdown
+import dev.voidfemme.hone.core.toNewFrame
+import dev.voidfemme.hone.core.toPageLayout
+import dev.voidfemme.hone.core.toPlainTextWithTags
+import dev.voidfemme.hone.core.toSvg
+import dev.voidfemme.hone.core.todos
+import dev.voidfemme.hone.core.touchable
+import dev.voidfemme.hone.core.untouchableKeys
+import dev.voidfemme.hone.core.updateControl
+import dev.voidfemme.hone.core.value
+import dev.voidfemme.hone.core.vecs
+import dev.voidfemme.hone.core.withControl
+import dev.voidfemme.hone.core.withDrawingLayer
+import dev.voidfemme.hone.core.withJoined
+import dev.voidfemme.hone.core.withSplit
+import dev.voidfemme.hone.core.withValue
+import dev.voidfemme.hone.core.withoutHidden
+import dev.voidfemme.ink.InkCanvas
+import dev.voidfemme.ink.InkListener
+import dev.voidfemme.ink.InkStroke
+
+/** A mark drawn with the pen that a host may take as something other than ink. */
+enum class InkMark { RETURN, UP, DOWN }
+
+/**
+ * One document on screen, with nothing around it: the page and everything that can be done to
+ * it. A word processor for your handwriting. Each document is paragraphs of your words, flowing
+ * to the screen's width; write anywhere and the ink joins the flow where you wrote it. Your ink
+ * is kept as you wrote it; cleanup, sizes and repairs are views over it you can change or turn off.
+ *
+ * It has no interface of its own. Three views are put on screen by whoever makes it: [surface]
+ * (the page: paper, ink, words, placed controls), and over it, both as large as the window,
+ * [pivots] and then [apparatus]. The pen writes on [surface]; the apparatus and the pivots
+ * handle their own touches. Everything else is an operation here, for a [Host] to offer in
+ * whatever way it likes: nothing in this class decides how a person asks for it.
+ *
+ * Call [open] once, after the views are in a window, then [resumed], [paused], [lowMemory] and
+ * [closed] from the activity. Make it in the activity's onCreate (it registers for results).
+ */
+class HonePage(val activity: ComponentActivity, val host: Host) {
+
+    /** What the page asks of, and tells, whatever is around it. Everything has a default. */
+    interface Host {
+        /** A short sentence about what just happened, or why nothing did. */
+        fun say(text: String) {}
+        /** The view in whose bounds the folded apparatus is kept; null while there is none. */
+        fun storage(): View? = null
+        /** The view that new pivots are taken from; null while there is none. */
+        fun supply(): View? = null
+        /** The view a pivot is put away over; null while there is none. */
+        fun pivotReturn(): View? = null
+        /** Something the host may show changed: the document, mode, caret, selection, table, a rewrite. */
+        fun changed() {}
+        /** The page was drawn again: scrolled, laid out, or a word went in. */
+        fun shown() {}
+        /** A job that was asked for is running ([label] says what), or over (null). Input to the page should wait. */
+        fun busy(label: String?) {}
+        /** Quiet background work (cleanup, reading) is running, or not. */
+        fun working(on: Boolean) {}
+        /** Whether the stroke just drawn is a drawing although the mode is writing. [penButton]: the pen's button was down. */
+        fun drawsNow(penButton: Boolean): Boolean = false
+        /** Whether [mark] is looked for at all in what is written. */
+        fun wantsMark(mark: InkMark): Boolean = false
+        /** [mark] was drawn at [at] (the page's px). True: it's dealt with. False: it goes in as ink. */
+        fun drew(mark: InkMark, at: RectF): Boolean = false
+        /** Letters that can't be written yet, because no sample of them has been. */
+        fun lettersMissing(letters: Set<Char>) { say("Not in your letters yet: " + letters.joinToString(" ")) }
+        /** The apparatus's red dot held still at [at] ([HonePage.apparatus]'s px). */
+        fun apparatusHeld(at: PointF) {}
+        /** The folded apparatus tapped. */
+        fun foldedTapped() {}
+        /** The calipers' reading tapped. */
+        fun readingTapped() {}
+        /** The cursor held still at [at] (the page's px). */
+        fun cursorHeld(at: PointF) {}
+        /** The number of a linked pivot tapped ([HonePage.setSpeed] sets it). */
+        fun speedTapped(p: ChainPivot) {}
+        /** The cursor in a text field held or pulled taller: the field's new text size, px. */
+        fun fieldTextSize(field: EditText, px: Float) {}
+        /** Whether the apparatus may be the page's cursor now (not while something covers the page). */
+        fun cursorAllowed(): Boolean = true
+        /** A placed control that isn't bound to anything was tapped. */
+        fun unboundTapped(control: Long) {}
+        /** A text to hand on (export): offered to other apps, or whatever fits. */
+        fun send(title: String, text: String, mime: String) {}
+    }
+
+    // ======================================================================
+    // state
+    // ======================================================================
+
+    private var doc: Doc = Doc.empty("doc-000001")
+    /** The document being opened (read on the documents' thread): until it arrives nothing is saved, edited or added. */
+    private var loading: String? = null
+    /** A document whose file couldn't be read: never written over. */
+    private var unreadable: String? = null
+    private var canvas: InkCanvas? = null
+    private lateinit var penFrame: PenFrame
+    private lateinit var paper: PaperView
+    private lateinit var wordLayer: WordLayer
+    /** Sliders, switches and the like placed on the page (over the words). */
+    private lateinit var controlLayer: ControlLayer
+    /** While a control is used or moved: the document before, for Undo once it's let go. */
+    private var controlBefore: Doc? = null
+    /** Page values set by a slider still being dragged (they go into the document when it's let go). */
+    private val draggedValues = HashMap<String, String>()
+
+    /**
+     * The layer new drawings (and words written while Text is locked) go in, when it can
+     * take them; otherwise the top layer that can ([newItemLayer]). Kept while the app runs,
+     * not in the document.
+     */
+    var activeLayer = dev.voidfemme.hone.core.Layers.DRAWINGS
+
+    /** Ink copied (by paragraph), for pasting; whether it began at a paragraph's start; how many words. */
+    private class InkClip(val paragraphs: List<List<DocItem>>, val startsParagraph: Boolean, val words: Int)
+
+    enum class Mode { PEN, DOODLE }
+
+    /** What the pen does: write, or draw. */
+    var mode = Mode.PEN
+        private set
+    /** The tidied page, or your ink as written. */
+    var showClean = true
+        private set
+    private var peeking = false
+    private var composing = false
+    /** How far the document is scrolled, and how tall it is, px. */
+    private var scroll = 0f
+    private var docHeight = 0f
+    /** The layout on screen now: where every word and drawing landed. */
+    private var lastFlow: FlowResult? = null
+    /** [lastFlow] without what's on locked or hidden layers: where the pen looks for words, lines and cells to write into. */
+    private var touchFlow: FlowResult? = null
+    private var untouchable: Set<String> = emptySet()
+    private var untouchableFor: Doc? = null
+    private var shownDocCache: Doc? = null
+    private var shownDocFor: Doc? = null
+
+    /** Where something new goes now: [activeLayer] if it's usable, else the top usable layer (null: place() adds one). */
+    private fun newBlockLayer(): Int? = doc.newItemLayer(activeLayer)
+
+    /** The document as shown: without its hidden layers (the same document when none is hidden). */
+    private fun shownDoc(): Doc {
+        if (shownDocFor !== doc) { shownDocFor = doc; shownDocCache = doc.withoutHidden() }
+        return shownDocCache ?: doc
+    }
+
+    /** Where new words go in, if the caret has been put somewhere; otherwise after the last word. */
+    private var caret: Where? = null
+
+    /**
+     * Returns written with nothing after them yet: the next words start a new paragraph,
+     * with one empty line above it for each return past the first.
+     */
+    private var returns = 0
+    /** Ink written since the last pause, still where you wrote it (screen coordinates). */
+    private val pending = ArrayList<InkStroke>()
+
+    /**
+     * Writing already finished (each piece ended by a short pause), held on screen where
+     * you wrote it until its dots and crosses are in: the oldest piece goes in once more
+     * than Prefs.holdWords wait, all of them after a longer pause ([HeldWords]).
+     */
+    private val held = ArrayList<MutableList<InkStroke>>()
+
+    private fun heldInk(): List<InkStroke> = if (held.isEmpty()) emptyList() else held.flatten()
+
+    /** While re-writing a selection: the words being replaced. */
+    var rewriting: Set<Long>? = null
+        private set
+
+    /** Dragging a selection: how far it has moved. */
+    private var dragOffset: Pair<Float, Float>? = null
+    private var cleaned: Engine.CleanResult? = null
+    private var cleanedFor: Doc? = null
+    private var cleanGen = 0
+    private var reading = false
+    /** Recently cleaned documents (the exact version), so switching back needs no waiting. */
+    private val recent = LinkedHashMap<String, Pair<Doc, Engine.CleanResult>>()
+    private var bgJobs = 0
+    private val handler = Handler(Looper.getMainLooper())
+    private val undo = ArrayDeque<Doc>()
+    private var replay: Runnable? = null
+    private val saveTask = Runnable { save() }
+    private val cleanTask = Runnable { requestClean() }
+    private val readTask = Runnable { requestRead(manual = false) }
+    private val commitTask = Runnable { commitPending() }
+    private val settleTask = Runnable { settlePending() }
+    private val prefs = Prefs(activity)
+    private val engine: Engine
+    /** Runs one job at a time; the host hears of it. */
+    private val busy = Busy { host.busy(it) }
+    /** The page: paper, ink, words and placed controls. Views added on top of its children sit over the page. */
+    val surface: PalmGuard
+    /** The Hone apparatus: folded in storage, the instrument on the page, or the cursor. As large as the window. */
+    lateinit var apparatus: ApparatusLayer
+        private set
+    /** The chained pivots. As large as the window, just under the apparatus. */
+    lateinit var pivots: PivotLayer
+        private set
+
+    val settings: Prefs get() = prefs
+    val library: Engine get() = engine
+    /** The document as it is now. */
+    val document: Doc get() = doc
+    /** Ink written that isn't in the document yet. */
+    val waiting: Boolean get() = pending.isNotEmpty() || held.isNotEmpty()
+
+    /** Opens document [id], or the root document. With [word], that word is brought into view. */
+    fun open(id: String? = null, word: Long? = null) {
+        val first = id ?: rootId(docIds())
+        jumpTo = word
+        penFrame.post { loadDoc(first) }
+    }
+
+    private fun say(s: String) = host.say(s)
+
+    /** Something shown outside the page may have changed. */
+    private fun stateChanged() {
+        syncCursor()
+        if (::apparatus.isInitialized) apparatus.invalidate()   // the calipers' guides are for what's selected
+        host.changed()
+    }
+
+    // ======================================================================
+    // letter size, settings, controls
+    // ======================================================================
+
+    /** Grid mode on or off: words on an even grid; letters in even cells too, unless you'd set how much. */
+    fun setGrid(on: Boolean) {
+        prefs.gridMode = on
+        val t = prefs.tuning
+        if (on && t.cleanup.monospace == 0.0) prefs.tuning = t.copy(cleanup = t.cleanup.copy(monospace = 1.0))
+        if (!on) prefs.tuning = t.copy(cleanup = t.cleanup.copy(monospace = 0.0))
+        tuningChanged()
+        docChanged()
+        say(if (on) "Grid mode: words on an even grid" else "Grid mode off")
+    }
+
+    /** The letter size, live: the page and the cursor (whose height is the text's) follow. */
+    fun letterSize(dp: Float) {
+        if (doc.meta.page != null) return say("On paper, the paper sets the letter size")
+        val v = (Math.round(dp * 2f) / 2f).coerceIn(4f, 48f)
+        if (v == prefs.docXhDp) return
+        prefs.docXhDp = v
+        display()
+    }
+
+    /** The cursor stretched taller or shorter by [ratio] of its height when the stretch began. */
+    private var stretchFrom: Float? = null
+
+    private fun stretchCursor(ratio: Float, done: Boolean) {
+        val from = stretchFrom ?: prefs.docXhDp.also { stretchFrom = it }
+        letterSize(from * ratio)
+        // on paper nothing changed (letterSize said why): don't say a size was set
+        if (done) { stretchFrom = null; if (doc.meta.page == null) say("Letter size ${String.format(java.util.Locale.ROOT, "%.0f dp", prefs.docXhDp)}") }
+    }
+
+    /** After settings changed (saved, or set by a control): what they touch follows. [final]: the heavy parts too. */
+    private fun settingsApplied(fx: Set<Settings.Effect>, final: Boolean) {
+        if (final) {
+            if (Settings.Effect.CLEANUP in fx) tuningChanged()
+            if (Settings.Effect.PALM in fx) {
+                surface.guarding = prefs.palmGuard
+                surface.palmMm = prefs.palmMm
+            }
+            if (Settings.Effect.RENDERER in fx) makeCanvas(prefs.backend)
+            if (Settings.Effect.TIMING in fx) Perf.enabled = prefs.perfLog
+            if (Settings.Effect.CACHE in fx) engine.cacheSettingsChanged()
+        }
+        if (Settings.Effect.CLEANUP in fx) gridCellCache = null
+        apparatus.inkColour = penColour(Mode.DOODLE)
+        apparatus.inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
+        apparatus.engine.wallReleasePull = prefs.wallPullDp
+        apparatus.engine.caliperSnap = prefs.caliperSnapDp
+        apparatus.cursorMinDp = prefs.cursorMinDp
+        apparatus.blink = prefs.cursorBlink
+        apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
+        if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth }
+        feel?.let { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
+        canvas?.color = penColour(mode)
+        if (Settings.Effect.LAYOUT in fx) docChanged()
+    }
+
+    /** One setting set to [value]; [done] false while it is still being changed (a slider moving). Null, or what was wrong. */
+    fun set(key: String, value: String, done: Boolean = true): String? {
+        Settings.set(prefs, key, value)?.let { return it }
+        val fx = Settings.setting(key)?.let { setOf(it.effect) }.orEmpty()
+        settingsApplied(fx, final = done)
+        display()
+        return null
+    }
+
+    /** What setting [key] is now, as written. */
+    fun get(key: String): String? = Settings.value(prefs, key)
+
+    /** The theme's colours and measures, set and kept. */
+    fun setTheme(t: Theme) {
+        Ui.theme = t; prefs.theme = t
+        themeChanged()
+    }
+
+    /** The day or the night theme. */
+    fun setNight(on: Boolean) = setTheme(if (on) Theme.BAUHAUS_NIGHT else Theme.BAUHAUS)
+
+    private fun pageControls() = ControlLayer(activity).apply {
+        onSet = { s, v, done -> setControl(s.control, v, done) }
+        onUnbound = { s -> host.unboundTapped(s.id) }
+    }
+
+    /** What a setting's value can be. */
+    private fun settingSpec(key: String): ValueSpec = Settings.setting(key)?.spec ?: ValueSpec.Text
+
+    /** What a control's value can be: its setting's, or for a page value its own (or the usual for its kind). */
+    private fun controlSpec(c: DocControl): ValueSpec = when (val b = c.bind) {
+        is Binding.Setting -> settingSpec(b.key)
+        is Binding.PageValue -> c.spec ?: DocControl.defaultSpec(c.kind)
+        else -> c.spec ?: ValueSpec.Text
+    }
+
+    /** A control's value now, as written; null when it isn't bound to anything it can read. */
+    private fun controlRaw(c: DocControl, spec: ValueSpec): String? = when (val b = c.bind) {
+        is Binding.Setting -> Settings.value(prefs, b.key)
+        is Binding.PageValue -> draggedValues[b.name] ?: doc.value(b.name) ?: ControlMath.fitted(spec, null)
+        else -> null
+    }
+
+    /** Where a control is on screen (the word layer's px) in layout [l]: like a free block, from the margin or its page's corner. */
+    private fun controlRect(c: DocControl, l: Laid): RectF {
+        val X = l.settings.xHeight
+        val pg = l.pages
+        val left = if (pg != null) pg.sheetLeft + c.x * X else l.settings.originX + l.settings.margin * X + c.x * X
+        val top = if (pg != null) pg.breaks.pageTop(c.page) + c.y * X else l.settings.originY + l.settings.top + c.y * X
+        val w = maxOf(c.width * X, Ui.dp(activity, ControlLayer.minWidthDp(c.kind)).toDouble())
+        val t = (top - scroll).toFloat()
+        return RectF(left.toFloat(), t, (left + w).toFloat(), t + Ui.dp(activity, ControlLayer.HEIGHT_DP))
+    }
+
+    /** A spot on screen (the word layer's px) as where a control's top-left corner goes: (page, letters across, letters down). */
+    private fun controlSpot(x: Float, y: Float, l: Laid): Triple<Int, Double, Double> {
+        val X = l.settings.xHeight
+        l.pages?.let { pg -> return pg.onPage(x.toDouble(), (y + scroll).toDouble()) }
+        return Triple(0, (x - l.settings.originX - l.settings.margin * X) / X, (y + scroll - l.settings.originY - l.settings.top) / X)
+    }
+
+    /** The controls as they are now, where the layout [l] puts them. */
+    private fun refreshControls(l: Laid? = laid) {
+        if (!::controlLayer.isInitialized || l == null) return
+        val shown = doc.shownControls()
+        controlLayer.controls = shown.map { c ->
+            val spec = controlSpec(c)
+            ControlLayer.Shown(c, controlRect(c, l), spec, controlRaw(c, spec), c.title(), doc.controlMovable(c.id))
+        }
+        val sel = controlLayer.selected
+        if (sel != null && shown.none { it.id == sel }) controlLayer.selected = null
+    }
+
+    /** A control set by hand to [v]; [done] when it is let go. */
+    private fun setControl(c: DocControl, v: String, done: Boolean) {
+        when (val b = c.bind) {
+            is Binding.Setting -> {
+                val wrong = Settings.set(prefs, b.key, v)
+                val fx = Settings.setting(b.key)?.let { setOf(it.effect) }.orEmpty()
+                settingsApplied(fx, final = done)
+                if (wrong != null) say(wrong)
+                else if (done) say("${b.key} = ${Settings.value(prefs, b.key)}")
+                if (Settings.Effect.LAYOUT in fx || Settings.Effect.CLEANUP in fx) display() else refreshControls()
+            }
+            is Binding.PageValue -> {
+                draggedValues[b.name] = v
+                if (done) {
+                    draggedValues.clear()
+                    if (doc.value(b.name) != v) edit { doc = doc.withValue(b.name, v) }
+                    say("${b.name} = $v")
+                }
+                refreshControls()
+            }
+            else -> Unit
+        }
+    }
+
+    /** A new control of [kind]: at (x, y) on screen (word layer px), or by the cursor, or a third of the way down. */
+    fun placeControl(kind: ControlKind, x: Float? = null, y: Float? = null): Long? {
+        val l = laid ?: return null
+        commitPending()
+        val X = l.settings.xHeight.toFloat()
+        val px = x ?: wordLayer.caret?.left ?: (l.settings.margin * X).toFloat()
+        val py = y ?: wordLayer.caret?.let { it.bottom + Ui.dp(activity, 8f) } ?: (wordLayer.height / 3f)
+        val (page, cx, cy) = controlSpot(px, py, l)
+        val c = DocControl(Doc.newId(), kind, Binding.None, maxOf(-l.settings.margin, cx), cy, DocControl.defaultWidth(kind), page)
+        val before = doc
+        edit { doc = doc.withControl(c, newBlockLayer()) }
+        if (doc === before || doc.control(c.id) == null) return null
+        Perf.input("control_place", "kind" to kind.word)
+        return c.id
+    }
+
+    /** Moves control [id] by (dx, dy) px from where it was when the drag began. */
+    fun moveControlBy(id: Long, dx: Float, dy: Float, done: Boolean) {
+        val l = laid ?: return
+        val base = controlBefore ?: doc.also { controlBefore = it }
+        val c = base.control(id) ?: return
+        val r = controlRect(c, l)
+        val (page, x, y) = controlSpot(r.left + dx, r.top + dy, l)
+        doc = base.moveControl(id, page, maxOf(-l.settings.margin, x), y)
+        refreshControls(l)
+        if (done) finishControlChange()
+    }
+
+    /** Stretches control [id] wider or narrower by dw px. */
+    fun stretchControl(id: Long, dw: Float, done: Boolean) {
+        val l = laid ?: return
+        val base = controlBefore ?: doc.also { controlBefore = it }
+        val c = base.control(id) ?: return
+        val X = l.settings.xHeight
+        val minW = Ui.dp(activity, ControlLayer.minWidthDp(c.kind)) / X
+        doc = base.updateControl(id) { it.copy(width = maxOf(minW, it.width + dw / X)) }
+        refreshControls(l)
+        if (done) finishControlChange()
+    }
+
+    /** A move or stretch let go: one step of Undo, and saved. */
+    private fun finishControlChange() {
+        val before = controlBefore ?: return
+        controlBefore = null
+        if (before === doc) return
+        val after = doc
+        doc = before
+        edit { doc = after }
+    }
+
+    /** The control marked as the one being worked on (framed), if any. */
+    var selectedControl: Long?
+        get() = controlLayer.selected
+        set(v) { controlLayer.selected = v; stateChanged() }
+
+    /** The control under ([x], [y]) on the page, or null. */
+    fun controlAt(x: Float, y: Float): Long? = controlLayer.at(x, y)?.id
+
+    /** Names a control can be bound to on this page (values already there), and a fresh one. */
+    fun pageValueNames(): List<String> = (doc.meta.values.keys + doc.controls.mapNotNull { (it.bind as? Binding.PageValue)?.name }).distinct().sorted()
+    fun freshValueName(): String? = PageValues.freshName(doc)
+
+    /** What control [id] sets: a value on this page, or a setting. */
+    fun bindControl(id: Long, b: Binding) {
+        if (doc.control(id) == null) return
+        if (!doc.controlMovable(id)) return say("That control is on a locked layer. Unlock it to change what it sets.")
+        edit {
+            doc = doc.updateControl(id) { old ->
+                val spec = when (b) { is Binding.Setting -> settingSpec(b.key); else -> old.spec ?: DocControl.defaultSpec(old.kind) }
+                // a kind that can't show it becomes one that can
+                val kind = if (spec.fits(old.kind)) old.kind else spec.bestKind()
+                old.copy(bind = b, kind = kind, spec = if (b is Binding.PageValue) (old.spec ?: DocControl.defaultSpec(kind)) else old.spec)
+            }
+        }
+    }
+
+    /** The kinds control [id] can be, for what it sets. */
+    fun controlKinds(id: Long): List<ControlKind> {
+        val c = doc.control(id) ?: return emptyList()
+        val spec = controlSpec(c)
+        return ControlKind.entries.filter { spec.fits(it) || c.bind == Binding.None }
+    }
+
+    fun setControlKind(id: Long, k: ControlKind) = edit {
+        doc = doc.updateControl(id) { it.copy(kind = k, width = maxOf(it.width, DocControl.defaultWidth(k) * 0.6)) }
+    }
+
+    /** Control [id] called [name]. Renaming a page value renames it for every control that shows it. Empty: the usual name. */
+    fun nameControl(id: Long, name: String) {
+        val c = doc.control(id) ?: return
+        val page = c.bind as? Binding.PageValue
+        val text = name.trim()
+        edit {
+            if (page != null && text.isNotEmpty()) {
+                val to = PageValues.cleanName(text).ifEmpty { page.name }
+                val v = doc.value(page.name)
+                val vals = LinkedHashMap<String, String>()
+                for ((k, x) in doc.meta.values) vals[if (k == page.name) to else k] = x
+                if (v == null) vals.remove(to)
+                doc = doc.copy(meta = doc.meta.copy(values = vals), controls = doc.controls.map { o ->
+                    if ((o.bind as? Binding.PageValue)?.name == page.name) o.copy(bind = Binding.PageValue(to), label = null) else o
+                })
+            } else doc = doc.updateControl(id) { it.copy(label = text.ifEmpty { null }) }
+        }
+    }
+
+    /** A page value's range or choices as text: "0 to 10", "0 to 1 by 0.05", "on | off", "sine | square | saw". */
+    fun controlRange(id: Long): String = doc.control(id)?.let { ControlMath.describe(controlSpec(it)) } ?: ""
+
+    /** Sets what [controlRange] reads. False if [text] isn't a range or choices. */
+    fun setControlRange(id: Long, text: String): Boolean {
+        val c = doc.control(id) ?: return false
+        val s = ControlMath.parseSpec(text) ?: return false
+        edit {
+            doc = doc.updateControl(id) { it.copy(spec = s, kind = if (s.fits(it.kind)) it.kind else s.bestKind()) }
+            // the value moves into the new range
+            (c.bind as? Binding.PageValue)?.let { b -> doc = doc.withValue(b.name, ControlMath.fitted(s, doc.value(b.name))) }
+        }
+        return true
+    }
+
+    fun setControlLayer(id: Long, layer: Int) {
+        val c = doc.control(id) ?: return
+        if (doc.layerOfControl(c) == layer) return
+        edit { doc = doc.updateControl(id) { it.copy(layer = layer, z = (doc.controls.filter { o -> doc.layerOfControl(o) == layer }.maxOfOrNull { o -> o.z } ?: 0) + 1) } }
+    }
+
+    fun deleteControl(id: Long) = edit { doc = doc.removeControl(id) }
+
+    // ======================================================================
+    // the apparatus and the pivots on the page
+    // ======================================================================
+
+    /** The apparatus follows the caret: when there is one it's the cursor, when it goes the apparatus goes home. */
+    private fun syncCursor() {
+        if (::apparatus.isInitialized) apparatus.caretChanged(caret != null)
+    }
+
+    /** Where [v] is inside the apparatus layer, px. */
+    private fun rectIn(v: View): RectF {
+        val a = IntArray(2); v.getLocationInWindow(a)
+        val b = IntArray(2); apparatus.getLocationInWindow(b)
+        val l = (a[0] - b[0]).toFloat(); val t = (a[1] - b[1]).toFloat()
+        return RectF(l, t, l + v.width, t + v.height)
+    }
+
+    /** The words and drawings the selection's ends can go to, in reading order. */
+    private fun inReadingOrder() = wordLayer.words.filter { it.key !in wordLayer.passThrough }
+        .sortedWith(compareBy<ShownWord>({ it.line }, { it.box.left }))
+
+    /** The two ends of the selected text on the page, for the cursor's two halves; null when none is selected. */
+    private fun selectionEnds(): ApparatusLayer.SelectionEnds? {
+        val keys = wordLayer.selected
+        if (keys.isEmpty() || rewriting != null || dragOffset != null) return null
+        // text only: a drawing picked on its own is not a text selection
+        if (keys.none { doc.wordByKey(it) != null }) return null
+        val picked = inReadingOrder().filter { it.key in keys }
+        val first = picked.firstOrNull() ?: return null
+        val last = picked.last()
+        val page = rectIn(wordLayer)
+        fun end(w: ShownWord, x: Float): RectF? {
+            val row = wordLayer.words.filter { it.line == w.line }
+            val top = row.minOf { it.box.top }
+            val bottom = row.maxOf { it.box.bottom }
+            if (bottom < 0f || top > wordLayer.height) return null
+            return RectF(page.left + x, page.top + top, page.left + x, page.top + bottom)
+        }
+        return ApparatusLayer.SelectionEnds(end(first, first.box.left - 6f), end(last, last.box.right + 6f))
+    }
+
+    /** While a half of the cursor is dragged: the word at the other end of the selection, which stays. */
+    private var selectionAnchor: String? = null
+
+    /** A half of the cursor dragged to [p] (the page's px): the selection runs from there to the other end. */
+    private fun dragSelectionEnd(start: Boolean, p: android.graphics.PointF, done: Boolean) {
+        val order = inReadingOrder()
+        val picked = order.filter { it.key in wordLayer.selected }
+        val anchor = selectionAnchor ?: (if (start) picked.lastOrNull() else picked.firstOrNull())?.key
+        selectionAnchor = if (done) null else anchor
+        val j = order.indexOfFirst { it.key == anchor }
+        // the line counts for more than the distance along it
+        val i = order.indices.minByOrNull { k ->
+            val b = order[k].box
+            val dx = maxOf(b.left - p.x, 0f, p.x - b.right)
+            val dy = maxOf(b.top - p.y, 0f, p.y - b.bottom)
+            dx + 4f * dy
+        } ?: return
+        if (j < 0) return
+        val next = order.subList(minOf(i, j), maxOf(i, j) + 1).mapTo(HashSet()) { it.key }
+        if (next != wordLayer.selected) wordLayer.selected = next
+    }
+
+    /** From the apparatus layer's px to the page's (the word layer's). */
+    private fun toPage(p: android.graphics.PointF): android.graphics.PointF {
+        val r = rectIn(wordLayer)
+        return android.graphics.PointF(p.x - r.left, p.y - r.top)
+    }
+
+    private fun apparatusLayer() = ApparatusLayer(activity).apply {
+        pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
+        storageRect = { host.storage()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
+        caretRect = {
+            if (!host.cursorAllowed()) null else wordLayer.caret?.let { c ->
+                val r = rectIn(wordLayer)
+                // never shorter than a line of the page's writing
+                val min = 2.2f * docXf()
+                val h = maxOf(c.height(), min)
+                val top = c.centerY() - h / 2f
+                RectF(c.left + r.left, top + r.top, c.left + r.left, top + h + r.top)
+            }
+        }
+        onCursorOn = { at ->
+            val p = toPage(at)
+            if (caret == null) {
+                if (p.y >= 0 && p.y <= wordLayer.height) dropCaret(p.x, p.y, true) else caretAtEnd()
+            }
+            if (caret == null) say("Nothing to put the cursor in yet: write something first")
+        }
+        onCursorOff = { removeCaret() }
+        onCursorHome = { removeCaret() }
+        onCursorDrag = { at, done -> val p = toPage(at); if (p.y >= 0 || done) dropCaret(p.x, p.y, done) }
+        onCursorHold = { at -> host.cursorHeld(toPage(at)) }
+        onCursorStretch = { ratio, done -> stretchCursor(ratio, done) }
+        pageSelection = { selectionEnds() }
+        onSelectionDrag = { start, at, done -> dragSelectionEnd(start, toPage(at), done) }
+        hostCursor = { host.cursorAllowed() }
+        onFieldTextSize = { f, px -> host.fieldTextSize(f, px) }
+        onInk = { pts -> apparatusStroke(pts) }
+        snapLines = { at, r -> compassSnap(at, r) }
+        engine.caliperTargets = { caliperTargets() }
+        // the calipers read tip to tip (the red tips under the legs), in px, cm and inches
+        outerJaws = true
+        measure = { a, b -> Calipers.reading(kotlin.math.hypot(b.x - a.x, b.y - a.y).toDouble(), mmPerPx()) }
+        onReadoutTap = { host.readingTapped() }
+        onFoldedTap = { host.foldedTapped() }
+        onApparatusHold = { at -> host.apparatusHeld(at) }
+        inkColour = penColour(Mode.DOODLE)
+        inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
+    }
+
+    /**
+     * Chained pivots: the pen on their rails draws one smooth compound curve, handed from rail
+     * to rail at the meetings. Its lines go into the document the same way as the apparatus's.
+     */
+    private fun pivotLayer() = PivotLayer(activity).apply {
+        pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
+        supplyRect = { host.supply()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
+        storageArea = { host.pivotReturn()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
+        onInk = { pts -> apparatusStroke(pts) }
+        onSay = { s -> say(s) }
+        // the apparatus is one more pivot: on a wall, between walls, or as a compass
+        hostRail = { apparatus.engine.chainRail() }
+        hostDot = { apparatus.engine.pinDot() }
+        hostTurned = { apparatus.engine.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE }
+        // the pen on the circle of an apparatus that leads gears turns them, rather than its own arrow
+        apparatus.penIsPivots = { at -> leadsUnder(at) }
+        onLines = { parts -> apparatusLines(parts) }
+        onNumberTap = { p -> host.speedTapped(p) }
+        feel = Feel(activity, this).also { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
+        onCue = { c -> feel?.cue(c) }
+        onRing = { n -> feel?.hum(n) }
+        apparatus.onCue = { c -> feel?.cue(c) }
+        hostShowsRail = { apparatus.engine.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && apparatus.engine.compass }
+        apparatus.onFrame = { apparatusMoved() }
+        inkColour = penColour(Mode.DOODLE)
+        inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
+    }
+
+    /** The apparatus's and the pivots' sounds and vibration. */
+    private var feel: Feel? = null
+
+    /** A linked pivot's speed as typed: a fraction or a decimal (5/3, 1.618, -2), 0.01 to 100. False if it isn't one. */
+    fun setSpeed(p: ChainPivot, text: String): Boolean {
+        val t = Speed.parse(text) ?: return false
+        pivots.typeSpeed(p, t)
+        return true
+    }
+
+    // ---------- the calipers: reading, exact width, a picture under the legs ----------
+
+    /** The unit a bare typed number is in; the last one used. */
+    var caliperUnit = LengthUnit.CM
+
+    /**
+     * How long one screen pixel is, mm: on paper (page layout), in the paper's own millimetres;
+     * otherwise on the screen itself (its real size, from the display's dots per inch).
+     */
+    fun mmPerPx(): Double {
+        val setup = doc.meta.page
+        val k = pageScale()
+        if (setup != null && k != null && k > 0) return setup.letterMm / k
+        val dm = activity.resources.displayMetrics
+        val dpi = ((dm.xdpi + dm.ydpi) / 2f).takeIf { it in 60f..1200f } ?: dm.densityDpi.toFloat()
+        return 25.4 / dpi
+    }
+
+    /** Whether the clipboard holds a picture. Only its description, so the system's "pasted" notice doesn't show for just looking. */
+    fun clipboardHasPicture(): Boolean =
+        activity.getSystemService(android.content.ClipboardManager::class.java)?.primaryClipDescription?.hasMimeType("image/*") == true
+
+    /** The first picture on the clipboard, or null. */
+    private fun clipboardPicture(): android.net.Uri? {
+        val clip = activity.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip ?: return null
+        for (k in 0 until clip.itemCount) {
+            val uri = clip.getItemAt(k).uri ?: continue
+            val type = runCatching { activity.contentResolver.getType(uri) }.getOrNull() ?: clip.description.takeIf { it.mimeTypeCount > 0 }?.getMimeType(0)
+            if (type?.startsWith("image/") == true) return uri
+        }
+        return null
+    }
+
+    /** Where the picture being chosen goes: just under the calipers' legs (apparatus px), or null. */
+    private var pictureUnder: RectF? = null
+
+    /**
+     * A picture under the calipers' legs: as wide as they read (outer face to outer face), its
+     * top edge at the bars' feet and its sides flush with their outer faces. It's a block that
+     * stays where it was put, like a drawing, and text goes round it.
+     */
+    private fun placePictureUnder(fig: DocFigure, legs: RectF, heightPx: Double) {
+        val r = rectIn(penFrame)
+        val box = Box((legs.left - r.left).toDouble(), (legs.top - r.top).toDouble(), (legs.right - r.left).toDouble(), (legs.top - r.top).toDouble() + heightPx)
+        val X = docXf().toDouble()
+        val pg = laid?.pages
+        edit {
+            if (pg != null && doc.meta.page != null) {
+                val (p, x, _) = pg.onPage(box.minX, box.minY + scroll)
+                // a free block's first line sits 2 letters below its top: its bottom edge goes where the picture's does
+                val y = (box.maxY + scroll - pg.breaks.pageTop(p)) / X - 2.0
+                doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, box.width / X + 1.0, layer = newBlockLayer())
+                doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y)
+            } else {
+                val st = flowSettings(0.0)
+                val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), st.margin * X, st.top, X)
+                doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer())
+            }
+        }
+    }
+
+    /** The layout [compassLines] was built from; a new layout builds it again (only when it's asked for). */
+    private var compassLinesFor: Laid? = null
+    private var compassLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
+    /** The drawings [compassLines] was made from. */
+    private var compassInk: List<InkStroke> = emptyList()
+
+    /**
+     * Where the ring (its centre at [at], reaching [r], the apparatus layer's px) settles on the
+     * page's drawn lines: drawings and table lines, not handwriting or pictures. A crossing wins.
+     */
+    private fun compassSnap(at: android.graphics.PointF, r: Float): dev.voidfemme.hone.core.apparatus.LineSnapper.Snap? {
+        val l = laid ?: return null
+        // a selected circle's centre first: that is where a compass goes
+        selectedCentre(at, r)?.let { return it }
+        if (compassLinesFor !== l) {
+            compassLinesFor = l
+            val ink = l.strokes.filter { s ->
+                val kind = s.tags[Tags.KIND]
+                s.points.size >= 2 && (kind == Tags.DOODLE || kind == Tags.TABLE)
+            }
+            // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
+            if (compassLines == null || ink.size != compassInk.size || ink.indices.any { ink[it].points !== compassInk[it].points }) {
+                compassInk = ink
+                compassLines = dev.voidfemme.hone.core.apparatus.LineSnapper(ink.map { s ->
+                    FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } })
+            }
+        }
+        val lines = compassLines ?: return null
+        // the ink is drawn at its page position less the scroll
+        val o = rectIn(docInk)
+        val s = lines.snap(at.x - o.left, at.y - o.top + scroll, r) ?: return null
+        return dev.voidfemme.hone.core.apparatus.LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
+    }
+
+    private var caliperLinesFor: Laid? = null
+    private var caliperPicked: Set<String> = emptySet()
+    private var caliperLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
+    private var caliperCurves: List<dev.voidfemme.hone.core.apparatus.CurveGuide> = emptyList()
+
+    /**
+     * What the calipers can settle on: drawings, table lines and pictures' edges, and whatever is
+     * selected (handwriting too), with the guides of its curves. Read again only when the layout
+     * or the selection changes; while a selection is being dragged there is nothing to settle on.
+     */
+    fun caliperTargets(): dev.voidfemme.hone.core.apparatus.CaliperTargets? {
+        val l = laid ?: return null
+        if (dragOffset != null) return null
+        val picked = wordLayer.selected
+        if (caliperLinesFor !== l || caliperPicked != picked) {
+            caliperLinesFor = l
+            caliperPicked = picked.toSet()
+            val ids = if (picked.isEmpty()) emptySet() else selectedStrokeIds()
+            val lines = ArrayList<FloatArray>()
+            val curves = ArrayList<FloatArray>()
+            for (s in l.strokes) {
+                if (s.points.size < 2) continue
+                val kind = s.tags[Tags.KIND]
+                val mine = s.id in ids
+                if (!mine && kind != Tags.DOODLE && kind != Tags.TABLE && kind != Tags.PICTURE) continue
+                val xy = FloatArray(s.points.size * 2)
+                s.points.forEachIndexed { i, p -> xy[2 * i] = p.x; xy[2 * i + 1] = p.y }
+                // a picture's four edges are lines of their own, so its corners count as crossings
+                if (kind == Tags.PICTURE) for (k in 0 until s.points.size - 1) lines += xy.copyOfRange(2 * k, 2 * k + 4) else lines += xy
+                if (mine) curves += xy
+            }
+            caliperLines = dev.voidfemme.hone.core.apparatus.LineSnapper(lines)
+            caliperCurves = dev.voidfemme.hone.core.apparatus.CurveGuide.of(curves)
+        }
+        val lines = caliperLines ?: return null
+        val o = rectIn(docInk)
+        return dev.voidfemme.hone.core.apparatus.CaliperTargets(lines, caliperCurves, o.left, o.top - scroll, activity.resources.displayMetrics.density)
+    }
+
+    /** The centre of a selected circle or closed shape within [r] of [at] (the apparatus layer's px), for the ring to settle on. */
+    private fun selectedCentre(at: android.graphics.PointF, r: Float): dev.voidfemme.hone.core.apparatus.LineSnapper.Snap? {
+        if (wordLayer.selected.isEmpty()) return null
+        val d = activity.resources.displayMetrics.density
+        val near = caliperTargets()?.centreNear(dev.voidfemme.hone.core.apparatus.Vec2(at.x / d, at.y / d), r / d) ?: return null
+        return dev.voidfemme.hone.core.apparatus.LineSnapper.Snap(near.x * d, near.y * d, dev.voidfemme.hone.core.apparatus.LineSnapper.SnapKind.CROSSING)
+    }
+
+    /** A line of linked pivots, in the parts of it that are on the page: they go in as one drawing, one undo. */
+    private fun apparatusLines(parts: List<List<android.graphics.PointF>>) {
+        if (parts.isNotEmpty()) onStroke(apparatusInk(parts[0]), forceDoodle = true, more = parts.drop(1).map { apparatusInk(it) })
+    }
+
+    /** A line drawn with the apparatus: it joins the document as a drawing. */
+    private fun apparatusStroke(pts: List<android.graphics.PointF>) = onStroke(apparatusInk(pts), forceDoodle = true)
+
+    private fun apparatusInk(pts: List<android.graphics.PointF>): InkStroke {
+        val r = rectIn(penFrame)
+        val times = apparatus.stampsFor(pts.size)
+        val points = pts.mapIndexed { i, p -> dev.voidfemme.ink.InkPoint(p.x - r.left, p.y - r.top, 0.6f, 0f, 0f, times[i]) }
+        return InkStroke(dev.voidfemme.hone.core.PackedPoints.of(points), penColour(Mode.DOODLE), Ui.dp(activity, prefs.strokeWidthDp))
+    }
+
+    /** The calipers' width now, in the last unit used ([caliperUnit]); empty while they are not open. */
+    fun caliperWidth(): String = apparatus.caliperWidth()?.let { Calipers.format(it.toDouble(), caliperUnit, mmPerPx()) } ?: ""
+
+    /** Sets the calipers' width: "5 cm", "2 in", "300 px", or a number in the last unit used. False if it isn't a length. */
+    fun setCaliperWidth(text: String): Boolean {
+        val l = Calipers.parse(text, caliperUnit) ?: return false
+        caliperUnit = l.unit
+        val want = Calipers.toPx(l, mmPerPx()).toFloat()
+        val got = apparatus.setCaliperWidth(want)
+        when {
+            got < want - 1f && got > 0f -> say("Only " + Calipers.format(got.toDouble(), l.unit, mmPerPx()) + " fits here")
+            got > want + 1f -> say("The calipers are " + Calipers.format(got.toDouble(), l.unit, mmPerPx()) + " wide closed")
+        }
+        return true
+    }
+
+    /** Whether the calipers are open with nothing on a wall, so a picture can go under them. */
+    fun canPutUnderLegs(): Boolean = apparatus.underLegs() != null
+
+    /** The clipboard's picture under the calipers' legs. */
+    fun pasteUnderLegs() {
+        val legs = apparatus.underLegs() ?: return
+        clipboardPicture()?.let { addPicture(it, legs) } ?: say("There's no picture to paste")
+    }
+
+    /** Choose a picture to go under the calipers' legs. */
+    fun pickUnderLegs() { pictureUnder = apparatus.underLegs() ?: return; pickPicture() }
+
+    /** The apparatus folded away, wherever it is. */
+    fun foldAway() = apparatus.foldAway()
+
+    // ======================================================================
+    // what's on screen
+    // ======================================================================
+
+    /** The paragraph the cursor is in (or the last one), or null for an empty document. */
+    private fun cursorParagraph(): Int? {
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        return (c?.let { doc.position(anchorOf(it))?.first }) ?: doc.paragraphs.lastIndex.takeIf { it >= 0 }
+    }
+
+    /** The cursor's paragraph one level in ([delta] 1) or out (-1). */
+    fun indentParagraph(delta: Int) {
+        putInWriting()
+        Perf.input("indent", "by" to delta)
+        val p = cursorParagraph() ?: return say("Nothing to indent yet")
+        val before = doc.paragraphs[p].indent
+        val after = (before + delta).coerceIn(0, MAX_INDENT)
+        if (after == before) return say(if (delta > 0) "Indented as far as it goes" else "Already at the margin")
+        edit { doc = doc.withIndent(p, delta) }
+        say(if (after == 0) "At the margin" else "Indented $after level${if (after == 1) "" else "s"}")
+    }
+
+    /**
+     * Backspace / Delete around the cursor: the word or drawing behind or ahead of it. At the
+     * start of a paragraph, behind takes away an empty line above it, or joins it onto the
+     * paragraph before; at its end, ahead does the same with the next one. With no cursor,
+     * behind works back from the end of the writing.
+     */
+    fun deleteAtCaret(behind: Boolean) {
+        putInWriting()
+        Perf.input(if (behind) "delete_behind" else "delete_ahead")
+        if (deleteTyped(behind)) return
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        if (c == null) {
+            if (!behind) return say("Nothing ahead: the cursor is at the end")
+            if (returns > 0) { returns--; say("One ↵ taken away"); stateChanged(); display(); return }
+            val last = doc.paragraphs.lastOrNull()?.items?.lastOrNull() ?: return say("Nothing to delete")
+            edit { doc = doc.remove(setOf(last.id)) }
+            return
+        }
+        // in a table's cell: only that cell's words (never the table itself)
+        doc.tableOf(anchorOf(c))?.let { t ->
+            if (c is Where.InCell) return say("The cell is empty")
+            val ci = t.cellOf(anchorOf(c))
+            val list = t.cells.getOrNull(ci) ?: return
+            val at = list.indexOfFirst { it.id == anchorOf(c) }
+            val r = (if (c is Where.Before) at else at + 1) - (if (behind) 1 else 0)
+            if (r !in list.indices) return
+            val left = list.getOrNull(r - 1); val right = list.getOrNull(r + 1)
+            edit { doc = doc.remove(setOf(list[r].id)) }
+            caret = left?.let { Where.After(it.id) } ?: right?.let { Where.Before(it.id) } ?: Where.InCell(t.id, ci)
+            display()
+            return
+        }
+        val (p, i) = doc.position(anchorOf(c)) ?: return
+        val items = doc.paragraphs[p].items
+        val gap = if (c is Where.Before) i else i + 1
+        val r = if (behind) gap - 1 else gap
+        if (r in items.indices) {
+            val left = items.getOrNull(r - 1); val right = items.getOrNull(r + 1)
+            val keep: Where? = left?.let { Where.After(it.id) } ?: right?.let { Where.Before(it.id) }
+                ?: doc.paragraphs.getOrNull(p - 1)?.items?.lastOrNull()?.let { Where.After(it.id) }
+            edit { doc = doc.remove(setOf(items[r].id)) }
+            caret = keep
+            stateChanged(); display()
+            return
+        }
+        // at a paragraph's edge: the line break itself
+        val q = if (behind) p else p + 1
+        val para = doc.paragraphs.getOrNull(q) ?: return say(if (behind) "Nothing behind: the start of the document" else "Nothing ahead: the end of the document")
+        if (q == 0) return say("Nothing behind: the start of the document")
+        if (para.blank > 0) edit { doc = doc.addBlank(para.items.first().id, -1) }
+        else edit { doc = doc.joinWithPrevious(q) }
+        say(if (para.blank > 0) "An empty line taken away" else "Joined onto the line above")
+    }
+
+    /**
+     * The paragraphs of [ids] made into a bulleted or numbered list (their
+     * marker written in your hand), or, if they all are one already, taken out of it. A
+     * paragraph that has the other kind of marker changes to this one.
+     */
+    fun setList(ids: Set<Long>, kind: Lists.Kind) {
+        val idxs = ids.mapNotNull { doc.position(it)?.first }.toSortedSet().toList()
+        if (idxs.isEmpty()) return
+        Perf.input("format", "what" to "list_$kind")
+        val had = idxs.associateWith { Lists.markerOf(doc.paragraphs[it]) }
+        val allOn = had.values.all { it?.second?.kind == kind }
+        if (allOn) {
+            val drop = had.values.mapNotNull { it?.first?.id }.toSet()
+            edit { doc = doc.remove(drop) }
+            return
+        }
+        // numbers carry on from a numbered item just above at the same level; each level
+        // (tabbed in) counts on its own, and a sub-list starts again at 1 under each item
+        val counts = HashMap<Int, Int>()
+        val plan = idxs.map { i ->
+            val old = had[i]
+            val level = doc.paragraphs[i].indent
+            counts.keys.filter { it > level }.forEach { counts.remove(it) }
+            val n = counts[level] ?: (doc.listAbove(i)?.takeIf { it !in idxs }?.let { a ->
+                Lists.markerOf(doc.paragraphs[a])?.second?.takeIf { it.kind == Lists.Kind.NUMBER }?.value } ?: 0)
+            counts[level] = n + 1
+            val text = if (kind == Lists.Kind.BULLET) "-" else "${n + 1}."
+            Triple(doc.paragraphs[i].items.first().id, old?.first?.id, text)
+        }
+        val (xh, slant, color, width) = typeStyle()
+        engine.run({ plan.map { (_, _, t) -> engine.type(t, xh, slant, color, width, mapOf(Tags.AUTO_MARKER to "1")) } }, name = "engine.list_markers") { r ->
+            val made = r.getOrNull() ?: return@run
+            edit {
+                plan.forEachIndexed { k, (first, oldMarker, _) ->
+                    val nw = made[k].words.singleOrNull() ?: return@forEachIndexed
+                    val ref = doc.find(first) as? DocWord
+                    val sized = nw.copy(size = (doc.find(oldMarker ?: first) as? DocWord)?.size ?: ref?.size ?: nw.size)
+                    doc = if (oldMarker != null) doc.replace(setOf(oldMarker), listOf(sized)) else doc.insert(Where.Before(first), listOf(sized))
+                }
+            }
+            idxs.lastOrNull()?.let { renumberFrom(it) }
+        }
+    }
+
+    private fun makeCanvas(index: Int) {
+        canvas?.release()
+        penFrame.removeAllViews()
+        val c = InkCanvas.backends[index.coerceIn(0, InkCanvas.backends.lastIndex)].second(activity)
+        c.view.setBackgroundColor(Color.TRANSPARENT)   // the paper shows through
+        c.color = penColour(mode)
+        c.strokeWidth = Ui.dp(activity, prefs.strokeWidthDp)
+        c.drawWithFinger = false
+        c.listener = InkListener { s -> onStroke(s) }
+        penFrame.addView(c.view, FrameLayout.LayoutParams(-1, -1))
+        canvas = c
+        c.view.post { display() }
+    }
+
+    /** Every stroke of the document as written, by id. */
+    private fun rawStrokes(d: Doc): Map<Long, InkStroke> {
+        val out = HashMap<Long, InkStroke>()
+        for (item in d.items) when (item) {
+            is DocWord -> item.group.strokes.forEach { out[it.id] = it }
+            is DocFigure -> item.strokes.forEach { out[it.id] = it }
+            is DocBox -> Unit
+            is DocTable -> item.lines.forEach { out[it.id] = it }
+        }
+        return out
+    }
+
+    /** One letter (x-height) of the document on screen, px: your letter size, or on paper, the paper's scale. */
+    private fun docXf(): Float = pageScale()?.toFloat() ?: Ui.dp(activity, prefs.docXhDp)
+
+    /** Page layout: px a letter, so the paper fits the screen's width with a strip of desk either side; null when it flows. */
+    private fun pageScale(width: Double? = canvas?.view?.width?.toDouble()): Double? {
+        val p = doc.meta.page ?: return null
+        val w = width?.takeIf { it > 0 } ?: return Ui.dp(activity, prefs.docXhDp).toDouble()
+        return maxOf(1.0, (w - 2 * deskPx()) / p.widthXh)
+    }
+
+    private fun deskPx() = Ui.dp(activity, 10f).toDouble()
+
+    private fun flowSettings(width: Double) = FlowSettings(
+        // a fixed text width: lines wrap at it, whatever the screen's width
+        width = if (doc.meta.page != null) width else prefs.docColumn.takeIf { it > 0f }?.let { minOf(width, (it + 2 * prefs.docMargin) * docXf().toDouble()) } ?: width,
+        xHeight = (pageScale(width.takeIf { it > 0 } ?: canvas?.view?.width?.toDouble()) ?: Ui.dp(activity, prefs.docXhDp).toDouble()),
+        lineSpacing = prefs.docLineSpacing.toDouble(),
+        margin = prefs.docMargin.toDouble(),
+        paragraphGap = prefs.docParagraphGap.toDouble(),
+        indent = prefs.docIndent.toDouble(),
+        grid = if (prefs.gridMode) gridCell() else null,
+    )
+
+    /** Grid mode's cell width (x-heights), read from the settings once until they change. */
+    private var gridCellCache: Double? = null
+
+    private fun gridCell(): Double {
+        val width = gridCellCache ?: prefs.tuning.cleanup.cellWidth.also { gridCellCache = it }
+        // square, like a grid notebook's: a whole number of squares from one line of writing to the next
+        val line = prefs.docLineSpacing.toDouble()
+        return line / maxOf(1, Math.round(line / width).toInt())
+    }
+
+    /** The size your writing is measured at, which maps to the document's letter size. */
+    private fun sourceXHeight(): Double = cleaned?.target?.xHeight
+        ?: doc.words.map { it.metrics.xHeight }.sorted().let { if (it.isEmpty()) docXf().toDouble() else it[it.size / 2] }
+
+    /**
+     * The document laid out from its top (no scroll), kept until something it depends on
+     * changes. Scrolling and dragging only move ink; writing only adds the new stroke.
+     */
+    /**
+     * Words to glide into place for a new layout: ones just written, from where your pen
+     * left them, and ones the change moved (a word put in before them, a line rewrapped),
+     * from where they were. Nothing for a new document, a resize or a change of letter
+     * size, when animations are off (here or in Android's settings), or when so much
+     * moved that it would be a blur.
+     */
+    private fun movesFor(old: Laid?, new: Laid, shift: Float = 0f): List<DocInkView.Move> {
+        // words just typed settle in from just above where they land (once: later layouts leave them be)
+        val typedNow = HashSet(arriving)
+        arriving.clear()
+        if (old == null || !prefs.animate || !android.animation.ValueAnimator.areAnimatorsEnabled()) return emptyList()
+        if (old.doc.id != new.doc.id || old.settings != new.settings || old.useClean != new.useClean || old.doc === new.doc) return emptyList()
+        // [shift]: how far the page scrolled to hold the writing still, so words that kept their place don't glide
+        val sh = shift.toDouble()
+        val was = old.flow.placed.associate { it.key to if (sh == 0.0) it.box else it.box.copy(minY = it.box.minY + sh, maxY = it.box.maxY + sh) }
+        val byId = HashMap<Long, InkStroke>(new.strokes.size * 2)
+        for (s in new.strokes) byId[s.id] = s
+        // where ink just written was (on screen then; the document's own coordinates now)
+        val written = HashMap<Long, Box>()
+        for (s in awaiting) boxOf(s)?.let { b -> written[s.id] = b.copy(minY = b.minY + scroll, maxY = b.maxY + scroll) }
+        val out = ArrayList<DocInkView.Move>()
+        var strokes = 0
+        for (p in new.flow.placed) {
+            val w = doc.wordByKey(p.key)
+            val ids = w?.group?.strokes?.map { it.id } ?: continue
+            val laid = ids.mapNotNull { byId[it] }
+            if (laid.isEmpty()) continue
+            val to = p.box
+            if (w.id in typedNow && was[p.key] == null) {
+                val X = docXf().toDouble()
+                val from = Box(to.minX + 0.05 * to.width, to.minY - 0.8 * X, to.maxX - 0.05 * to.width, to.maxY - 0.8 * X - 0.1 * to.height)
+                out.add(DocInkView.Move(laid, from, to, soft = true))
+                strokes += laid.size
+                continue
+            }
+            val from = was[p.key] ?: ids.mapNotNull { written[it] }.reduceOrNull { a, b -> a.union(b) } ?: continue
+            if (kotlin.math.abs(from.minX - to.minX) < 1.5 && kotlin.math.abs(from.minY - to.minY) < 1.5 && kotlin.math.abs(from.width - to.width) < 1.5) continue
+            out.add(DocInkView.Move(laid, from, to))
+            strokes += laid.size
+            if (strokes > 900) return emptyList()
+        }
+        return out
+    }
+
+    /** The scroll and document last put on screen (what ink still waiting on screen lines up with). */
+    private var shownScroll = 0f
+    private var shownDoc: String? = null
+
+    /**
+     * How far to scroll so a new layout doesn't move what you're looking at: the nearest
+     * word above where you're working (ink still waiting, else the caret, else a third of
+     * the way down) stays where it was on screen. After a change of size shown by magnifying the
+     * page ([zoomBy]), the word above its centre stays at the spot the magnified page showed it. 0 when nothing on
+     * screen above that point is in both layouts, or when the page is jumping anyway.
+     */
+    private fun anchorShift(old: Laid, new: Laid, h: Float): Float {
+        val zoomed = zoomSettle
+        if (zoomed == null && kotlin.math.abs(scroll - shownScroll) > h / 2) return 0f
+        val ref = zoomed?.first ?: waitingTop() ?: wordLayer.caret?.top ?: (h / 3f)
+        val refDoc = (ref + shownScroll).toDouble()
+        val top = shownScroll.toDouble()
+        val cands = old.flow.placed.filter { it.box.maxY <= refDoc + 1.0 && it.box.maxY >= top && it.box.height > 0.0 }
+            .sortedByDescending { it.box.maxY }.take(24)
+        if (cands.isEmpty()) return 0f
+        val now = HashMap<String, Box>(cands.size * 2)
+        val want = cands.mapTo(HashSet()) { it.key }
+        for (p in new.flow.placed) if (p.key in want) now[p.key] = p.box
+        for (p in cands) {
+            val q = now[p.key] ?: continue
+            val wasOnScreen = (p.box.minY - top).toFloat()
+            // where it should be on screen now: where it was, or where the magnified page showed it
+            val target = if (zoomed == null) wasOnScreen else zoomed.first + (wasOnScreen - zoomed.first) * zoomed.second
+            return (q.minY.toFloat() - target) - shownScroll
+        }
+        return 0f
+    }
+
+    /** The top of ink still waiting on screen (being written, held, or just put in); null if none. */
+    private fun waitingTop(): Float? {
+        var top = Float.POSITIVE_INFINITY
+        fun look(ss: List<InkStroke>) { for (st in ss) for (pt in st.points) if (pt.y < top) top = pt.y }
+        look(pending); for (h in held) look(h); look(awaiting)
+        return top.takeIf { it.isFinite() }
+    }
+
+    /** The page scrolled by [d] px: ink still waiting on screen goes with it (up the screen for a positive [d]). */
+    private fun slideWaitingInk(d: Float) {
+        if (d == 0f) return
+        if (pending.isEmpty() && held.isEmpty() && awaiting.isEmpty()) return
+        val moved = shiftedInk(pending, -d); pending.clear(); pending.addAll(moved)
+        for (i in held.indices) { val m = shiftedInk(held[i], -d); held[i].clear(); held[i].addAll(m) }
+        awaiting = shiftedInk(awaiting, -d)
+    }
+
+    private class Laid(
+        val doc: Doc, val cleaned: Engine.CleanResult?, val useClean: Boolean, val settings: FlowSettings,
+        val faded: Set<Long>, val theme: Theme, val letters: Boolean,
+        val flow: FlowResult, val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray,
+        val words: List<ShownWord>,
+        /** Headings, and where each is from the document's top (px). */
+        val headings: List<Pair<Float, dev.voidfemme.hone.core.Heading>>,
+        /** Page layout: the pages, and each box of text's room; null when it flows. */
+        val pages: PagedResult? = null,
+        val sheets: List<RectF> = emptyList(),
+    )
+
+    private var laid: Laid? = null
+    /** A document waiting for the place to save its PDF. */
+    private var pdfToSave: Doc? = null
+    /** The document's ink, painted once and slid on scroll (the canvas only has ink in motion). */
+    private lateinit var docInk: DocInkView
+    private var laidOnLayer: Laid? = null
+    /** The layout the ruled lines were last worked out for. */
+    private var ruledFor: Laid? = null
+    /** Ink just added to the document, kept on the canvas where you wrote it until the layer shows it. */
+    private var awaiting: List<InkStroke> = emptyList()
+    private var awaitingUntil = 0
+    /** A selection being dragged, drawn on the canvas where it is now. */
+    private var dragging: List<InkStroke> = emptyList()
+    private var displayPosted = false
+    /** The scroll the apparatus last saw, so the cursor jumps (not slides) when the page scrolls. */
+    private var apparatusScroll = 0f
+
+    private fun display() {
+        if (displayPosted) return
+        displayPosted = true
+        penFrame.postOnAnimation {
+            displayPosted = false
+            Perf.span("display", burst = true) { span -> displayNow(span) }
+        }
+    }
+
+    /** Just the ink waiting to join, on top of what's shown: no layout. */
+    private fun drawPending() {
+        Perf.span("draw_pending", burst = true) { canvas?.setStrokes(awaiting + dragging + heldInk() + pending + extraOnScreen()) }
+    }
+
+    private fun displayNow(span: Perf.Span?) {
+        val c = canvas ?: return
+        val width = c.view.width.takeIf { it > 0 }?.toDouble() ?: return
+        val r = cleaned
+        val useClean = showClean && !peeking && r != null
+        val settings = flowSettings(width)
+        val faded = rewriting?.let { ids -> doc.words.filter { it.id in ids }.flatMapTo(HashSet()) { w -> w.group.strokes.map { it.id } } }.orEmpty()
+        val prevLaid = laid
+        var l = laid
+        if (l == null || l.doc !== doc || l.cleaned !== r || l.useClean != useClean || l.settings != settings ||
+            l.faded != faded || l.theme !== Ui.theme || l.letters != wordLayer.showLetters) {
+            l = Perf.part("layout") { layOut(settings, r, useClean, faded) }
+            laid = l
+            span?.put("relayout", 1)
+        }
+        // a cursor carried across from the last document lands once this one is in (not its empty stand-in while it loads)
+        if (loading == null) cursorAcross?.let { at -> cursorAcross = null; handler.post { landCursorAcross(at) } }
+        // a drawing or picture that lands in the flow (old documents, pasted, pictures) is pinned where it is shown,
+        // every time the page is shown, so it never moves or resizes with the text; only "In the line" ones stay in it
+        if (loading == null && l.doc === doc && doc.meta.page == null) {
+            val figs = doc.flowFigures().filter { it.wrap != Wrap.INLINE }
+            if (figs.isNotEmpty()) {
+                val X = l.settings.xHeight
+                val spots = HashMap<Long, dev.voidfemme.hone.core.FigureSpot>()
+                for (f in figs) l.flow.placed.firstOrNull { it.key == Flow.figureKey(f.strokes) }?.let { p ->
+                    spots[f.id] = DocWrite.figureSpot(p.box, l.settings.margin * X, l.settings.top, X)
+                }
+                if (spots.isNotEmpty()) { doc = doc.pinFigures(spots); changed(); display(); return }
+            }
+        }
+        docHeight = l.flow.height.toFloat()
+        val h = c.view.height.toFloat()
+        // opened by a link to a spot: that spot a third of the way down, from the layout you will see
+        var jumped = false
+        revealWord?.let { id ->
+            val ready = loading == null && l.doc === doc && (revealForce || !showClean || peeking || cleanedFor === doc)
+            if (ready) {
+                revealWord = null; revealForce = false
+                val w = doc.find(id) as? DocWord
+                val p = w?.let { ww -> l.flow.placed.firstOrNull { it.key == ww.group.key } }
+                if (p != null) { scroll = maxOf(0f, p.box.minY.toFloat() - h / 3f); jumped = true } else if (w == null) say("That spot isn't there any more")
+            }
+        }
+        // The page never moves by itself. A new layout (a word going in, the tidy-up arriving,
+        // a new letter size) keeps the writing above where you're working where it was on
+        // screen, and the end of the document can't pull the page up: only you move it.
+        val sameDoc = prevLaid != null && prevLaid.doc.id == l.doc.id && shownDoc == l.doc.id
+        val anchor = if (sameDoc && !jumped && prevLaid !== l) anchorShift(prevLaid!!, l, h) else 0f
+        zoomSettle = null
+        scroll += anchor
+        val shown = shownScroll + anchor
+        scroll = scroll.coerceIn(0f, maxOf(0f, docHeight - h * 0.5f, minOf(scroll, shown)))
+        // ink still waiting on screen moves with the page when it scrolls, so it goes in where you wrote it
+        if (sameDoc) slideWaitingInk(scroll - shown)
+        shownScroll = scroll
+        shownDoc = l.doc.id
+        paper.scroll = scroll
+
+        // the document's ink is a painted layer: a new layout paints it again, a scroll just slides it
+        val drag = dragOffset
+        val dragged = if (drag != null) (movingTable?.let { tableStrokeIds(it) } ?: selectedStrokeIds()) else emptySet()
+        if (laidOnLayer !== l) {
+            val before = laidOnLayer
+            laidOnLayer = l
+            val moves = Perf.part("motion") { movesFor(before, l, anchor) }
+            if (moves.isNotEmpty()) span?.put("gliding", moves.size)
+            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves)
+            if (awaitingUntil == Int.MAX_VALUE) awaitingUntil = g
+        } else {
+            docInk.setHidden(dragged)
+            // nothing new to wait for
+            if (awaitingUntil == Int.MAX_VALUE) { awaiting = emptyList(); awaitingUntil = 0 }
+        }
+        docInk.setScroll(scroll)
+        refreshTables(l)
+        docInk.sheets = l.sheets
+        docInk.frameMark = l.pages?.let { pg ->
+            val at = caret?.let { anchorOf(it) } ?: selectedItems().firstOrNull()?.id
+            at?.let { doc.frameOf(it) }?.let { pg.frames[it.id] }?.let { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }
+        }
+        val squares = l.settings.grid != null && prefs.gridSquares
+        if ((prefs.ruled || squares) && l.pages == null) {
+            if (ruledFor !== l) {
+                ruledFor = l
+                val g = l.settings.grid.takeIf { squares }
+                docInk.ruled = DocInkView.RuledLines(l.flow.baselines.map { it.toFloat() }, l.flow.lineHeight.toFloat(),
+                    cell = ((g ?: 0.0) * l.settings.xHeight).toFloat(), left = (l.settings.margin * l.settings.xHeight).toFloat())
+            }
+        } else { ruledFor = null; docInk.ruled = null }
+        val dy = -scroll
+        dragging = if (drag == null) emptyList() else l.strokes.filter { it.id in dragged }.map { s ->
+            s.withPoints(s.points.map { it.copy(x = it.x + drag.first, y = it.y + dy + drag.second) })
+        }
+        Perf.part("draw") { c.setStrokes(awaiting + dragging + heldInk() + pending + extraOnScreen()) }
+        span?.put("strokes", l.strokes.size)
+
+        if (findOpen) Perf.part("find") { refreshFind() }
+        // where things are on screen, for writing, dragging and selecting
+        val ddy = dy.toDouble()
+        lastFlow = FlowResult(emptyList(), l.flow.placed.map { Placed(it.key, it.line, it.box.copy(minY = it.box.minY + ddy, maxY = it.box.maxY + ddy), it.anchorY + ddy) },
+            l.flow.height, l.flow.boxes.mapValues { (_, b) -> b.copy(minY = b.minY + ddy, maxY = b.maxY + ddy) },
+            l.flow.nextBaseline + ddy, l.flow.nextLeft, l.flow.lineHeight, emptyList(),
+            l.flow.tables.mapValues { (_, g) -> TableGrid(g.cols, g.rows.map { it + ddy }) })
+        // what can be touched: nothing on a locked (or hidden) layer
+        if (untouchableFor !== doc) { untouchableFor = doc; untouchable = doc.untouchableKeys() }
+        touchFlow = lastFlow?.touchable(untouchable)
+        wordLayer.passThrough = untouchable
+        wordLayer.words = Perf.part("overlay") { if (dy == 0f) l.words else l.words.map { it.shifted(dy) } }
+        wordLayer.caret = lastFlow?.let { caretRect(it) }
+        if (::apparatus.isInitialized) {
+            apparatus.caretChanged(caret != null)   // however the caret came or went
+            // the calipers' guides lie on the selected ink, so they go where it goes
+            if (wordLayer.selected.isNotEmpty() && (scroll != apparatusScroll || prevLaid !== l)) apparatus.invalidate()
+            if (scroll != apparatusScroll) { apparatusScroll = scroll; apparatus.pageScrolled() }
+        }
+        wordLayer.pilcrow = lastFlow?.let { pilcrowAt(it) }
+        if (caret != null && doc.find(anchorOf(caret!!)) == null) { caret = null; stateChanged() }
+        refreshControls(l)
+        host.shown()
+    }
+
+    private fun layOut(settings: FlowSettings, r: Engine.CleanResult?, useClean: Boolean, faded: Set<Long>): Laid {
+        // cleaned ink where there is some (words unchanged since the last cleanup), as written elsewhere
+        val shown = HashMap(rawStrokes(doc))
+        val frames = HashMap(doc.rawFrames())
+        if (useClean) {
+            for (s in r!!.strokes) if (shown.containsKey(s.id) && Tags.FONT !in s.tags) shown[s.id] = s
+            frames.putAll(r.frames)
+        }
+        // on paper: centred on the screen, a strip of desk above the first page
+        // hidden layers aren't laid out: not drawn, not in the way, nothing to tap
+        val vd = shownDoc()
+        val pages = vd.meta.page?.let { p ->
+            PageFlow.place(vd, shown, frames, settings, maxOf(0.0, (settings.width - p.widthXh * settings.xHeight) / 2), deskPx(),
+                sourceXHeight(), r?.target?.wordGap ?: 1.2, flowCache)
+        }
+        val laidOut = pages?.flow ?: Flow.place(vd.toFlow(), shown, frames, settings, sourceXHeight(), r?.target?.wordGap ?: 1.2, 0.0, vd.toBoxes(), flowCache)
+        // drawn back to front, layer by layer
+        val flow = vd.inDrawOrder(laidOut.strokes).let { st -> if (st === laidOut.strokes) laidOut else
+            FlowResult(st, laidOut.placed, laidOut.height, laidOut.boxes, laidOut.nextBaseline, laidOut.nextLeft, laidOut.lineHeight, laidOut.baselines, laidOut.tables) }
+        Perf.current()?.put("moved", flowCache.made)?.put("reused", flowCache.reused)
+        // themed strokes and their heights, kept per stroke: a word that didn't move keeps them
+        val t = Ui.theme
+        val next = HashMap<Long, Themed>(flow.strokes.size * 2)
+        val strokes = ArrayList<InkStroke>(flow.strokes.size)
+        val tops = FloatArray(flow.strokes.size)
+        val bottoms = FloatArray(flow.strokes.size)
+        flow.strokes.forEachIndexed { i, s ->
+            var col = if (s.tags[Tags.KIND] == Tags.DOODLE) t.doodleInk else t.ink
+            if (s.id in faded) col = HexColor.withAlpha(col, 0x38)
+            val c = themedCache[s.id]
+            val e = if (c != null && c.src === s && c.color == col) c else {
+                val (a, b) = dev.voidfemme.hone.core.MovedPoints.yRange(s.points)
+                Themed(s, col, if (s.color == col) s else InkStroke(s.points, col, s.width, s.id, s.tags), a, b)
+            }
+            next[s.id] = e
+            strokes.add(e.out); tops[i] = e.top; bottoms[i] = e.bottom
+        }
+        themedCache = next
+        val letters = wordLayer.showLetters
+        val byId = if (letters) flow.strokes.associateBy { it.id } else emptyMap()
+        val words = flow.placed.map { p ->
+            val box = RectF(p.box.minX.toFloat(), p.box.minY.toFloat(), p.box.maxX.toFloat(), p.box.maxY.toFloat())
+            val w = doc.wordByKey(p.key)
+            if (w == null) ShownWord(p.key, -1, box, null, emptyList(), null)
+            else ShownWord(p.key, p.line, box, w.text,
+                // the points are only needed to draw letter segments
+                if (letters) (r?.alignments?.get(p.key)?.first?.strokes?.takeIf { it.isNotEmpty() } ?: w.group.main)
+                    .mapNotNull { byId[it.id] }.flatMap { s -> s.points.map { it.x to it.y } } else emptyList(),
+                r?.alignments?.get(p.key)?.second)
+        }
+        val at = flow.placed.associateBy { it.key }
+        val headings = doc.headings().mapNotNull { h -> at[h.first.group.key]?.let { p -> p.box.minY.toFloat() to h } }
+        return Laid(doc, r, useClean, settings, faded, Ui.theme, letters, flow, strokes, tops, bottoms, words, headings,
+            pages, pages?.sheets?.map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }.orEmpty())
+    }
+
+    /** Layout's moved strokes, reused by the next layout where nothing about a word changed. */
+    private val flowCache = FlowCache()
+
+    /** A stroke as shown: in the theme's colour, with its top and bottom (for painting only what's on screen). */
+    private class Themed(val src: InkStroke, val color: Int, val out: InkStroke, val top: Float, val bottom: Float)
+
+    private var themedCache = HashMap<Long, Themed>()
+
+    /** Ink in the theme's colours (strokes keep their own colour on disk); [faded] drawn faint. */
+    private fun themed(strokes: List<InkStroke>, faded: Set<Long> = emptySet()): List<InkStroke> {
+        val t = Ui.theme
+        return strokes.map { s ->
+            var col = if (s.tags[Tags.KIND] == Tags.DOODLE) t.doodleInk else t.ink
+            if (s.id in faded) col = HexColor.withAlpha(col, 0x38)
+            if (s.color == col) s else InkStroke(s.points, col, s.width, s.id, s.tags)
+        }
+    }
+
+    /** How far the page is scrolled, how tall the document is, and how tall the page is, px. */
+    val scrolled: Float get() = scroll
+    val height: Float get() = docHeight
+    val viewHeight: Float get() = canvas?.view?.height?.toFloat() ?: 0f
+
+    /** The page moved so [y] (px from the document's top) is at the top of the view. */
+    fun scrollTo(y: Float) { scroll = y.coerceAtLeast(0f); display() }
+
+    /** The page moved up the screen by [dy] px. While magnified it moves as far as asked on the glass. */
+    fun scrollBy(dy: Float) { scroll = (scroll + dy / zoomScale).coerceAtLeast(0f); display() }
+
+    /** The headings, and where each is from the document's top, px. */
+    fun headings(): List<Pair<Float, Heading>> = laid?.headings.orEmpty()
+
+    /** Magnified while the letter size is being changed: how much bigger, and the point it grows from. */
+    private var zoomScale = 1f
+    private var zoomX = 0f
+    private var zoomY = 0f
+    /** A magnified change just finished: the next layout keeps the writing under [zoomY] where it was. */
+    private var zoomSettle: Pair<Float, Float>? = null
+
+    /**
+     * Shows the page [factor] times bigger around ([x], [y]) without laying it out again (a long
+     * document takes too long for every step of a change); [zoomDone] sets the letter size, once.
+     * On paper the paper sets the letter size, so nothing happens.
+     */
+    fun zoomBy(factor: Float, x: Float, y: Float) {
+        if (doc.meta.page != null) return
+        if (zoomScale == 1f) { zoomX = x; zoomY = y }
+        val now = prefs.docXhDp
+        zoomScale = (zoomScale * factor).coerceIn(4f / now, 48f / now)
+        showZoom()
+    }
+
+    /** The page's layers magnified by [zoomScale] around ([zoomX], [zoomY]). */
+    private fun showZoom() {
+        for (v in listOf(paper, docInk, penFrame, wordLayer, controlLayer)) {
+            v.pivotX = zoomX; v.pivotY = zoomY
+            v.scaleX = zoomScale; v.scaleY = zoomScale
+        }
+    }
+
+    /** What [zoomBy] shows becomes the letter size. */
+    fun zoomDone() {
+        val s = zoomScale
+        if (s == 1f) return
+        zoomScale = 1f
+        showZoom()
+        if (kotlin.math.abs(s - 1f) < 0.02f) return
+        // ink waiting on screen goes in at the size it was written, before the page changes size
+        commitPending()
+        zoomSettle = zoomY to s
+        prefs.docXhDp = (prefs.docXhDp * s).coerceIn(4f, 48f)
+        display()
+    }
+
+    /** Drops what [zoomBy] shows. */
+    fun zoomCancel() { if (zoomScale != 1f) { zoomScale = 1f; showZoom() } }
+
+    // ======================================================================
+    // writing: ink waits where you wrote it, then joins the document
+    // ======================================================================
+
+    /** [more]: the other parts of the same line (a drawing): they wait and go in with it, however far off they are. */
+    private fun onStroke(s: InkStroke, forceDoodle: Boolean = false, more: List<InkStroke> = emptyList()) {
+        val doodle = forceDoodle || mode == Mode.DOODLE || host.drawsNow(penFrame.buttonAtDown)
+        Perf.input("stroke", "mode" to if (rewriting != null) "rewrite" else if (doodle) "draw" else "write",
+            // why it's a drawing (the timing log is how "my writing became a drawing" gets traced)
+            "why" to when { !doodle -> "-"; forceDoodle -> "apparatus"; mode == Mode.DOODLE -> "mode"; else -> "asked" },
+            "pts" to s.points.size, "dur_ms" to s.durationMs, "waiting" to pending.size, "held" to held.size)
+        // a drawing keeps the colour it was drawn in (unless that's the theme's, which follows the theme)
+        val drawInk = prefs.drawInk
+        fun drawing(d: InkStroke) = d.withPoints(d.points, d.tags + (Tags.KIND to Tags.DOODLE) +
+            (if (drawInk != null) mapOf(Tags.INK to drawInk.toString()) else emptyMap()))
+        val tagged = if (doodle) drawing(s) else s
+        val next = HeldWords.next(composing, rewriting != null, doodle, prefs.holdWords)
+        // composing: everything waits, together, until it is all put in at once
+        if (next == HeldWords.Next.COMPOSE) {
+            pending.add(tagged); more.mapTo(pending) { drawing(it) }; drawPending(); handler.removeCallbacks(commitTask)
+            return
+        }
+        val holding = next == HeldWords.Next.HOLD
+        // a quote written just after the last word waits to see which word it goes with: the
+        // next writing settles it (closing the word before, or opening what's written now)
+        if (holding && !doodle && HeldWords.placeWaitingQuote(held, pending, tagged, writtenXh())) {
+            Perf.input("quote_settled", "held" to held.size, "waiting" to pending.size)
+        }
+        if (holding && held.isNotEmpty()) {
+            // a dot or cross on a word still held on screen goes with that word
+            val i = HeldWords.pieceFor(held, pending, tagged, writtenXh())
+            if (i != null) {
+                Perf.input("mark_to_held", "piece" to i, "held" to held.size)
+                held[i].add(tagged)
+                drawPending()
+                restartHoldPause()
+                return
+            }
+            // a line under words held on screen: they go in underlined
+            if (pending.isEmpty() && underlineHeld(tagged)) return
+        }
+        // a line drawn under words already in the document underlines them
+        if (rewriting == null && !doodle && (pending.isEmpty() || farFromPending(tagged)) && lateUnderline(tagged)) return
+        // a dot, cross or punctuation drawn onto a word (not part of something being written) joins that word
+        // (but the second tick of a quote stays with the first, which waits for its word)
+        if (rewriting == null && !doodle && !HeldWords.quoteWith(pending, tagged, writtenXh()) &&
+            (pending.isEmpty() || farFromPending(tagged) || lateCross(tagged) || offPending(tagged)) && attachToWord(tagged)) return
+        // somewhere else (another line, well to one side, a drawing): what's waiting goes in first
+        if (rewriting == null && (pending.isNotEmpty() || held.isNotEmpty()) && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
+        pending.add(tagged)
+        more.mapTo(pending) { drawing(it) }
+        drawPending()
+        handler.removeCallbacks(commitTask)
+        handler.removeCallbacks(settleTask)
+        // a rewrite waits until it is finished; ordinary writing joins the document after a short pause, or
+        // (holding words) waits on screen after it, until more words or a longer pause push it in
+        if (rewriting == null) {
+            if (holding) handler.postDelayed(settleTask, 900L + tableWait())
+            else handler.postDelayed(commitTask, (if (doodle) 1400L else 900L + markWait()) + tableWait())
+        }
+    }
+
+    /**
+     * Before anything other than writing (moving the cursor, a selection, undo): words held on screen, and the word being written, go
+     * in first, where they were written. Else they'd go in later at wherever the cursor had
+     * moved to, or after a ↵ or delete meant to come after them. Composing keeps
+     * its ink until it is put in, and a rewrite until it is finished.
+     */
+    fun putInWriting() {
+        if (held.isEmpty() && pending.isEmpty()) return
+        if (composing || rewriting != null) return
+        commitPending()
+    }
+
+    /** A dot or cross that isn't on the word being written (so it may be a word's already in). */
+    private fun offPending(s: InkStroke): Boolean {
+        val xh = writtenXh()
+        return pending.isNotEmpty() && HeldWords.isMark(s, xh) && !HeldWords.nearPending(pending, s, xh)
+    }
+
+    /** Your letters' size as written (px on screen): what nearness to waiting ink is measured in. */
+    private fun writtenXh(): Double = maxOf(sourceXHeight(), docXf().toDouble())
+
+    /**
+     * After a short pause: the piece just written waits on screen with the others, and the
+     * oldest goes in once too many wait. Drawings, table lines and marks (↵, ↑ ↓) go in at once, with everything before them.
+     */
+    private fun settlePending() {
+        handler.removeCallbacks(settleTask)
+        if (pending.isEmpty() || loading != null) return
+        if (HeldWords.next(composing, rewriting != null, false, prefs.holdWords) == HeldWords.Next.COMPOSE) return
+        if (rewriting != null) return
+        val hold = prefs.holdWords
+        val xh = writtenXh()
+        val piece = ArrayList(pending)
+        val special = hold <= 0 || tableEdit != null ||
+            piece.any { it.tags[Tags.KIND] == Tags.DOODLE || Tables.lineLike(it, xh) } ||
+            (1..minOf(3, piece.size)).any { n -> Gestures.isReturn(piece.takeLast(n), xh, engine.learnedReturns) } ||
+            (piece.size <= 3 && Gestures.lineArrow(piece, xh) != 0) ||
+            returnBeforeDash(piece, xh) != null
+        if (special) return commitPending()
+        pending.clear()
+        held.add(piece)
+        while (held.size > hold) {
+            val oldest = held.removeAt(0)
+            Perf.span("commit") { span -> span?.put("strokes", oldest.size)?.put("held", held.size); commitNow(oldest) }
+        }
+        drawPending()
+        restartHoldPause()
+    }
+
+    /** Everything held on screen goes in after a longer pause (any other action puts it in sooner). */
+    private fun restartHoldPause() {
+        handler.removeCallbacks(commitTask)
+        handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+    }
+
+    /**
+     * A line drawn under words held on screen: the pieces it's under become one, with the
+     * line last, so they go in underlined ([commitNow] reads the line as an underline).
+     */
+    private fun underlineHeld(s: InkStroke): Boolean {
+        val b = boxOf(s) ?: return false
+        val xh = writtenXh()
+        if (!Underlines.looksLike(s, b, xh)) return false
+        val under = held.indices.filter { i ->
+            val r = Box.of(held[i].flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } })
+            r != null && minOf(r.maxX, b.maxX) - maxOf(r.minX, b.minX) > 0
+        }
+        if (under.isEmpty()) return false
+        val first = under.first()
+        val last = under.last()
+        val merged = ArrayList<InkStroke>()
+        for (i in first..last) merged.addAll(held[i])
+        if (!underlineUnder(s, merged, xh)) return false
+        merged.add(s)
+        for (i in last downTo first) held.removeAt(i)
+        held.add(first, merged)
+        Perf.input("underline_by_hand", "held" to true)
+        drawPending()
+        restartHoldPause()
+        return true
+    }
+
+    /**
+     * Extra time before the waiting ink joins the document when it looks like an i or a t
+     * still waiting for its dot or cross, so the mark goes in (and is read) with its word.
+     */
+    private fun markWait(): Long {
+        val extra = prefs.markWaitMs
+        if (extra <= 0 || pending.isEmpty()) return 0L
+        val owes = Perf.part("mark_wait") { dev.voidfemme.hone.core.MarkWait.owesMark(pending, sourceXHeight()) }
+        return if (owes) extra.toLong() else 0L
+    }
+
+    /**
+     * A t's cross written late, after you'd started the next word: a thin, level bar
+     * lying across a word already in the document, and not across the ink still
+     * waiting to join. It goes to that word now; before, it joined the new word's ink
+     * and showed up as a stray dash.
+     */
+    private fun lateCross(s: InkStroke): Boolean {
+        val b = boxOf(s) ?: return false
+        val X = docXf().toDouble()
+        if (b.height > 0.35 * X || b.width < 0.3 * X || b.width > 3.2 * X) return false
+        // across the waiting ink: that word's own cross
+        val w = Box.of(pending.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } })
+        if (w != null && minOf(w.maxX, b.maxX) - maxOf(w.minX, b.minX) > 0.3 * b.width && b.centerY in (w.minY - 0.5 * X)..(w.maxY + 0.5 * X)) return false
+        val placed = touchFlow?.placed ?: return false
+        return placed.any { p -> b.centerX in p.box.minX..p.box.maxX && b.centerY in (p.box.minY - 0.4 * X)..(p.box.maxY + 0.4 * X) }
+    }
+
+    /**
+     * Whether a line drawn last looks like it's under the waiting ink [rest]: low on the
+     * letters above it, not off to one side (a dash after a word) or high up (a t's
+     * cross). Which words it underlines is settled once they're found ([placeInk]).
+     */
+    private fun underlineUnder(line: InkStroke, rest: List<InkStroke>, xh: Double): Boolean {
+        val b = boxOf(line) ?: return false
+        // the ink it's under, near it: the bottom of those letters (descenders can cross it)
+        val near = rest.filter { s -> boxOf(s)?.let { it.maxX > b.minX && it.minX < b.maxX } == true }
+        val r = Box.of(near.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return false
+        // the waiting ink is as big as you wrote it: your usual letter size
+        if (!Underlines.looksLike(line, b, xh)) return false
+        if (b.centerY < r.minY + 0.6 * r.height || b.centerY < r.maxY - 1.1 * xh || b.centerY > r.maxY + 1.0 * xh) return false
+        val overlap = minOf(b.maxX, r.maxX) - maxOf(b.minX, r.minX)
+        return overlap >= 0.6 * b.width
+    }
+
+    /** A line drawn under words already in the document: they're underlined (true), and the line isn't kept. */
+    private fun lateUnderline(s: InkStroke): Boolean {
+        val b = boxOf(s) ?: return false
+        val X = docXf().toDouble()
+        if (!Underlines.looksLike(s, b, X)) return false
+        val placed = touchFlow?.placed ?: return false
+        val under = placed.filter { p ->
+            val w = doc.wordByKey(p.key) ?: return@filter false
+            val wx = X * w.size
+            // just below the line the word sits on, and across most of it
+            b.centerY in (p.anchorY - 0.15 * wx)..(p.anchorY + 0.75 * wx) && Underlines.covers(b, p.box)
+        }
+        if (under.isEmpty()) return false
+        val ids = under.mapNotNull { doc.wordByKey(it.key)?.id }.toSet()
+        Perf.input("underline_by_hand", "late" to true, "words" to ids.size)
+        edit { doc = doc.styled(ids) { it.copy(underline = true) } }
+        return true
+    }
+
+    /** Ink drawn some other way than with the pen on the page goes in as if it had been. In the page's px. */
+    fun addStroke(s: InkStroke, drawing: Boolean = false) = onStroke(s, forceDoodle = drawing)
+
+    /**
+     * Composing: nothing goes into the document until [putIn], so a few words and their dots,
+     * crosses and punctuation go in together, at the caret (or the end).
+     */
+    fun compose(on: Boolean) {
+        if (on == composing) return
+        commitPending()
+        composing = on
+        stateChanged()
+    }
+    val isComposing: Boolean get() = composing
+    fun putIn() = commitPending()
+    /** Drops the ink that isn't in the document yet. */
+    fun dropWaiting() { pending.clear(); held.clear(); drawPending() }
+
+    /** Asks the host about a drawn mark. */
+    private fun taken(mark: InkMark, ink: List<InkStroke>): Boolean {
+        val b = Box.of(ink.flatMap { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return false
+        return host.drew(mark, RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()))
+    }
+
+    // ======================================================================
+    // links
+    // ======================================================================
+
+    /** [w] and the words either side of it with the same link. */
+    fun linkRun(w: DocWord): Set<Long> {
+        val flat = doc.words
+        val i = flat.indexOfFirst { it.id == w.id }
+        if (i < 0) return setOf(w.id)
+        var a = i; var b = i
+        while (a > 0 && flat[a - 1].style.link == w.style.link) a--
+        while (b < flat.lastIndex && flat[b + 1].style.link == w.style.link) b++
+        return flat.subList(a, b + 1).mapTo(LinkedHashSet()) { it.id }
+    }
+
+    /** Documents you followed links from, newest last, for [followBack] to return to (and where you were in each). */
+    private val trail = ArrayList<Pair<String, Float>>()
+    /** A word to bring into view once the document opening now has loaded. */
+    private var jumpTo: Long? = null
+    /** The word to put a third of the way down once the final layout is there (see displayNow). */
+    private var revealWord: Long? = null
+    private val revealGiveUp = Runnable { if (revealWord != null) { revealForce = true; display() } }
+    private var revealForce = false
+
+    fun openLink(link: String) {
+        val target = WordStyle.linkedDoc(link)
+        if (target != null) {
+            if (target !in docIds()) return say("That document isn't there any more")
+            val word = WordStyle.linkedWord(link)
+            if (target == doc.id) return word?.let { showWord(it) } ?: Unit
+            trail.add(doc.id to scroll)
+            jumpTo = word
+            stateChanged()
+            return openDoc(target)
+        }
+        val kind = dev.voidfemme.hone.core.Links.kind(link)
+        val uri = android.net.Uri.parse(dev.voidfemme.hone.core.Links.address(link))
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+        if (kind == dev.voidfemme.hone.core.Links.Kind.FILE) {
+            // a file you picked: whatever app opens its kind, allowed to read it
+            intent.setDataAndType(uri, activity.contentResolver.getType(uri) ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val readable = runCatching { activity.contentResolver.openInputStream(uri)?.close() }.isSuccess
+            if (!readable) return say("That file can't be opened any more (moved, deleted, or the permission was taken back)")
+        }
+        // any app that takes the address: a browser, mail, maps, another app's link
+        runCatching { activity.startActivity(intent) }.onFailure { say("No app here opens that kind of link") }
+    }
+
+    /** Scrolls so word [id] is in view, a third of the way down. */
+    fun showWord(id: Long) {
+        val w = doc.find(id) as? DocWord ?: return say("That spot isn't there any more")
+        val p = lastFlow?.placed?.firstOrNull { it.key == w.group.key } ?: return
+        val h = canvas?.view?.height ?: return
+        scroll += p.box.minY.toFloat() - h / 3f
+        display()
+    }
+
+    /** After following a link: the document you came from, where you were. */
+    fun followBack(): Boolean {
+        val (id, at) = trail.removeLastOrNull() ?: return false
+        if (id !in docIds()) return followBack()
+        Perf.input("follow_back")
+        openDoc(id)
+        handler.post { scroll = at; display() }
+        stateChanged()
+        return true
+    }
+
+    /** The words a file link is being picked for. */
+    private var linkFileFor: Set<Long>? = null
+
+    /** The link on the word or drawing [key], or null. [describeLink] says what kind it is. */
+    fun linkAt(key: String): String? = doc.wordByKey(key)?.style?.link ?: doc.figureByKey(key)?.link
+    fun describeLink(link: String): String = Links.describe(link)
+    val canFollowBack: Boolean get() = trail.isNotEmpty()
+
+    /** The items [ids] link to [link]: an address (web, mail, tel:, geo:, another app's), or [WordStyle.docLink]. Null: no link. */
+    fun setLink(ids: Set<Long>, link: String?) = edit { doc = doc.linked(ids, link?.trim()?.ifEmpty { null }) }
+
+    /** Links [ids] to a new, empty document, called [title] or what the words say. Returns its id. */
+    fun linkToNew(ids: Set<Long>, title: String? = null): String {
+        val said = doc.words.filter { it.id in ids }.joinToString(" ") { it.text?.text ?: "" }.trim().takeIf { it.isNotEmpty() && it != "…" }
+        val id = makeDoc(title ?: said ?: "")
+        setLink(ids, WordStyle.docLink(id))
+        return id
+    }
+
+    /** Choose a file for [ids] to link to. */
+    fun linkToFile(ids: Set<Long>) {
+        linkFileFor = ids
+        runCatching {
+            pickLinkFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
+        }.onFailure { say("No app here offers files") }
+    }
+
+    /** Every document (id, title, headings and links in it), for choosing where a link goes. */
+    fun briefs(done: (List<Pair<String, DocBriefs.Brief>>) -> Unit) {
+        DocIo.run({ DocBriefs.all(engine.store, activity.cacheDir, docIds()) }) { r -> done(r.getOrNull().orEmpty()) }
+    }
+
+    /** The documents that link here: id, title and the links. [openAt] goes to one. */
+    fun backlinks(done: (List<Triple<String, String, List<DocBriefs.Link>>>) -> Unit) {
+        val here = doc.id
+        briefs { all ->
+            done(all.mapNotNull { (id, b) ->
+                val ws = b.links.filter { it.target == here }
+                if (id == here || ws.isEmpty()) null else Triple(id, b.title, ws)
+            })
+        }
+    }
+
+    /** Opens document [id] at [word]; [followBack] returns here. */
+    fun openAt(id: String, word: Long? = null) = openLink(WordStyle.docLink(id, word))
+
+    // ======================================================================
+    // ink into the document
+    // ======================================================================
+
+    /** The first and last of [words] get [open] before and [close] after. */
+    fun wrapSelection(words: List<DocWord>, open: String, close: String) {
+        val order = doc.words.map { it.id }
+        val sorted = words.sortedBy { order.indexOf(it.id) }
+        val first = sorted.firstOrNull() ?: return
+        val last = sorted.last()
+        Perf.input("format", "what" to "wrap", "mark" to open)
+        busy.run(engine, "Wrapping…", { engine.wrap(first, last, open, close) }, name = "engine.wrap") { r ->
+            val (a, b) = r.getOrNull() ?: return@run say("Couldn't draw that mark")
+            edit {
+                doc = doc.update(a.id) { a }
+                if (b.id != a.id) doc = doc.update(b.id) { b }
+            }
+        }
+    }
+
+    /** Takes off marks Wrap added, and the same marks from the text. */
+    fun unwrapSelection(words: List<DocWord>) {
+        edit {
+            for (w in words) {
+                val marks = w.minor.filter { it.tags.containsKey(NoteTags.WRAP) }
+                if (marks.isEmpty()) continue
+                // the box without the marks: one left of it opened, one right of it closed
+                val keep = w.minor - marks.toSet()
+                val core = Box.of((w.main + keep).flatMap { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } })
+                var t = w.text?.text
+                for (m in marks.distinctBy { it.tags[NoteTags.WRAP] to (boxOf(it)?.centerX ?: 0.0) }) {
+                    val ch = m.tags[NoteTags.WRAP] ?: continue
+                    val before = core != null && (boxOf(m)?.centerX ?: 0.0) < core.centerX
+                    if (t != null) t = if (before && t.startsWith(ch)) t.removePrefix(ch) else if (!before && t.endsWith(ch)) t.removeSuffix(ch) else t
+                }
+                doc = doc.update(w.id) { (it as DocWord).copy(minor = keep, text = it.text?.let { x -> if (t != null) x.copy(text = t) else x }) }
+            }
+        }
+    }
+
+    /**
+     * A stroke well away from the waiting ink (or, with none being written, from the last
+     * word held on screen) starts a new piece: what's waiting goes in first. Measured at
+     * the size you write, not the document's letter size: a dot above a tall word used to
+     * count as far from it, and pushed the word in on its own.
+     */
+    private fun farFromPending(s: InkStroke): Boolean {
+        val ref = if (pending.isNotEmpty()) pending else held.lastOrNull() ?: return false
+        return HeldWords.far(ref, s, writtenXh())
+    }
+
+    /** Everything waiting (held words, oldest first, then what's being written) joins the document where it was written, sized to fit. */
+    fun commitPending() {
+        handler.removeCallbacks(commitTask)
+        handler.removeCallbacks(settleTask)
+        if ((pending.isEmpty() && held.isEmpty()) || rewriting != null || loading != null) return
+        // a quote still waiting for a word after it closes the word before it
+        HeldWords.closeWaitingQuote(held, pending, writtenXh())
+        Perf.span("commit") { span ->
+            span?.put("strokes", pending.size + held.sumOf { it.size })?.put("pieces", held.size + (if (pending.isEmpty()) 0 else 1))
+            while (held.isNotEmpty()) commitNow(held.removeAt(0))
+            if (pending.isNotEmpty()) {
+                val ink = ArrayList(pending)
+                pending.clear()
+                commitNow(ink)
+            }
+        }
+    }
+
+    /** One piece of writing joins the document. A drawn mark ([InkMark]) in it goes to the host first. */
+    private fun commitNow(ink: List<InkStroke>) {
+        // lines added to a table being edited: kept with it, not written into the text
+        if (tableEdit != null) {
+            tableExtra.addAll(shiftedInk(ink, scroll))
+            display()
+            return
+        }
+        awaiting = awaiting + ink
+        awaitingUntil = Int.MAX_VALUE
+        val xh = sourceXHeight()
+        // a table drawn with the pen: its lines become a drawing (see [tableCands]), whatever was written with them goes in as usual
+        if (ink.count { Tables.lineLike(it, xh) } >= 2) {
+            val found = Perf.part("table") { Tables.detect(ink, xh) }
+            if (found != null) {
+                Perf.input("table_drawn", "cols" to found.grid.columns, "rows" to found.grid.rowCount)
+                placeDrawing(found.lines)
+                if (found.rest.isNotEmpty()) placeInk(found.rest)
+                return
+            }
+        }
+        // ↑ or ↓ on its own: the host may take it as something other than ink
+        if (ink.size <= 3 && ink.none { it.tags[Tags.KIND] == Tags.DOODLE } && doc.meta.page == null) {
+            val dir = Perf.part("gesture") { Gestures.lineArrow(ink, xh) }
+            if (dir != 0 && host.wantsMark(if (dir < 0) InkMark.DOWN else InkMark.UP) && taken(if (dir < 0) InkMark.DOWN else InkMark.UP, ink)) return
+        }
+        // a line drawn last, under what was just written: those words are underlined
+        if (ink.size >= 2 && ink.none { it.tags[Tags.KIND] == Tags.DOODLE }) {
+            val line = ink.last()
+            val rest = ink.dropLast(1)
+            if (underlineUnder(line, rest, xh)) { placeInk(rest, underline = line); return }
+        }
+        // ↵ then a dash (a new bullet's own dash) in the same piece: the ↵ is still a ↵
+        returnBeforeDash(ink, xh)?.let { (at, n) ->
+            val before = ink.take(at)
+            if (before.isNotEmpty()) placeInk(before)
+            if (!taken(InkMark.RETURN, ink.subList(at, at + n))) placeInk(ink.subList(at, at + n))
+            placeInk(ink.drop(at + n))
+            return
+        }
+        // ↵ at the end of what was written: the strokes before it (if any) go in first
+        for (n in 1..minOf(3, ink.size)) {
+            val tail = ink.takeLast(n)
+            if (tail.any { it.tags[Tags.KIND] == Tags.DOODLE }) break
+            if (Perf.part("gesture") { Gestures.isReturn(tail, xh, engine.learnedReturns) } && host.wantsMark(InkMark.RETURN)) {
+                val rest = ink.dropLast(n)
+                if (rest.isNotEmpty()) placeInk(rest)
+                if (!taken(InkMark.RETURN, tail)) placeInk(tail)
+                return
+            }
+        }
+        placeInk(ink)
+    }
+
+    /**
+     * Where a ↵ sits in [ink] when only a dash follows it (written within the same pause):
+     * its first stroke and how many strokes it takes. Without this the ↵ went in as text
+     * beside the dash. Null if there is no such ↵.
+     */
+    private fun returnBeforeDash(ink: List<InkStroke>, xh: Double): Pair<Int, Int>? {
+        if (!host.wantsMark(InkMark.RETURN)) return null
+        for (at in 0 until ink.size - 1) for (n in 1..3) {
+            val end = at + n
+            if (end >= ink.size) break
+            val rest = ink.drop(end)
+            if (rest.size > 2 || ink.subList(at, end).any { it.tags[Tags.KIND] == Tags.DOODLE }) continue
+            if (Dashes.isDash(listOf(rest[0]), emptyList(), xh) && Gestures.isReturn(ink.subList(at, end), xh, engine.learnedReturns)) return at to n
+        }
+        return null
+    }
+
+    /** New ink joins the document: words after the last word (or at the caret), drawings where you drew them. */
+    private fun placeInk(ink: List<InkStroke>, underline: InkStroke? = null) {
+        val box = Box.of(ink.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return display()
+        val placed = lastFlow?.placed.orEmpty()
+        val X = docXf().toDouble()
+        val width = canvas?.view?.width?.toDouble() ?: 1000.0
+        val wrap = DocWrite.wrapFor(placed, box, width)
+        // keep the screen position, so the document's coordinates stay meaningful
+        // only small marks (a period or a comma written after a pause): they follow a word
+        val xh = sourceXHeight()
+        val textOk = doc.textWritable()
+        // quotation marks on their own (written late, before or after a word already in): on
+        // that side of that word, not after whatever word the cursor is at
+        if (textOk && doc.words.isNotEmpty() && underline == null && ink.size <= 4 && ink.all { QuoteMarks.tick(it, writtenXh()) } && attachQuote(ink)) return
+        if (textOk && doc.words.isNotEmpty() && ink.all { it.tags[Tags.KIND] != Tags.DOODLE && sizeOf(it) <= 0.6 * xh }) {
+            if (!attachWhereWritten(ink)) attachAfter(ink)
+            return
+        }
+        var items = Perf.part("capture") { Doc.capture(shiftedInk(ink, scroll), wrap, params = dev.voidfemme.hone.core.LayoutParams(minUnit = 0.9 * writtenXh())) }
+        if (underline != null) {
+            // underlined by hand: the words the line runs under most of (where they were written)
+            val line = shiftedInk(listOf(underline), scroll).firstOrNull()?.let { boxOf(it) }
+            val under = items.filter { it is DocWord && line != null && Underlines.covers(line, it.group.box) }.map { it.id }.toSet()
+            // under no word after all (a bar of the last letter): it's ink like any other
+            if (under.isEmpty()) return placeInk(ink + underline)
+            Perf.input("underline_by_hand", "late" to false, "words" to under.size)
+            items = items.map { if (it is DocWord && it.id in under) it.copy(style = it.style.copy(underline = true)) else it }
+        }
+        Perf.current()?.put("items", items.size)
+        if (items.isEmpty()) return display()
+        // small marks the layout found no line for (a comma or quote a little off its word,
+        // a dot in a piece with a big letter), not drawn as a drawing: they go on a word like
+        // a late dot, instead of becoming a drawing pinned on their own
+        if (textOk && (doc.words.isNotEmpty() || items.any { it is DocWord })) {
+            val strays = items.filterIsInstance<DocFigure>().flatMap { it.strokes }
+                .filter { it.tags[Tags.KIND] != Tags.DOODLE && sizeOf(it) <= 0.9 * xh }.mapTo(HashSet()) { it.id }
+            if (strays.isNotEmpty()) {
+                val marks = ink.filter { it.id in strays }
+                Perf.input("strays_to_words", "n" to marks.size)
+                val rest = ink.filter { it.id !in strays }
+                if (rest.isNotEmpty()) placeInk(rest, underline)
+                if (doc.words.isNotEmpty() && !(marks.size <= 4 && marks.all { QuoteMarks.tick(it, writtenXh()) } && attachQuote(marks)) &&
+                    !attachWhereWritten(marks)) attachAfter(marks)
+                return
+            }
+        }
+        // drawings never go into the text, even when words were written with them: each stays where it was drawn
+        val drawn = items.filterIsInstance<DocFigure>()
+        if (drawn.isNotEmpty()) {
+            placeFiguresFree(drawn)
+            items = items.filter { it !is DocFigure }
+            if (items.isEmpty()) {
+                if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+                return
+            }
+        }
+        // written inside a table's cell: it goes in that cell
+        val cell = if (items.all { it is DocWord }) cellAtScreen(box.centerX, box.centerY) else null
+        if (cell != null && (caret == null || doc.tableOf(anchorOf(caret!!))?.id != cell.first)) {
+            edit { doc = doc.addToCell(cell.first, cell.second, items); caret = null }
+            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            return
+        }
+        // on paper: where it was written
+        val pg = laid?.pages
+        if (pg != null && doc.meta.page != null) {
+            placeOnPage(items, box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), pg)
+            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            return
+        }
+        if (items.any { it is DocWord } && textOk) {
+            val c = caret?.takeIf { doc.find(anchorOf(it)) != null && doc.isEditable(anchorOf(it)) }
+            edit {
+                doc = when {
+                    c != null -> doc.insert(c, items)
+                    returns > 0 -> doc.appendParagraph(items, returns - 1)
+                    else -> doc.insert(Where.End, items)
+                }
+                if (returns > 0 && c != null) doc = doc.breakBefore(items.first().id, returns - 1)
+                returns = 0
+                if (c != null) caret = Where.After(items.last().id)   // keep writing on from there
+            }
+        } else {
+            // a drawing goes where you drew it, and stays there: a free block at that spot (text goes around it);
+            // so do words while Text is locked or hidden: a block of their own, on a layer that takes them
+            val s = flowSettings(0.0)
+            val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), s.margin * X, s.top, X)
+            val ids = items.mapTo(HashSet()) { it.id }
+            edit { doc = doc.insert(Where.End, items).place(ids, spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer()) }
+            if (!textOk && items.any { it is DocWord }) say("Text is locked or hidden: this went into a block of its own.")
+        }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+    }
+
+    /**
+     * Drawings ([figs], their ink in document px) as free blocks exactly where they were drawn, at the size they were
+     * drawn, whether the document is a flowing one or paper.
+     */
+    private fun placeFiguresFree(figs: List<DocFigure>) {
+        val pg = laid?.pages
+        val X = docXf().toDouble()
+        edit {
+            for (fig in figs) {
+                val ink = Box.of(fig.strokes.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: continue
+                if (pg != null && doc.meta.page != null) {
+                    val Xp = pg.xHeight
+                    val (page, x, _) = pg.onPage(ink.minX, ink.minY)
+                    val y = (ink.maxY - pg.breaks.pageTop(page)) / Xp - 2.0
+                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, ink.width / Xp + 1.0, layer = newBlockLayer())
+                    doc = doc.moveBoxTo(doc.boxes.last().id, page, x, y)
+                } else {
+                    val s = flowSettings(0.0)
+                    val spot = DocWrite.figureSpot(ink, s.margin * X, s.top, X)
+                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer())
+                }
+            }
+        }
+    }
+
+    /**
+     * Page layout: new ink ([ink], document px) goes where it was written. Words at the cursor
+     * go there; written in a box of text, or just under it, they go on at its end; anywhere
+     * else on the paper they start a new box of text there. A drawing stays where it was drawn.
+     */
+    private fun placeOnPage(items: List<DocItem>, ink: Box, pg: PagedResult) {
+        val setup = doc.meta.page ?: return
+        val X = pg.xHeight
+        if (items.none { it is DocWord }) {
+            val (page, x, _) = pg.onPage(ink.minX, ink.minY)
+            // its bottom edge where it is: a free block's first line sits 2 letters below its top
+            val y = (ink.maxY - pg.breaks.pageTop(page)) / X - 2.0
+            val ids = items.mapTo(HashSet()) { it.id }
+            edit {
+                doc = doc.insert(Where.End, items).place(ids, x, y, ink.width / X + 1.0, layer = newBlockLayer())
+                doc = doc.moveBoxTo(doc.boxes.last().id, page, x, y)
+            }
+            return
+        }
+        // nothing goes into a box of text on a locked or hidden layer
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null && doc.isEditable(anchorOf(it)) }
+        edit {
+            if (c != null) {
+                doc = doc.insert(c, items)
+                if (returns > 0) doc = doc.breakBefore(items.first().id, returns - 1)
+                caret = Where.After(items.last().id)
+            } else {
+                val inFrame = pg.frameAt(ink.minX, ink.centerY, 2.5 * prefs.docLineSpacing * X)?.takeIf { doc.isEditable(it) }
+                val last = inFrame?.let { doc.frameItems(it).lastOrNull() }
+                if (last != null) {
+                    doc = doc.insert(Where.After(last.id), items)
+                    if (returns > 0) doc = doc.breakBefore(items.first().id, returns - 1)
+                } else {
+                    val w = items.first { it is DocWord } as DocWord
+                    val baseline = w.metrics.baseline.y(w.group.box.centerX)
+                    // a new box of text goes in Text; while Text is locked or hidden, on a layer that takes it
+                    var into = Layers.TEXT
+                    if (!doc.textWritable()) doc.withDrawingLayer(activeLayer).let { (d, l) -> doc = d; into = l }
+                    doc = doc.addFrame(PageFlow.frameFor(pg, setup, ink.minX, baseline).copy(layer = into), items)
+                    Perf.input("page_new_box")
+                }
+            }
+            returns = 0
+        }
+    }
+
+    /**
+     * Page layout: a selection dropped [dx], [dy] px away. A whole box of text, or a placed
+     * block, moves (onto another page if dropped there); some of a box's words start a new
+     * box of text where they're dropped; drawings become a placed block there.
+     */
+    private fun dropOnPage(items: List<DocItem>, ids: Set<Long>, rect: RectF, dx: Float, dy: Float, pg: PagedResult) {
+        val X = pg.xHeight
+        val setup = doc.meta.page ?: return
+        val box = doc.boxOf(items.first().id)
+        val frame = doc.frameOf(items.first().id)
+        edit {
+            when {
+                box != null && box.items.map { it.id }.toSet() == ids -> {
+                    val (p, x, y) = pg.onPage(pg.sheetLeft + box.x * X + dx, pg.breaks.pageTop(box.page) + box.y * X + dy)
+                    doc = doc.moveBoxTo(box.id, p, x, y)
+                }
+                frame != null && doc.frameItems(frame.id).all { it.id in ids || it is DocTable } -> {
+                    val (p, x, y) = pg.onPage(pg.sheetLeft + frame.x * X + dx, pg.breaks.pageTop(frame.page) + frame.y * X + dy)
+                    doc = doc.moveFrame(frame.id, p, x, maxOf(0.0, y))
+                }
+                items.all { it is DocFigure } -> {
+                    val (p, x, _) = pg.onPage(rect.left + dx.toDouble(), rect.top + dy + scroll.toDouble())
+                    val y = (rect.bottom + dy + scroll - pg.breaks.pageTop(p)) / X - 2.0
+                    doc = doc.place(ids, x, y, rect.width() / X + 1.0)
+                    doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y)
+                }
+                else -> {
+                    // tall letters reach about 1.6 letters above the line, a box's first line is 2 below its top
+                    val (p, x, y) = pg.onPage(rect.left + dx.toDouble(), rect.top + dy + scroll.toDouble())
+                    val width = (rect.width() / X + 1.0).coerceIn(8.0, maxOf(8.0, setup.widthXh - x))
+                    doc = doc.toNewFrame(ids, DocFrame(Doc.newId(), p, x, maxOf(0.0, y - 0.4), width))
+                }
+            }
+        }
+    }
+
+    /** Selects everything in box of text [frame] (to drag it, or change it all). */
+    fun selectFrame(frame: Long) {
+        val keys = HashSet<String>()
+        for (item in doc.frameItems(frame)) when (item) {
+            is DocWord -> keys.add(item.group.key)
+            is DocFigure -> keys.add(Flow.figureKey(item.strokes))
+            else -> Unit
+        }
+        wordLayer.selected = keys
+        display()
+    }
+
+    // ---------- paper ----------
+
+    /** The paper sizes on offer: the usual ones and your own. */
+    fun paperSizes() = PaperFiles.loadSizes(activity.filesDir)
+    /** Keeps a paper size of your own (upright, mm). */
+    fun addPaperSize(name: String, widthMm: Double, heightMm: Double) = PaperFiles.addSize(activity.filesDir, name, widthMm, heightMm)
+
+    /** The letter size (mm) that keeps your writing the size it is on screen when it first goes on paper. */
+    fun letterMmFor(widthMm: Double): Double =
+        (Ui.dp(activity, prefs.docXhDp) * widthMm / ((canvas?.view?.width?.toDouble() ?: 1000.0) - 2 * deskPx())).coerceIn(2.0, 8.0)
+
+    /** The document on paper, or (null) flowing to the screen. */
+    fun setPaper(next: PageSetup?) {
+        commitPending()
+        if (next == doc.meta.page) return
+        edit { doc = if (next == null) doc.toFlowing() else doc.toPageLayout(next) }
+        wordLayer.selected = emptySet()
+        say(if (next == null) "The document flows again" else "Now on ${next.describe()}")
+    }
+
+    /** The box of text item [id] is in, on paper: made [by] letters wider (or narrower). */
+    fun widenFrame(id: Long, by: Double) { doc.frameOf(id)?.let { f -> edit { doc = doc.resizeFrame(f.id, f.width + by) } } }
+
+    /** The box of text item [id] is in, from margin to margin. */
+    fun frameToMargins(id: Long) {
+        val f = doc.frameOf(id) ?: return
+        val p = doc.meta.page ?: return
+        edit { doc = doc.resizeFrame(f.id, p.contentWidthXh).moveFrame(f.id, f.page, p.marginXh, f.y) }
+    }
+
+    // ---------- strokes added to words ----------
+
+    private fun boxOf(s: InkStroke) = Box.of(s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) })
+
+    private fun sizeOf(s: InkStroke) = boxOf(s)?.let { maxOf(it.width, it.height) } ?: 0.0
+
+    /**
+     * From the screen into [w]'s own ink: where it's shown ([shown]) and where its ink
+     * really is are both boxes, so a point keeps its place relative to the word.
+     */
+    private fun intoWord(s: InkStroke, w: DocWord, shown: Box, shiftX: Double = 0.0): InkStroke {
+        val raw = w.group.box
+        val sx = if (shown.width > 1) raw.width / shown.width else 1.0
+        val sy = if (shown.height > 1) raw.height / shown.height else sx
+        return InkStroke(s.points.map { p ->
+            p.copy(x = (raw.minX + (p.x - shown.minX) * sx + shiftX).toFloat(), y = (raw.minY + (p.y - shown.minY) * sy).toFloat())
+        }, s.color, s.width, s.id, s.tags + (NoteTags.ADDED to System.currentTimeMillis().toString()))
+    }
+
+    /** [w] with [added] in its marks, to be read again unless you've confirmed what it says. */
+    private fun withAdded(w: DocWord, added: List<InkStroke>) =
+        w.copy(minor = w.minor + added, text = w.text?.takeIf { it.confirmed })
+
+    /**
+     * A stroke drawn onto a word becomes part of it: the dot or cross the recognizer
+     * missed, or punctuation. On the word itself it can be up to a letter and a half
+     * big; just before or after it, only small (so a new word written next to it stays
+     * a new word). Returns whether [s] was taken.
+     */
+    private fun attachToWord(s: InkStroke): Boolean {
+        val flow = touchFlow ?: return false
+        val b = boxOf(s) ?: return false
+        val X = docXf().toDouble()
+        val big = maxOf(b.width, b.height)
+        var best: Pair<DocWord, Box>? = null
+        var bestD = Double.MAX_VALUE
+        for (p in flow.placed) {
+            val w = doc.wordByKey(p.key) ?: continue
+            val wx = X * w.size
+            val r = p.box
+            if (b.centerY < r.minY - 0.4 * wx || b.centerY > r.maxY + 0.4 * wx) continue
+            val inside = b.centerX in r.minX..r.maxX
+            val beside = b.centerX in (r.minX - 0.6 * wx)..(r.maxX + 0.9 * wx)
+            // on the word: up to a letter and a half, or a thin bar (one cross over several t's)
+            val bar = b.height <= 0.35 * wx && b.width <= 3.2 * wx
+            val ok = (inside && (big <= 1.6 * wx || bar)) || (beside && big <= 0.6 * wx)
+            if (!ok) continue
+            val d = maxOf(0.0, r.minX - b.centerX, b.centerX - r.maxX) + maxOf(0.0, r.minY - b.centerY, b.centerY - r.maxY)
+            if (d < bestD) { bestD = d; best = w to r }
+        }
+        val (w, shown) = best ?: return attachWhereWritten(listOf(s))
+        Perf.input("stroke_onto_word")
+        val added = intoWord(s, w, shown)
+        edit { doc = doc.update(w.id) { withAdded(it as DocWord, listOf(added)) } }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        return true
+    }
+
+    /**
+     * Quotation marks ([ink], on screen) that go in on their own: written late beside a word
+     * already in, or after a pause with no word after them. They join the word they're
+     * beside, on that side (before its first letter, or after its last), as part of its ink.
+     * First by where you wrote that word (a word written in the last two minutes, or one
+     * that shows near the marks); else by where the page shows it. Returns whether they
+     * found a word.
+     */
+    private fun attachQuote(ink: List<InkStroke>): Boolean {
+        val wxh = writtenXh()
+        val raw = shiftedInk(ink, scroll)
+        val rb = Box.of(raw.flatMap { it.points.vecs() }) ?: return false
+        val flow = touchFlow
+        val X = docXf().toDouble()
+        val t0 = ink.minOf { it.points.first().timeMs }
+        var best: Pair<DocWord, QuoteMarks.Side>? = null
+        var bestD = Double.MAX_VALUE
+        for (w in recentWords()) {
+            val letters = w.main.filter { it.points.isNotEmpty() && it.tags[Tags.SYNTHETIC] != "1" }
+            if (letters.isEmpty()) continue
+            val lately = kotlin.math.abs(t0 - letters.maxOf { it.points.last().timeMs }) <= 120_000
+            val shownNear = flow?.placed?.firstOrNull { it.key == w.group.key }?.box?.let { p ->
+                val reach = 1.5 * X * w.size
+                rb.maxX > p.minX - reach && rb.minX < p.maxX + reach && rb.maxY - scroll > p.minY - reach && rb.minY - scroll < p.maxY + reach
+            } == true
+            if (!lately && !shownNear) continue
+            if (!QuoteMarks.high(raw, letters, wxh)) continue
+            val wb = Box.of(letters.flatMap { it.points.vecs() }) ?: continue
+            val side = QuoteMarks.side(rb, wb, wxh) ?: continue
+            val d = if (side == QuoteMarks.Side.BEFORE) wb.minX - rb.centerX else rb.centerX - wb.maxX
+            if (d < bestD) { bestD = d; best = w to side }
+        }
+        val stamp = System.currentTimeMillis().toString()
+        best?.let { (w, side) ->
+            Perf.input("quote_onto_word", "by" to "where_written", "side" to side.name)
+            edit { doc = doc.attachMarks(w.id, raw.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
+            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            return true
+        }
+        // beside a word as the page shows it: moved into that word's ink, at its size
+        val b = Box.of(ink.flatMap { it.points.vecs() }) ?: return false
+        var shown: Pair<DocWord, QuoteMarks.Side>? = null
+        bestD = Double.MAX_VALUE
+        for (p in flow?.placed.orEmpty()) {
+            val w = doc.wordByKey(p.key) ?: continue
+            val wx = X * w.size
+            // up at the top: the marks' bottom above the middle of its small letters
+            if (b.maxY > p.anchorY - 0.4 * wx) continue
+            val side = QuoteMarks.side(b, p.box, maxOf(wx, 0.5 * wxh)) ?: continue
+            val d = if (side == QuoteMarks.Side.BEFORE) p.box.minX - b.centerX else b.centerX - p.box.maxX
+            if (d < bestD) { bestD = d; shown = w to side }
+        }
+        val (w, side) = shown ?: return false
+        val letters = w.written.main.filter { it.points.isNotEmpty() }.ifEmpty { w.written.strokes }
+        val wb = Box.of(letters.flatMap { it.points.vecs() }) ?: return false
+        val fitted = QuoteMarks.fitTo(ink, wb, w.metrics.baseline, w.metrics.xHeight, side, wxh)
+        Perf.input("quote_onto_word", "by" to "where_shown", "side" to side.name)
+        edit { doc = doc.attachMarks(w.id, fitted.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        return true
+    }
+
+    /** Words written lately (or near the caret): where a late dot or cross most likely belongs. */
+    private fun recentWords(): List<DocWord> {
+        val flat = doc.paragraphs.flatMap { it.items }
+        val at = caret?.let { c -> flat.indexOfFirst { it.id == anchorOf(c) } }?.takeIf { it >= 0 } ?: flat.size
+        return flat.subList(maxOf(0, at - 40), minOf(flat.size, at + 20)).filterIsInstance<DocWord>()
+    }
+
+    /**
+     * A dot or cross added late, where a recent word was written (its ink keeps the
+     * place your pen was): it joins that word as written, wherever the word shows now.
+     */
+    private fun attachWhereWritten(ink: List<InkStroke>): Boolean {
+        val raw = shiftedInk(ink, scroll)
+        // only words that show near the marks now: where a word was written isn't where it
+        // shows once the text has flowed, and a dot shouldn't join a word across the page
+        val flow = touchFlow ?: return false
+        val b = Box.of(ink.flatMap { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return false
+        val X = docXf().toDouble()
+        val shownNear = flow.placed.filter { p ->
+            val reach = 1.5 * X * (doc.wordByKey(p.key)?.size ?: 1.0)
+            b.maxX > p.box.minX - reach && b.minX < p.box.maxX + reach && b.maxY > p.box.minY - reach && b.minY < p.box.maxY + reach
+        }.mapTo(HashSet()) { it.key }
+        val owner = Marks.ownerOf(raw, recentWords().filter { it.group.key in shownNear }) ?: return false
+        Perf.input("stroke_onto_word", "by" to "where_written")
+        val stamp = System.currentTimeMillis().toString()
+        edit { doc = doc.attachMarks(owner.id, raw.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        return true
+    }
+
+    /**
+     * Small marks written away from any word (a period after a pause) follow the word
+     * before the caret, or the last word, at the height they were written at next to
+     * the nearest line.
+     */
+    private fun attachAfter(ink: List<InkStroke>) {
+        val flow = touchFlow ?: return display()
+        val b = Box.of(ink.flatMap { s -> s.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return display()
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        val lastWord = doc.paragraphs.flatMap { it.items }.lastOrNull { it is DocWord && it.group.key !in untouchable } as? DocWord ?: doc.words.last()
+        val anchor: DocWord = when (c) {
+            is Where.After -> doc.find(c.id) as? DocWord
+            is Where.Before -> doc.position(c.id)?.let { (p, i) -> doc.paragraphs[p].items.take(i).lastOrNull { it is DocWord } as? DocWord }
+            else -> null
+        } ?: run {
+            // no caret: the word just left of the marks on the line they were written beside
+            // (written in the middle of the text, they aren't the last word's period)
+            val X = docXf().toDouble()
+            val (key, before) = DocWrite.where(flow.placed, b, prefs.docLineSpacing * X)
+            val left = key?.takeIf { !before }?.let { doc.wordByKey(it) }
+            val leftBox = left?.let { w -> flow.placed.firstOrNull { it.key == w.group.key }?.box }
+            when {
+                // below the text: after the last word, as before
+                key == null && !before -> lastWord
+                left != null && leftBox != null && b.minX - leftBox.maxX <= 2.5 * X * left.size -> left
+                // not beside any word: its own item, where it was written
+                else -> return placeMarksWhereWritten(ink, b, key, before)
+            }
+        }
+        val at = flow.placed.firstOrNull { it.key == anchor.group.key } ?: return display()
+        val shown = at.box
+        // its height above (or below) the baseline of the line it was written beside, kept
+        // on the word's own baseline (by tops, a tall word beside a short one put it a line off)
+        val near = flow.placed.filter { it.line >= 0 }.minByOrNull { p -> maxOf(0.0, p.box.minY - b.centerY, b.centerY - p.box.maxY) } ?: at
+        val dy = at.anchorY - near.anchorY
+        // and it goes just after the word
+        val X = docXf().toDouble() * anchor.size
+        val dx = shown.maxX + 0.25 * X - b.minX
+        val moved = ink.map { s -> s.withPoints(s.points.map { it.copy(x = (it.x + dx).toFloat(), y = (it.y + dy).toFloat()) }) }
+        val added = moved.map { intoWord(it, anchor, shown) }
+        edit { doc = doc.update(anchor.id) { withAdded(it as DocWord, added) } }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+    }
+
+    /** Small marks away from every word: they go into the text where they were written, as their own item. */
+    private fun placeMarksWhereWritten(ink: List<InkStroke>, b: Box, key: String?, before: Boolean) {
+        val items = Doc.capture(shiftedInk(ink, scroll))
+        if (items.isEmpty()) return display()
+        val anchor = key?.let { doc.wordByKey(it)?.id }
+        val where = when {
+            anchor == null && before -> Where.EndNewParagraph
+            anchor == null -> Where.End
+            before -> Where.Before(anchor)
+            else -> Where.After(anchor)
+        }
+        Perf.input("marks_where_written", "w" to b.width.toInt())
+        edit { doc = doc.insert(where, items) }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+    }
+
+    private fun anchorOf(w: Where): Long = when (w) { is Where.Before -> w.id; is Where.After -> w.id; is Where.InCell -> w.table; else -> -1L }
+
+    // ======================================================================
+    // the caret and typed text
+    // ======================================================================
+
+    /** ↵: a paragraph break at the caret, or before the next words if nothing follows. */
+    fun paragraphBreak() {
+        Perf.input("return")
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        val next: Long? = when (c) {
+            is Where.Before -> c.id
+            is Where.After -> doc.position(c.id)?.let { (p, i) -> doc.paragraphs[p].items.getOrNull(i + 1)?.id }
+            else -> null
+        }
+        if (next != null) {
+            // already the start of a paragraph: one more empty line above it
+            val atStart = doc.position(next)?.second == 0
+            edit { doc = if (atStart) doc.addBlank(next, 1) else doc.breakBefore(next) }
+            // and the writing goes on at the new paragraph's start
+            if (caret != null) caret = Where.Before(next)
+            say(if (atStart) "↵  An empty line" else "↵  New paragraph")
+            // split a list item: the new one gets the next number
+            if (!atStart) doc.position(next)?.first?.let { listReturn(it - 1, Where.Before(next)) }
+        } else {
+            // at the end of a list item: the next item's number, written in for you
+            if (returns == 0) {
+                val at = c?.let { doc.position(anchorOf(it))?.first }
+                val para = at ?: doc.paragraphs.lastIndex
+                val after = if (at != null && at < doc.paragraphs.lastIndex) doc.paragraphs[at].items.lastOrNull()?.id else null
+                if (para >= 0 && listReturn(para, null, after)) return
+            }
+            returns++
+            say(if (returns == 1) "↵  The next words start a new paragraph"
+                else "↵  The next words start a new paragraph, ${returns - 1} empty line${if (returns > 2) "s" else ""} down")
+            display()
+        }
+    }
+
+    /**
+     * An empty line above or below the line of writing nearest [y] (on screen). Mid-paragraph,
+     * the paragraph breaks there, so what you see is what you get at this zoom.
+     */
+    fun emptyLineAt(y: Float, below: Boolean) {
+        Perf.input(if (below) "line_below" else "line_above")
+        val rows = touchFlow?.placed.orEmpty().filter { it.line >= 0 && itemIdForKey(it.key) != null }.groupBy { it.line }.values
+        val row = rows.minByOrNull { r ->
+            val top = r.minOf { it.box.minY }; val bottom = r.maxOf { it.box.maxY }
+            if (y in top..bottom) 0.0 else minOf(kotlin.math.abs(y - top), kotlin.math.abs(y - bottom))
+        } ?: return say("Nothing to add a line to yet")
+        val sorted = row.sortedBy { it.box.minX }
+        if (!below) {
+            val first = itemIdForKey(sorted.first().key) ?: return
+            edit { doc = if (doc.position(first)?.second == 0) doc.addBlank(first, 1) else doc.breakBefore(first, 1) }
+            return say("↑  An empty line above")
+        }
+        val last = itemIdForKey(sorted.last().key) ?: return
+        val (p, i) = doc.position(last) ?: return
+        val inPara = doc.paragraphs[p].items.getOrNull(i + 1)
+        val nextPara = doc.paragraphs.getOrNull(p + 1)?.items?.firstOrNull()
+        when {
+            inPara != null -> edit { doc = doc.breakBefore(inPara.id, 1) }
+            nextPara != null -> edit { doc = doc.addBlank(nextPara.id, 1) }
+            else -> { returns = maxOf(returns, 1) + 1; display() }   // at the end: the next words start after an empty line
+        }
+        say("↓  An empty line below")
+    }
+
+    /**
+     * One empty line fewer above or below the line of writing nearest [y] (on screen), the
+     * reverse of [emptyLineAt]. Empty lines sit between paragraphs, so a line inside a
+     * paragraph has none to take away.
+     */
+    fun removeEmptyLineAt(y: Float, below: Boolean) {
+        Perf.input(if (below) "remove_line_below" else "remove_line_above")
+        val rows = touchFlow?.placed.orEmpty().filter { it.line >= 0 && itemIdForKey(it.key) != null }.groupBy { it.line }.values
+        val row = rows.minByOrNull { r ->
+            val top = r.minOf { it.box.minY }; val bottom = r.maxOf { it.box.maxY }
+            if (y in top..bottom) 0.0 else minOf(kotlin.math.abs(y - top), kotlin.math.abs(y - bottom))
+        }?.sortedBy { it.box.minX } ?: return
+        val none = { say(if (below) "No empty line below" else "No empty line above") }
+        if (!below) {
+            val first = itemIdForKey(row.first().key) ?: return
+            val (p, i) = doc.position(first) ?: return none()
+            if (i != 0 || doc.paragraphs[p].blank == 0) return none()
+            edit { doc = doc.addBlank(first, -1) }
+        } else {
+            val last = itemIdForKey(row.last().key) ?: return
+            val (p, i) = doc.position(last) ?: return none()
+            if (i != doc.paragraphs[p].items.lastIndex) return none()
+            val next = doc.paragraphs.getOrNull(p + 1)
+            when {
+                next != null && next.blank > 0 -> edit { doc = doc.addBlank(next.items.first().id, -1) }
+                // at the end: the empty lines waiting for the next words
+                next == null && returns > 1 -> { returns--; display() }
+                else -> return none()
+            }
+        }
+        say(if (below) "An empty line below taken away" else "An empty line above taken away")
+    }
+
+    /**
+     * The caret moved to the gap in the text nearest ([x], [y]); [done] when the move is over.
+     * Ended away from the text, it goes to the end.
+     */
+    fun dropCaret(x: Float, y: Float, done: Boolean) {
+        putInWriting()
+        // over a table's cell: the caret goes in it, after what's written there (an empty cell takes it too)
+        cellAtScreen(x.toDouble(), y.toDouble())?.let { (id, cell) ->
+            val t = doc.tables.firstOrNull { it.id == id }
+            if (t != null) {
+                caret = t.cells.getOrNull(cell)?.lastOrNull()?.let { Where.After(it.id) } ?: Where.InCell(id, cell)
+                returns = 0
+                stateChanged(); display()
+                if (done) Perf.input("caret_put")
+                return
+            }
+        }
+        val placed = touchFlow?.placed.orEmpty().filter { it.line >= 0 }
+        if (placed.isEmpty()) return
+        val X = docXf()
+        val near = placed.any { y > it.box.minY - 1.5 * X && y < it.box.maxY + 1.5 * X }
+        if (near) placeCaret(x, y, onlyIfMoved = !done)
+        else if (done) caretAtEnd()
+        if (done) Perf.input("caret_put")
+    }
+
+    /** The character the cursor is at, good only while [caret] is the very place it was set with. */
+    private var textAt: Pair<Where, TypedText.Spot>? = null
+    private var lastTyped: Doc? = null
+
+    /** Where the cursor is in typed text, or null (handwriting, a drawing, no cursor). */
+    private fun textSpot(): TypedText.Spot? {
+        val c = caret ?: return null
+        textAt?.let { (w, spot) -> if (w === c && TypedText.word(doc, spot.word)?.let { TypedText.isTypeface(it) } == true) return spot }
+        val w = when (c) { is Where.Before -> TypedText.word(doc, c.id); is Where.After -> TypedText.word(doc, c.id); else -> null }
+        if (w == null || !TypedText.isTypeface(w)) return null
+        return TypedText.Spot(w.id, if (c is Where.Before) 0 else w.text!!.text!!.length)
+    }
+
+    private fun setSpot(spot: TypedText.Spot) {
+        val c = if (spot.index == 0 && !spot.spaced) Where.Before(spot.word) else Where.After(spot.word)
+        caret = c
+        textAt = c to spot
+    }
+
+    /** Keys go in one at a time: in typed text, or when new words are to be set in a typeface. */
+    fun liveTyping() = textSpot() != null || prefs.typeFont != "hand"
+
+    /** A change made by a key; a run of them undoes in one go, up to the last space. */
+    private fun keyEdit(change: () -> Unit) {
+        val run = lastTyped === doc
+        val before = doc
+        edit(change)
+        if (run && doc !== before) undo.removeLastOrNull()
+        lastTyped = doc
+    }
+
+    fun typeKey(ch: Char) {
+        if (ch == '\r') return
+        val spot = textSpot()?.takeIf { returns == 0 }
+        if (ch == '\n') return typeReturn(spot)
+        if (ch.isWhitespace()) {
+            lastTyped = null
+            if (spot == null) return
+            val (d, s) = TypedText.space(doc, spot) { FontGlyphs.source(it) }
+            if (d !== doc) keyEdit { doc = d }
+            setSpot(s)
+            return display()
+        }
+        if (spot != null) {
+            val (d, s) = TypedText.type(doc, spot, ch) { FontGlyphs.source(it) } ?: return
+            keyEdit { doc = d; setSpot(s) }
+        } else {
+            val (xh, slant, color, width0) = typeStyle()
+            val font = prefs.typeFont.takeIf { it != "hand" } ?: "sans"
+            val face = FontGlyphs.source(font)
+            val baseY = -1.0e6 + (doc.words.size % 2000) * xh * 6
+            val word = dev.voidfemme.hone.core.Typing.words(ch.toString(), emptyLetters, null, xh, slant, color, maxOf(0.5f, width0 * prefs.typeWeight),
+                baseY, { null }, mapOf(Tags.FONT to font), glyphs = face, fontOnly = true).words.singleOrNull() ?: return
+            keyEdit {
+                val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+                doc = when {
+                    c != null -> doc.insert(c, listOf(word))
+                    returns > 0 -> doc.appendParagraph(listOf(word), returns - 1)
+                    else -> doc.insert(Where.End, listOf(word))
+                }
+                if (returns > 0 && c != null) doc = doc.breakBefore(word.id, returns - 1)
+                returns = 0
+                setSpot(TypedText.Spot(word.id, 1))
+            }
+        }
+        stateChanged(); display()
+    }
+
+    private fun typeReturn(spot: TypedText.Spot?) {
+        lastTyped = null
+        if (spot != null) {
+            val w = TypedText.word(doc, spot.word) ?: return
+            val n = w.text!!.text!!.length
+            if (!spot.spaced && spot.index in 1 until n) {
+                val (d, right) = TypedText.space(doc, spot) { FontGlyphs.source(it) }
+                edit { doc = d.breakBefore(right.word) }
+                setSpot(right)
+                return display()
+            }
+            caret = if (spot.index == 0) Where.Before(w.id) else Where.After(w.id)
+        }
+        paragraphBreak()
+    }
+
+    /** Backspace or Delete inside typed text. False: nothing typed to take there, so it goes as for writing. */
+    private fun deleteTyped(behind: Boolean): Boolean {
+        if (returns > 0) {
+            // ↵ not written after yet: Backspace takes it back
+            if (!behind || !liveTyping()) return false
+            returns--; say("One ↵ taken away"); stateChanged(); display()
+            return true
+        }
+        var spot = textSpot()
+        if (spot == null && caret == null && behind) {
+            val last = doc.paragraphs.lastOrNull()?.items?.lastOrNull() as? DocWord
+            if (last != null && TypedText.isTypeface(last)) spot = TypedText.Spot(last.id, last.text!!.text!!.length)
+        }
+        if (spot == null) return false
+        val (d, s) = TypedText.delete(doc, spot, behind) { FontGlyphs.source(it) } ?: return false
+        val (p, i) = doc.position(spot.word) ?: (null to null)
+        if (d !== doc) keyEdit { doc = d }
+        if (s != null) setSpot(s) else {
+            // the word went and there's no typed word beside it: the cursor stays in its place
+            val items = p?.let { doc.paragraphs.getOrNull(it)?.items }.orEmpty()
+            caret = items.getOrNull((i ?: 0) - 1)?.let { Where.After(it.id) } ?: items.getOrNull(i ?: 0)?.let { Where.Before(it.id) }
+        }
+        stateChanged(); display()
+        return true
+    }
+
+    /** One character left or right. False at the edge of the typed text. */
+    private fun nudgeTyped(by: Int): Boolean {
+        val spot = textSpot() ?: return false
+        val n = TypedText.word(doc, spot.word)?.text?.text?.length ?: return false
+        val to = if (spot.spaced) (if (by < 0) spot.copy(spaced = false) else null)
+            else (spot.index + by).takeIf { it in 0..n }?.let { spot.copy(index = it) }
+        val next = to ?: TypedText.neighbour(doc, spot.word, by)?.let { TypedText.Spot(it.id, if (by < 0) it.text!!.text!!.length else 0) } ?: return false
+        setSpot(next)
+        returns = 0
+        lastTyped = null
+        display()
+        return true
+    }
+
+    /** The caret moved one word back or on (one character in typed text), staying in the document. */
+    fun nudgeCaret(by: Int) {
+        if (nudgeTyped(by)) return
+        val c = caret ?: return
+        val flat = doc.paragraphs.flatMap { it.items }
+        if (flat.isEmpty()) return
+        // where it is as a gap number: 0 before the first item, k after the k-th
+        val i = flat.indexOfFirst { it.id == anchorOf(c) }
+        if (i < 0) return
+        val gap = (if (c is Where.Before) i else i + 1) + by
+        caret = if (gap <= 0) Where.Before(flat.first().id) else Where.After(flat[(gap - 1).coerceAtMost(flat.lastIndex)].id)
+        returns = 0
+        Perf.input("caret_nudge", "by" to by)
+        display()
+    }
+
+    /** The caret after the last word: new words go on from there. */
+    fun caretAtEnd() {
+        putInWriting()
+        val last = doc.paragraphs.lastOrNull()?.items?.lastOrNull() ?: return
+        caret = Where.After(last.id); returns = 0
+        say("Writing goes in at the caret.")
+        stateChanged(); display()
+    }
+
+    /** Puts the caret in the gap nearest ([x], [y]); away from the text it is removed. */
+    fun placeCaret(x: Float, y: Float, onlyIfMoved: Boolean = false) {
+        val was = Triple(caret, textSpot(), returns)
+        val rows = touchFlow?.placed.orEmpty().filter { it.line >= 0 && itemIdForKey(it.key) != null }.groupBy { it.line }.values
+        val X = docXf()
+        val row = rows.minByOrNull { r ->
+            val top = r.minOf { it.box.minY }; val bottom = r.maxOf { it.box.maxY }
+            if (y in top..bottom) 0.0 else minOf(kotlin.math.abs(y - top), kotlin.math.abs(y - bottom))
+        }
+        val far = row == null || run {
+            val top = row.minOf { it.box.minY }; val bottom = row.maxOf { it.box.maxY }
+            y < top - 1.5 * X || y > bottom + 1.5 * X
+        }
+        if (far) {
+            if (caret != null) Unit
+            caret = null; returns = 0
+        } else {
+            val sorted = row!!.sortedBy { it.box.minX }
+            val next = sorted.firstOrNull { it.box.centerX > x }
+            caret = if (next != null) Where.Before(itemIdForKey(next.key)!!) else Where.After(itemIdForKey(sorted.last().key)!!)
+            returns = 0
+            // inside a typed word: between its characters
+            sorted.firstOrNull { x >= it.box.minX - 0.3 * X && x <= it.box.maxX + 0.3 * X }?.let { p ->
+                val w = doc.wordByKey(p.key)?.takeIf { TypedText.isTypeface(it) } ?: return@let
+                val text = w.text!!.text!!
+                val face = FontGlyphs.source(TypedText.faceOf(w))
+                val at = ((x - p.box.minX) / maxOf(p.box.width, 1.0)).toFloat()
+                val i = (0..text.length).minByOrNull { kotlin.math.abs(face.fraction(text, it) - at) } ?: 0
+                val old = was.first
+                setSpot(TypedText.Spot(w.id, i))
+                // the same place as before: not a move
+                if (textAt?.second == was.second && old != null) caret = old.also { textAt = it to textAt!!.second }
+            }
+            say("Writing goes in at the caret.")
+        }
+        stateChanged()
+        // carrying the cursor asks for the caret on every move ([onlyIfMoved]): the page only needs
+        // drawing again when the caret lands somewhere new
+        if (!onlyIfMoved || Triple(caret, textSpot(), returns) != was) display()
+    }
+
+    /** The word or drawing the flow calls [key]. */
+    private fun itemIdForKey(key: String): Long? = doc.wordByKey(key)?.id
+        ?: doc.items.firstOrNull { it is DocFigure && Flow.figureKey(it.strokes) == key }?.id
+
+    /** Where the caret is on screen (an I-beam beside its word), or null. */
+    private fun caretRect(flow: FlowResult): RectF? {
+        val c = caret ?: return null
+        // in an empty cell: at its left, in the middle of its row
+        if (c is Where.InCell) {
+            val g = flow.tables[c.table] ?: return null
+            if (c.cell !in 0 until g.cellCount) return null
+            val b = g.cellBox(c.cell)
+            val X = docXf()
+            val col = c.cell % g.columns
+            val al = doc.tables.firstOrNull { it.id == c.table }?.alignOf(col) ?: CellAlign.AUTO
+            val x = when (al) {
+                CellAlign.CENTER -> b.centerX
+                CellAlign.RIGHT -> b.maxX - 0.5 * X
+                else -> b.minX + 0.5 * X
+            }.toFloat()
+            val mid = b.centerY.toFloat()
+            return RectF(x, mid - 1.1f * X, x, mid + 0.5f * X)
+        }
+        val item = doc.find(anchorOf(c)) ?: return null
+        val key = when (item) { is DocWord -> item.group.key; is DocFigure -> Flow.figureKey(item.strokes); else -> return null }
+        val p = flow.placed.firstOrNull { it.key == key } ?: return null
+        val row = flow.placed.filter { it.line == p.line }
+        val top = row.minOf { it.box.minY }.toFloat()
+        val bottom = row.maxOf { it.box.maxY }.toFloat()
+        val X = docXf()
+        var x = if (c is Where.Before) p.box.minX.toFloat() - 0.35f * X else p.box.maxX.toFloat() + 0.35f * X
+        val spot = textSpot()
+        if (spot != null && item is DocWord && spot.word == item.id) {
+            val text = item.text!!.text!!
+            x = if (spot.spaced) p.box.maxX.toFloat() + 0.55f * X
+                else p.box.minX.toFloat() + p.box.width.toFloat() * FontGlyphs.source(TypedText.faceOf(item)).fraction(text, spot.index)
+        }
+        return RectF(x, top, x, bottom)
+    }
+
+    /** Where the ¶ watermark goes: where the next paragraph will start, if that's what comes next. */
+    private fun pilcrowAt(f: FlowResult): Triple<Float, Float, Float>? {
+        val X = docXf()
+        val size = 2.4f * X
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        // returns at the end (or after the caret's last word): the new paragraph's first line
+        if (returns > 0 && (c == null || (c is Where.After && doc.items.lastOrNull()?.id == c.id)))
+            return Triple(f.nextLeft.toFloat(), (f.nextBaseline + (returns - 1) * f.lineHeight).toFloat(), size)
+        // the caret at the very start of a paragraph
+        if (c is Where.Before && doc.position(c.id)?.second == 0) caretRect(f)?.let { r -> return Triple(r.left - 1.4f * X, r.bottom, size) }
+        return null
+    }
+
+    private fun shiftedInk(ink: List<InkStroke>, dy: Float) = ink.map { s -> s.withPoints(s.points.map { it.copy(y = it.y + dy) }) }
+
+    val hasCaret: Boolean get() = caret != null
+
+    /** No caret: new writing goes after the last word again. */
+    fun removeCaret() { putInWriting(); caret = null; returns = 0; stateChanged(); display() }
+
+    /**
+     * A key from a keyboard goes into typed text at the caret, one character at a time. False if
+     * the caret isn't in typed text or the key isn't one that types, deletes or moves.
+     */
+    fun key(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (event.isCtrlPressed || event.isMetaPressed || textSpot() == null) return false
+        when (keyCode) {
+            android.view.KeyEvent.KEYCODE_DEL -> { deleteAtCaret(behind = true); return true }
+            android.view.KeyEvent.KEYCODE_FORWARD_DEL -> { deleteAtCaret(behind = false); return true }
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { nudgeCaret(-1); return true }
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { nudgeCaret(1); return true }
+            android.view.KeyEvent.KEYCODE_ENTER -> { typeKey('\n'); return true }
+        }
+        val c = event.unicodeChar
+        if (c in 32..0xffff) { typeKey(c.toChar()); return true }
+        return false
+    }
+
+    // ======================================================================
+    // editing
+    // ======================================================================
+
+    /** Wraps a change to the document so it can be undone and everything downstream refreshes. */
+    private fun edit(block: () -> Unit) {
+        if (loading != null) return
+        pushUndo()
+        val before = doc
+        block()
+        // items taken out of a list, put in, or moved: your numbers shift down the list with them
+        val shift = if (prefs.autoNumber) doc.shiftListNumbers(before) else null
+        shift?.let { doc = it.doc }
+        // nothing on a locked layer changes, whatever asked for it (changing the layers themselves is fine)
+        if (before.changesLocked(doc)) {
+            doc = before
+            undo.removeLastOrNull()
+            Perf.input("locked_refused")
+            say("That's on a locked layer. Unlock it to change it.")
+            display()
+            return
+        }
+        changed()
+        display()
+        shift?.toWrite?.takeIf { it.isNotEmpty() }?.let { writeListNumbers(it) }
+    }
+
+    /**
+     * The list numbers [Doc.shiftListNumbers] had none of yours for (the end of a list that
+     * grew), written in for you. Part of the edit that needed them: undo takes them back with it.
+     */
+    private fun writeListNumbers(plan: List<Pair<Long, String>>) {
+        val (xh, slant, color, width) = typeStyle()
+        engine.run({ plan.map { (id, t) -> id to engine.type(t, xh, slant, color, width, mapOf(Tags.AUTO_MARKER to "1")) } }, name = "engine.list_shift") { r ->
+            val made = r.getOrNull() ?: return@run
+            if (loading != null) return@run
+            val was = doc
+            for ((id, res) in made) {
+                val nw = res.words.singleOrNull() ?: continue
+                val old = doc.find(id) as? DocWord ?: continue
+                doc = doc.replace(setOf(id), listOf(nw.copy(size = old.size, style = old.style)))
+            }
+            if (doc !== was) { changed(); display() }
+        }
+    }
+
+    private fun changed() {
+        // new words measured their letter height from their own ink: agree with the rest
+        doc = doc.steadyMetrics()
+        // a list number the app added, then written by you as well: the added one goes
+        doc = doc.dropDoubledMarkers()
+        // on paper: new paragraphs stay in the box of text they were made in
+        doc = doc.fixFrames()
+        handler.removeCallbacks(saveTask); handler.postDelayed(saveTask, 1000)
+        if (prefs.autoClean || cleaned == null) { handler.removeCallbacks(cleanTask); handler.postDelayed(cleanTask, 300) }
+    }
+
+    private fun pushUndo() {
+        undo.addLast(doc)
+        while (undo.size > 100) undo.removeFirst()
+    }
+
+    fun undoLast() {
+        // words still held on screen go in first, so undo takes back the last of them
+        putInWriting()
+        doc = undo.removeLastOrNull() ?: return say("Nothing to undo")
+        changed()
+        display()
+    }
+
+    fun setMode(m: Mode) {
+        mode = m
+        canvas?.color = penColour(m)
+        if (::apparatus.isInitialized) apparatus.inkColour = penColour(Mode.DOODLE)
+        if (::pivots.isInitialized) pivots.inkColour = penColour(Mode.DOODLE)
+        stateChanged()
+    }
+
+    /** What the pen draws in: your chosen drawing colour (or the theme's) for drawings, the theme's ink for writing. */
+    fun penColour(m: Mode): Int =
+        if (m == Mode.DOODLE) prefs.drawInk?.let { HexColor.withAlpha(it, 0xff) } ?: Ui.theme.doodleInk else Ui.theme.ink
+
+    // ======================================================================
+    // cleanup and reading (background)
+    // ======================================================================
+
+    private fun requestClean() {
+        if (loading != null) return
+        val d = doc
+        recent[d.id]?.let { (rd, r) -> if (rd === d) { cleaned = r; cleanedFor = d; display(); return } }
+        val gen = ++cleanGen
+        val tuning = prefs.tuning
+        background(+1)
+        // cleanup is what you're looking at, so it goes ahead of background reading
+        engine.run({ engine.clean(d, tuning, wordLayer.showLetters) }, urgent = true, name = "engine.clean") { res ->
+            background(-1)
+            // val r = res.getOrNull() ?: return@run say("Cleanup failed: ${res.exceptionOrNull()?.message}")
+            val error = res.exceptionOrNull()
+            if (error != null) {
+                android.util.Log.e("HONE_CLEANUP", "Cleanup failed", error)
+                return@run say("Cleanup failed: ${error.message}")
+            }
+            val r = res.getOrThrow()
+            if (gen != cleanGen) return@run
+            cleaned = r
+            cleanedFor = d
+            recent.remove(d.id); recent[d.id] = d to r
+            // each entry holds a whole cleaned copy of its ink, so long documents don't stay: the one open, and short ones
+            var held = recent.values.sumOf { e -> e.second.strokes.sumOf { it.points.size } }
+            while (recent.size > 1 && (recent.size > 4 || held > RECENT_POINTS)) {
+                held -= recent.remove(recent.keys.first())!!.second.strokes.sumOf { it.points.size }
+            }
+            display()
+        }
+    }
+
+    /**
+     * Reads the document's new words. Asked for ([manual]) it runs as a [busy] job; the
+     * automatic read after a pause runs quietly and steps aside for anything you start.
+     */
+    fun requestRead(manual: Boolean) {
+        if (loading != null) { if (manual) say("Still opening…"); return }
+        if (reading) {
+            if (manual) say("Already reading…") else { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            return
+        }
+        val d = doc
+        val view = canvas?.view
+        val area = if (view != null && view.width > 0) view.width.toFloat() to view.height.toFloat() else null
+        val learn = prefs.learn
+        val work = { engine.read(d, area, learn, yieldToUser = !manual, reread = manual) }
+        val done = { res: Result<Engine.ReadResult> -> reading = false; onRead(res, d) }
+        if (manual) {
+            if (!busy.run(engine, "Reading words…", work, name = "engine.read", done = done)) return
+        } else {
+            background(+1)
+            engine.run(work, name = "engine.read.auto") { res -> background(-1); done(res) }
+        }
+        reading = true
+        say("Reading…")
+    }
+
+    private fun onRead(res: Result<Engine.ReadResult>, read: Doc) {
+        val r = res.getOrNull() ?: return say("Reading failed: ${res.exceptionOrNull()?.message}")
+        if (read.id != doc.id || loading != null) return
+        if (engine.mlKit && engine.modelStatus.values.none { it == "ready" }) {
+            return say("Recognition models aren't ready: ${engine.modelStatus}")
+        }
+        var d = doc
+        // only words still there, unconfirmed, and with the ink that was read: a dot or cross
+        // added while it was reading (held words make that common) would otherwise get the
+        // reading of the word without it, and keep it, since a word with text isn't read again
+        var stale = 0
+        fun sameInk(id: Long): Boolean {
+            val was = read.find(id) as? DocWord ?: return false
+            val now = d.find(id) as? DocWord ?: return false
+            return (now.main.map { it.id } == was.main.map { it.id } && now.minor.map { it.id } == was.minor.map { it.id }).also { if (!it) stale++ }
+        }
+        for ((id, t) in r.texts) if (sameInk(id)) d = d.update(id) { item -> if (item is DocWord && item.text?.confirmed != true) item.copy(text = t) else item }
+        for ((id, parts) in r.splits) if (d.find(id) != null && sameInk(id)) d = d.replace(setOf(id), parts)
+        // list items read into one paragraph ("1. this 2. that") each start their own
+        doc = d.splitLists()
+        say("Read ${r.read} word(s)" + (if (r.unsure > 0) ", ${r.unsure} unsure (marked ?)" else "") + ", ${r.handsOff} left alone, learned ${r.learned} sample(s)" +
+            (if (r.splits.isNotEmpty()) ", split ${r.splits.size} joined word(s)" else ""))
+        refreshLibrary()
+        changed()
+        display()
+        if (r.splits.isNotEmpty() || r.partial || (stale > 0 && prefs.autoRead)) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, if (r.partial) 1500 else 300) }
+    }
+
+    /** Counts automatic jobs; the host is told while any are running. */
+    private fun background(delta: Int) {
+        bgJobs = maxOf(0, bgJobs + delta)
+        host.working(bgJobs > 0)
+    }
+
+    fun toggleClean() {
+        showClean = !showClean
+        say(if (showClean) "" else "Showing your ink as written")
+        display()
+    }
+
+    fun toggleLetters() {
+        wordLayer.showLetters = !wordLayer.showLetters
+        recent.clear()
+        requestClean()
+    }
+
+    // ======================================================================
+    // selection
+    // ======================================================================
+
+    /** The document items behind selection keys. */
+    fun selectedItems(): List<DocItem> {
+        val keys = wordLayer.selected
+        val byKey = HashMap<String, DocItem>()
+        for (item in doc.items) when (item) {
+            is DocWord -> byKey[item.group.key] = item
+            is DocFigure -> byKey[Flow.figureKey(item.strokes)] = item
+            is DocBox, is DocTable -> Unit
+        }
+        return doc.items.filter { item -> keys.any { byKey[it] === item } }
+    }
+
+    /** Selects every word and drawing on the document (all pages), but nothing on a locked or hidden layer. */
+    fun selectAll() {
+        val keys = SelectAll.keys(wordLayer.words.map { it.key }, wordLayer.passThrough)
+        if (keys.isEmpty()) return say("Nothing to select")
+        Perf.input("select_all", "n" to keys.size)
+        wordLayer.selected = keys
+    }
+
+    private fun selectedStrokeIds(): Set<Long> = selectedItems().flatMapTo(HashSet()) { item ->
+        when (item) { is DocWord -> item.group.strokes.map { it.id }; is DocFigure -> item.strokes.map { it.id }; else -> emptyList() }
+    }
+
+    /** Sends the selection to [layer]: words still in the text become a free block there first. */
+    fun moveSelectionToLayer(items: List<DocItem>, layer: Int) {
+        val ids = items.map { it.id }
+        val flowing = items.filter { doc.holderOf(it.id).let { h -> h == null || h is dev.voidfemme.hone.core.Layered.Flow } }
+        if (flowing.isNotEmpty() && doc.meta.page != null) { say("Writing on paper is in boxes: select the box"); return }
+        val sel = wordLayer.words.filter { it.key in wordLayer.selected }
+        edit {
+            if (flowing.isNotEmpty() && sel.isNotEmpty()) {
+                val rect = RectF(sel[0].box); for (w in sel) { rect.union(w.box.left, w.box.top); rect.union(w.box.right, w.box.bottom) }
+                val X = docXf().toDouble()
+                val x = (rect.left - prefs.docMargin * X) / X
+                val onlyDrawings = flowing.all { it is DocFigure }
+                val y = if (onlyDrawings) ((rect.bottom + scroll) - flowSettings(0.0).top - 2.0 * X) / X
+                else ((rect.top + scroll) + 1.6 * X - flowSettings(0.0).top - 2.0 * X) / X
+                doc = doc.place(flowing.mapTo(HashSet()) { it.id }, x, y, rect.width() / X + 1.0, layer = layer)
+            }
+            doc = doc.toLayer(ids, layer)
+        }
+        say("Moved to ${doc.layer(layer)?.name ?: "the layer"}")
+    }
+
+    /**
+     * [fig] turned [degrees] clockwise about its middle. In a free block the block is moved so the middle stays
+     * where it was (a block is placed by its left edge and its bottom).
+     */
+    fun rotateFigure(fig: DocFigure, degrees: Double) {
+        fun bounds(f: DocFigure) = Box.of(f.strokes.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } })
+        val before = bounds(fig) ?: return
+        val turned = dev.voidfemme.hone.core.FigureRotate.rotated(fig, degrees)
+        val after = bounds(turned) ?: return
+        val box = doc.boxOf(fig.id)
+        val X = docXf().toDouble()
+        Perf.input("rotate_drawing", "degrees" to degrees.toInt())
+        edit {
+            doc = doc.update(fig.id) { turned }
+            if (box != null && box.items.size == 1) {
+                val dx = (before.width - after.width) / 2 * fig.scale / X
+                val dy = (after.height - before.height) / 2 * fig.scale / X
+                doc = doc.update(box.id) { (it as DocBox).copy(x = it.x + dx, y = it.y + dy, width = maxOf(it.width, after.width * fig.scale / X + 1.0)) }
+            }
+        }
+    }
+
+    fun resize(items: List<DocItem>, by: Double) = edit {
+        for (item in items) doc = doc.update(item.id) {
+            when (it) {
+                is DocWord -> it.copy(size = (it.size * by).coerceIn(0.3, 4.0))
+                is DocFigure -> it.copy(scale = (it.scale * by).coerceIn(0.2, 5.0))
+                else -> it
+            }
+        }
+    }
+
+    /** The selection moved by ([dx], [dy]) px so far; when [done] it becomes a free block there (or the block it is moves). */
+    fun dragSelection(dx: Float, dy: Float, done: Boolean) {
+        if (!done) { Perf.input("drag", mergeMs = 500); dragOffset = dx to dy; display(); return }
+        Perf.input("drop")
+        dragOffset = null
+        val items = selectedItems()
+        val sel = wordLayer.words.filter { it.key in wordLayer.selected }
+        if (items.isEmpty() || sel.isEmpty() || (dx == 0f && dy == 0f)) { display(); return }
+        val rect = RectF(sel[0].box); for (w in sel) { rect.union(w.box.left, w.box.top); rect.union(w.box.right, w.box.bottom) }
+        val X = docXf().toDouble()
+        val left = prefs.docMargin * X
+        val ids = items.mapTo(HashSet()) { it.id }
+        val pg = laid?.pages
+        if (pg != null && doc.meta.page != null) { dropOnPage(items, ids, rect, dx, dy, pg); return }
+        val box = doc.boxOf(items.first().id)
+        edit {
+            doc = if (box != null && box.items.map { it.id }.toSet() == ids) doc.moveBox(box.id, box.x + dx / X, box.y + dy / X)
+            else {
+                // a block's first baseline sits 2 x-heights below its y; tall letters reach ~1.6 above it
+                val x = ((rect.left + dx) - left) / X
+                // a drawing sits on its bottom edge, words on their baseline (tall letters reach ~1.6 above it)
+                val onlyDrawings = items.all { it is DocFigure }
+                val y = if (onlyDrawings) ((rect.bottom + dy + scroll) - flowSettings(0.0).top - 2.0 * X) / X
+                else ((rect.top + dy + scroll) + 1.6 * X - flowSettings(0.0).top - 2.0 * X) / X
+                doc.place(ids, x, y, rect.width() / X + 1.0)
+            }
+        }
+    }
+
+    fun unbox(box: DocBox) {
+        val placed = lastFlow?.placed.orEmpty().filter { p -> box.items.none { item -> item is DocWord && item.group.key == p.key } }
+        val r = lastFlow?.boxes?.get(box.id)
+        val X = docXf().toDouble()
+        val (key, before) = if (r != null) DocWrite.where(placed, r, prefs.docLineSpacing * X) else (null to false)
+        val anchor = key?.let { k -> doc.wordByKey(k)?.id }
+        edit { doc = doc.unbox(box.id, when { anchor == null -> Where.End; before -> Where.Before(anchor); else -> Where.After(anchor) }) }
+        wordLayer.selected = emptySet()
+    }
+
+    /** Dots and crosses that ended up as items of their own go back into their words. */
+    fun tidyMarks() {
+        val (tidy, n) = Perf.span("tidy_marks") { doc.tidyStrayMarks() }
+        if (n == 0) return say("No stray dots or crosses found")
+        wordLayer.selected = emptySet()
+        edit { doc = tidy }
+        say("Put $n dot(s) and cross(es) back into their words. Undo puts them back out.")
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 800) }
+    }
+
+    fun copySelection() {
+        val items = selectedItems()
+        val words = items.filterIsInstance<DocWord>()
+        // the ink itself, by paragraph, for [pasteInk] (in any of your documents)
+        val ids = items.mapTo(HashSet()) { it.id }
+        val paras = doc.paragraphs.map { p -> p.items.filter { it.id in ids } }.filter { it.isNotEmpty() }
+        if (paras.isNotEmpty()) {
+            val starts = doc.paragraphs.firstOrNull { p -> p.items.any { it.id in ids } }?.items?.firstOrNull()?.id == paras.first().first().id
+            inkClip = InkClip(paras, starts, words.size)
+        }
+        // and the text, for other apps: a line per paragraph, empty lines kept between them
+        fun said(ws: List<DocWord>) = ws.joinToString(" ") { it.text?.text ?: "…" }
+        val chosen = doc.paragraphs.filter { p -> p.items.any { it.id in ids } }
+        val inParas = chosen.flatMapTo(HashSet()) { p -> p.items.map { it.id } }
+        val lines = chosen.mapIndexed { k, p ->
+            (if (k > 0) "\n".repeat(p.blank) else "") + said(p.items.filter { it.id in ids }.filterIsInstance<DocWord>())
+        } + listOfNotNull(words.filter { it.id !in inParas }.takeIf { it.isNotEmpty() }?.let { said(it) })   // words in boxes
+        val text = lines.filter { it.isNotBlank() || it.contains('\n') }.joinToString("\n")
+        if (words.none { it.text?.text != null }) return say(if (paras.isNotEmpty()) "Copied the ink (it hasn't been read, so no text)" else "Nothing to copy")
+        activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Hone", text))
+        say("Copied: $text")
+    }
+
+    /**
+     * The copied ink goes in at the caret (or the end). Copied from the start of a
+     * paragraph, it starts one here too; a numbered list it lands in or after carries on
+     * counting through it, the numbers that change rewritten in your hand.
+     */
+    fun pasteInk() {
+        val clip = inkClip ?: return
+        commitPending()
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+        val where = c ?: if (returns > 0 || clip.startsParagraph) Where.EndNewParagraph else Where.End
+        val before = doc.items.mapTo(HashSet()) { it.id }
+        var at = -1
+        var last: Long? = null
+        edit {
+            var (d, p) = doc.paste(clip.paragraphs, where)
+            if (p >= 0) {
+                // copied from a paragraph's start, landing mid-paragraph: a paragraph of its own
+                val i = d.paragraphs[p].items.indexOfFirst { it.id !in before }
+                if (clip.startsParagraph && i > 0) { d = d.breakBefore(d.paragraphs[p].items[i].id); p++ }
+            }
+            returns = 0
+            doc = d
+            at = p
+            last = d.items.lastOrNull { it.id !in before }?.id
+        }
+        // keep writing on after what was pasted
+        last?.let { if (c != null) caret = Where.After(it) }
+        Perf.input("paste", "words" to clip.words)
+        if (at >= 0) renumberFrom(at)
+    }
+
+    /** The list around paragraph [p] counted straight through: wrong numbers rewritten in your hand. */
+    private fun renumberFrom(p: Int) {
+        val plan = doc.renumberPlan(p)
+        if (plan.isEmpty()) return
+        val (xh, slant, color, width) = typeStyle()
+        engine.run({ plan.map { (w, t) -> w to engine.type(t, xh, slant, color, width, mapOf(Tags.AUTO_MARKER to "1")) } }, name = "engine.renumber") { r ->
+            val made = r.getOrNull() ?: return@run
+            edit {
+                for ((old, res) in made) {
+                    val nw = res.words.singleOrNull() ?: continue
+                    if (doc.find(old.id) == null) continue
+                    doc = doc.replace(setOf(old.id), listOf(nw.copy(size = old.size, style = old.style)))
+                }
+            }
+            say("Renumbered ${made.size} list item${if (made.size == 1) "" else "s"}")
+        }
+    }
+
+    fun deleteSelection() {
+        val ids = selectedItems().mapTo(HashSet()) { it.id }
+        wordLayer.selected = emptySet()
+        edit { doc = doc.remove(ids) }
+    }
+
+    /** The keys of the words and drawings selected, and everything on screen that can be ([ShownWord.box] is in the page's px). */
+    var selection: Set<String>
+        get() = wordLayer.selected
+        set(v) { wordLayer.selected = v }
+    val shownWords: List<ShownWord> get() = wordLayer.words
+    fun wordAt(x: Float, y: Float): ShownWord? = wordLayer.wordAt(x, y)
+    fun selectedText(): String = wordLayer.selectedText()
+    val canPaste: Boolean get() = inkClip != null
+    val canUndo: Boolean get() = undo.isNotEmpty()
+
+    /** Everything from [a] to [b] (keys), in reading order. */
+    fun selectBetween(a: String, b: String) {
+        val order = inReadingOrder()
+        val i = order.indexOfFirst { it.key == a }; val j = order.indexOfFirst { it.key == b }
+        if (i < 0 || j < 0) return
+        selection = order.subList(minOf(i, j), maxOf(i, j) + 1).mapTo(HashSet()) { it.key }
+    }
+
+    /** What an operation on text acts on: the selection, or else the caret's paragraph (or the last). */
+    fun target(): Set<Long> {
+        val sel = selectedItems().mapTo(LinkedHashSet()) { it.id }
+        if (sel.isNotEmpty()) return sel
+        val p = cursorParagraph() ?: return emptySet()
+        return doc.paragraphs[p].items.mapTo(LinkedHashSet()) { it.id }
+    }
+
+    // ---------- styles, for the words and paragraphs of [ids] ----------
+
+    /** Bold, italic, underline, strike, ink, highlight: any change to the words' style. */
+    fun style(ids: Set<Long>, f: (WordStyle) -> WordStyle) = edit { doc = doc.styled(ids, f) }
+
+    /** Heading level 1 to 3, or 0 for plain text. */
+    fun heading(ids: Set<Long>, level: Int) = edit { for (p in doc.paragraphsOf(ids)) doc = doc.withHeading(p, level) }
+
+    /** The paragraphs as quotes, or (if they all are) not. */
+    fun quote(ids: Set<Long>) {
+        val ws = doc.paragraphsOf(ids).flatMap { p -> p.items.filterIsInstance<DocWord>() }
+        val on = ws.isNotEmpty() && ws.all { it.style.quote }
+        edit { doc = doc.styled(ws.mapTo(HashSet()) { it.id }) { it.copy(quote = !on) } }
+    }
+
+    /** The paragraphs [by] levels further in (or out). */
+    fun indent(ids: Set<Long>, by: Int) = edit { for (i in ids.mapNotNull { doc.position(it)?.first }.toSet()) doc = doc.withIndent(i, by) }
+
+    /** Everything but links back to plain: marks, colours, quotes, headings. */
+    fun clearStyle(ids: Set<Long>) = edit {
+        for (p in doc.paragraphsOf(ids)) doc = doc.withHeading(p, 0)
+        doc = doc.styled(ids) { it.copy(bold = false, italic = false, underline = false, strike = false, ink = null, highlight = null, quote = false) }
+    }
+
+    /** Item [id] starts a new paragraph, or its paragraph joins the one before. */
+    fun startParagraph(id: Long) = edit { doc = doc.breakBefore(id) }
+    fun joinParagraph(id: Long) = edit { doc = doc.joinBefore(id) }
+
+    // ---------- drawings, free blocks and layers ----------
+
+    /** The drawing in the line of text like a big word, or staying where it is put. */
+    fun inLine(fig: DocFigure, on: Boolean) {
+        val box = doc.boxOf(fig.id)
+        if (on && box != null) unbox(box)
+        else if (box == null) edit { doc = doc.update(fig.id) { (it as DocFigure).copy(wrap = if (on) Wrap.INLINE else Wrap.BLOCK) } }
+    }
+
+    /** Whether text makes room for free block [box], or runs under it. */
+    fun wrapText(box: DocBox, on: Boolean) = edit { doc = doc.update(box.id) { (it as DocBox).copy(wrapText = on) } }
+
+    /** The size of a drawing against how it was drawn (0.2 to 5). */
+    fun scaleFigure(fig: DocFigure, scale: Double) = edit { doc = doc.update(fig.id) { (it as DocFigure).copy(scale = scale.coerceIn(0.2, 5.0)) } }
+
+    /** Every stroke of a drawing in one colour, or (null) the theme's. A picture's frame is left alone. */
+    fun colourFigure(fig: DocFigure, c: Int?) = edit {
+        doc = doc.update(fig.id) { f ->
+            (f as DocFigure).copy(strokes = f.strokes.map { st ->
+                if (st.tags[Tags.KIND] == Tags.PICTURE) st
+                else st.withPoints(st.points, if (c == null) st.tags - Tags.INK else st.tags + (Tags.INK to c.toString()))
+            })
+        }
+    }
+
+    /** In front of, or behind, everything else on its layer. */
+    fun toFront(ids: List<Long>) = edit { doc = doc.toFront(ids) }
+    fun toBack(ids: List<Long>) = edit { doc = doc.toBack(ids) }
+
+    fun addLayer(name: String = doc.newLayerName()): Int {
+        var made = activeLayer
+        edit { val (d, id) = doc.addLayer(name, above = activeLayer); doc = d; made = id }
+        activeLayer = made
+        return made
+    }
+    fun nameLayer(id: Int, name: String) { if (name.isNotBlank()) edit { doc = doc.renameLayer(id, name.trim()) } }
+    /** Layer [id] moved [by] places up the stack (or down). */
+    fun moveLayer(id: Int, by: Int) = edit { doc = doc.shiftLayer(id, by) }
+    fun showLayer(id: Int, on: Boolean) { edit { doc = doc.setLayerVisible(id, on) }; if (!on) selection = emptySet() }
+    fun lockLayer(id: Int, on: Boolean) { edit { doc = doc.setLayerLocked(id, on) }; if (on) selection = emptySet() }
+    fun mergeLayerDown(id: Int) {
+        val below = doc.layers.getOrNull(doc.layerIndex(id) - 1) ?: return
+        edit { doc = doc.mergeDown(id) }
+        activeLayer = below.id
+    }
+    /** Removes the layer and what is on it. */
+    fun removeLayer(id: Int) {
+        edit { doc = doc.removeLayer(id) }
+        if (doc.layer(activeLayer) == null) activeLayer = doc.newItemLayer(null) ?: Layers.TEXT
+        selection = emptySet()
+    }
+    /** How many things are on each layer. */
+    fun layerCounts(): Map<Int, Int> = doc.stack().groupingBy { it.layer }.eachCount()
+
+    // ======================================================================
+    // pictures and files
+    // ======================================================================
+
+    /** Choose a picture (any app that offers images: files, a gallery); it goes in at the cursor, or at the end. */
+    private fun pickPicture() {
+        commitPending()
+        runCatching {
+            pickPictureFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"))
+        }.onFailure { say("No app here offers pictures") }
+    }
+
+    // Registered as the page is made, always in this order: that is how a result finds its way back if Android remade the activity meanwhile.
+    private val pickPictureFile = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val under = pictureUnder
+        pictureUnder = null
+        chosen(r)?.let { addPicture(it, under) }
+    }
+
+    private val pickLinkFile = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val ids = linkFileFor
+        linkFileFor = null
+        val uri = chosen(r)
+        if (ids != null && uri != null) {
+            // kept: the link still opens it after a restart
+            runCatching { activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            Perf.input("link_file")
+            edit { doc = doc.linked(ids, uri.toString()) }
+        }
+    }
+
+    private val savePdfFile = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = pdfToSave
+        pdfToSave = null
+        val uri = chosen(r)
+        if (d != null && uri != null) {
+            runCatching { activity.contentResolver.openOutputStream(uri)?.use { PaperFiles.writePdf(d, it, engine.store.imageFile("x").parentFile) } ?: error("no stream") }
+                .onSuccess { say("Saved the PDF") }.onFailure { say("Couldn't write the PDF") }
+        }
+    }
+
+    /** The file chosen, or null if the chooser was closed without one. */
+    private fun chosen(r: ActivityResult): android.net.Uri? = r.data?.data?.takeIf { r.resultCode == android.app.Activity.RESULT_OK }
+
+    /**
+     * Adds the picture at [uri] (copied in with your documents). With [under] (apparatus px, from
+     * [ApparatusLayer.underLegs]) it goes just under the calipers' legs, as wide as they read;
+     * otherwise in at the cursor, or at the end.
+     */
+    fun addPicture(uri: android.net.Uri, under: RectF? = null) {
+        val mime = activity.contentResolver.getType(uri) ?: "image/jpeg"
+        val ext = when { "png" in mime -> "png"; "webp" in mime -> "webp"; "gif" in mime -> "gif"; else -> "jpg" }
+        val xh = sourceXHeight()
+        busy.run(engine, "Adding the picture…", {
+            // a copy kept with your documents, so the picture stays if the original moves
+            val name = activity.contentResolver.openInputStream(uri)!!.use { engine.store.addImage(it, ext) }
+            val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(engine.store.imageFile(name).path, b)
+            if (b.outWidth <= 0 || b.outHeight <= 0) error("not a picture")
+            // about two dozen letters wide to start with (resize it like any drawing); under the calipers, as wide as they read
+            val w = under?.width()?.toDouble()?.takeIf { it > 1.0 } ?: (26.0 * xh)
+            DocFigure.picture(name, w, w * b.outHeight / b.outWidth)
+        }, name = "picture.add") { r ->
+            val fig = r.getOrNull() ?: return@run say("Couldn't add that picture")
+            Perf.input("picture_add")
+            if (under != null) {
+                val frame = fig.strokes.first().points
+                placePictureUnder(fig, under, (frame.maxOf { it.y } - frame.minOf { it.y }).toDouble())
+                return@run
+            }
+            edit {
+                val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+                // at the cursor it sits in the line, about two lines tall; with no cursor it is
+                // pinned where it lands, like any drawing
+                val h = fig.strokes.firstOrNull()?.points?.let { p -> (p.maxOf { it.y } - p.minOf { it.y }).toDouble() } ?: xh
+                val inLine = fig.copy(wrap = Wrap.INLINE, scale = minOf(1.0, 2.5 * xh / maxOf(h, 1.0)))
+                doc = if (c != null) doc.insert(c, listOf(inLine)) else doc.insert(Where.EndNewParagraph, listOf(fig))
+                if (c != null) caret = Where.After(fig.id)
+                returns = 0
+            }
+        }
+    }
+
+    // ---------- a copy to take elsewhere ----------
+
+    enum class Export { MARKDOWN, TEXT, SVG }
+
+    private fun exportName(d: Doc) = d.title().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').take(50).ifEmpty { d.id }
+    private fun exportDir() = (activity.getExternalFilesDir("export") ?: activity.filesDir).apply { mkdirs() }
+    // on paper: text reads box by box, top to bottom; hidden layers stay out
+    private fun forExport(): Doc { save(); return doc.withoutHidden().inReadingOrder() }
+
+    /** A copy as Markdown (tags as front matter), plain text (a Tags line first) or the handwriting as SVG: saved, and handed to the host. */
+    fun export(how: Export): java.io.File {
+        val d = forExport()
+        val (text, mime, ext) = when (how) {
+            Export.MARKDOWN -> Triple(d.toMarkdown(html = true, frontMatter = true), "text/markdown", "md")
+            Export.TEXT -> Triple(d.toPlainTextWithTags(), "text/plain", "txt")
+            Export.SVG -> Triple(d.toSvg(), "image/svg+xml", "svg")
+        }
+        val f = java.io.File(exportDir(), "${exportName(d)}.$ext")
+        f.writeText(text)
+        host.send(d.title(), text, mime)
+        say("Saved a copy at ${f.path}")
+        return f
+    }
+
+    /** The pages at their size as a PDF, to a place you choose. Only for a document on paper. */
+    fun exportPdf() {
+        val d = forExport()
+        if (d.meta.page == null) return say("Only a document on paper can be a PDF")
+        pdfToSave = d
+        val name = exportName(d)
+        runCatching {
+            savePdfFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
+                .putExtra(Intent.EXTRA_TITLE, "$name.pdf"))
+        }.onFailure {
+            // nowhere to choose: into the app's export folder
+            val f = java.io.File(exportDir(), "$name.pdf")
+            runCatching { f.outputStream().use { PaperFiles.writePdf(d, it, engine.store.imageFile("x").parentFile) } }
+                .onSuccess { say("Saved the PDF at ${f.path}") }.onFailure { say("Couldn't write the PDF") }
+        }
+    }
+
+    // ======================================================================
+    // checkpoints
+    // ======================================================================
+
+    /** The checkpoint as a new document of its own; this one stays as it is. */
+    fun openCheckpointCopy(c: PageStore.Checkpoint) {
+        save()
+        DocIo.run({
+            val nid = DocIo.newId(engine.store)
+            val d = engine.store.loadCheckpoint(c, nid)
+            val df = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+            d.copy(created = System.currentTimeMillis(), meta = d.meta.copy(title = d.title() + " (from " + df.format(java.util.Date(c.at)) + ")"))
+        }) { r ->
+            val d = r.getOrNull() ?: return@run say("Couldn't open that checkpoint")
+            DocIo.save(engine.store, d)
+            Perf.input("checkpoint_copy")
+            openDoc(d.id)
+        }
+    }
+
+    /** The document put back as the checkpoint has it; how it is now saved as a checkpoint first. */
+    fun restoreCheckpoint(c: PageStore.Checkpoint) {
+        save()
+        val id = doc.id
+        DocIo.run({
+            engine.store.saveCheckpoint(id, "before restoring")
+            engine.store.loadCheckpoint(c, id)
+        }) { r ->
+            val d = r.getOrNull() ?: return@run say("Couldn't restore that checkpoint")
+            Perf.input("checkpoint_restore")
+            edit { doc = d }
+            say("Restored. How it was just before is a checkpoint too.")
+        }
+    }
+
+    /** Once a day, opening a document keeps a checkpoint of it (when it's changed since the last). */
+    private fun dailyCheckpoint(id: String) {
+        DocIo.run({
+            val last = engine.store.checkpoints(id).firstOrNull()
+            val f = java.io.File(java.io.File(activity.filesDir, "docs"), "$id.json")
+            if (f.isFile && (last == null || (System.currentTimeMillis() - last.at > 20 * 3600_000L && f.lastModified() > last.at)))
+                engine.store.saveCheckpoint(id, "daily")
+        }) {}
+    }
+
+    /**
+     * Saved copies of this document to go back to: made when you ask, once a day when it is
+     * opened, and before a restore (so a restore can be undone).
+     */
+    fun checkpoints(done: (List<PageStore.Checkpoint>) -> Unit) {
+        save()
+        val id = doc.id
+        DocIo.run({ engine.store.checkpoints(id) }) { r -> done(r.getOrNull().orEmpty()) }
+    }
+
+    /** Keeps a copy now. [done]: whether there was anything saved to keep. */
+    fun saveCheckpoint(done: (Boolean) -> Unit = {}) {
+        save()
+        val id = doc.id
+        DocIo.run({ engine.store.saveCheckpoint(id, "saved by hand") }) { r -> done(r.getOrNull() != null) }
+    }
+
+    // ======================================================================
+    // find and replace
+    // ======================================================================
+
+    private var findOpen = false
+    private var findQuery = ""
+    private var findCase = false
+    var findMatches: List<dev.voidfemme.hone.core.Find.Match> = emptyList()
+        private set
+
+    var findIndex = 0
+        private set
+
+    private var findFor: Doc? = null
+
+    /** Matches worked out again when the document or the query changed; their boxes on screen always. */
+    private fun refreshFind(scrollTo: Boolean = false) {
+        if (!findOpen) return
+        if (findFor !== doc) {
+            // hidden layers aren't searched
+            findMatches = dev.voidfemme.hone.core.Find.all(shownDoc(), findQuery, findCase)
+            findFor = doc
+            findIndex = findIndex.coerceIn(0, maxOf(0, findMatches.size - 1))
+        }
+        val f = lastFlow
+        val byKey = f?.placed?.associateBy { it.key }.orEmpty()
+        val rects = findMatches.map { m ->
+            val boxes = m.ids.mapNotNull { id -> (doc.find(id) as? DocWord)?.group?.key?.let { byKey[it]?.box } }
+            boxes.reduceOrNull { a, b -> a.union(b) }?.let { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) } ?: RectF()
+        }
+        wordLayer.found = rects
+        wordLayer.foundCurrent = if (findMatches.isEmpty()) -1 else findIndex
+        if (scrollTo && findMatches.isNotEmpty()) {
+            val r = rects[findIndex]
+            val h = canvas?.view?.height ?: return
+            // a third of the way down, if it's not on screen already
+            if (r.top < 0f || r.bottom > h * 0.8f) { scroll += r.centerY() - h / 3f; display() }
+        }
+    }
+
+    fun stepFind(by: Int) {
+        if (findMatches.isEmpty()) return
+        findIndex = (findIndex + by + findMatches.size) % findMatches.size
+        refreshFind(scrollTo = true)
+    }
+
+    /**
+     * The current match (or [all] of them) replaced: by [text] written in your hand, keeping
+     * the punctuation around each match, or by the handwriting you copied ([useInk]).
+     */
+    fun replaceFound(text: String, useInk: Boolean, all: Boolean) {
+        // found on a locked layer: shown, but not replaced
+        val targets = (if (all) findMatches else listOfNotNull(findMatches.getOrNull(findIndex))).filter { m -> m.ids.all { doc.isEditable(it) } }
+        if (targets.isEmpty()) return say("Nothing to replace: that's on a locked layer")
+        val clip = inkClip
+        Perf.input("replace", "all" to all, "n" to targets.size, "ink" to useInk)
+        if (useInk && clip != null) {
+            edit {
+                for (m in targets) {
+                    if (m.ids.none { doc.find(it) != null }) continue
+                    val (d, _) = doc.paste(clip.paragraphs.take(1), Where.Before(m.ids.first()))
+                    doc = d.remove(m.ids.toSet())
+                }
+            }
+            findFor = null
+            return say("Replaced ${targets.size} with the copied ink")
+        }
+        if (text.isBlank()) return say("Type what goes in their place")
+        val (xh, slant, color, width) = typeStyle()
+        busy.run(engine, "Writing…", {
+            targets.map { m -> m to engine.type(dev.voidfemme.hone.core.Find.replaced(m, text), xh, slant, color, width) }
+        }, name = "engine.replace") { r ->
+            val made = r.getOrNull() ?: return@run
+            made.firstOrNull { it.second.missing.isNotEmpty() }?.let { return@run host.lettersMissing(it.second.missing) }
+            edit {
+                for ((m, res) in made) {
+                    val first = doc.find(m.ids.first()) as? DocWord ?: continue
+                    val words = res.words.map { it.copy(size = first.size, style = first.style) }
+                    doc = doc.replace(m.ids.toSet(), words)
+                }
+            }
+            findFor = null
+            say("Replaced ${made.size}")
+        }
+    }
+
+    /** Finds words by what they say (whole words, a few in a row); [found] and [foundAt] say how it went. */
+    fun find(query: String, matchCase: Boolean = false) {
+        if (!findOpen) commitPending()
+        findOpen = true
+        findQuery = query; findCase = matchCase
+        findFor = null; findIndex = 0
+        refreshFind(scrollTo = true)
+    }
+    val found: Int get() = findMatches.size
+    val foundAt: Int get() = if (findMatches.isEmpty()) -1 else findIndex
+
+    fun endFind() {
+        findOpen = false
+        wordLayer.found = emptyList(); wordLayer.foundCurrent = -1
+        findFor = null
+        stateChanged()
+    }
+
+    // ======================================================================
+    // typing in your hand, or in a typeface
+    // ======================================================================
+
+    /** Letter size, lean, colour and pen width for words made to sit among yours. */
+    fun typeStyle(): TypeStyle {
+        val ws = doc.words.filter { !it.isMade() }
+        val slant = ws.map { it.metrics.slant }.sorted().let { if (it.isEmpty()) 0.2 else it[it.size / 2] }
+        val strokes = ws.flatMap { it.main }
+        val width = strokes.map { it.width }.sorted().let { if (it.isEmpty()) Ui.dp(activity, prefs.strokeWidthDp) else it[it.size / 2] }
+        val color = strokes.firstOrNull()?.color ?: Ui.theme.ink
+        return TypeStyle(sourceXHeight(), slant, color, width)
+    }
+
+    data class TypeStyle(val xh: Double, val slant: Double, val color: Int, val width: Float)
+
+    /** Words just typed, which land with the soft settle the next time the page is laid out. */
+    private val arriving = HashSet<Long>()
+
+    /**
+     * [text] written in your hand (or set in a typeface, if that's what you chose or the words
+     * replaced were): in place of [replace], or at the caret, or at the end. [quiet]: not
+     * as a [busy] job (typing straight onto the page). [done] runs once the words are in.
+     */
+    fun typeIn(text: String, replace: Set<Long>?, quiet: Boolean = false, how: String? = null, done: () -> Unit = {}) {
+        val (xh, slant, color, width0) = typeStyle()
+        // typed words are a typeface's, plain, unless you choose your hand; retyping keeps how they were set
+        val font = when {
+            how != null -> how.takeIf { it != "hand" }
+            replace != null -> doc.words.filter { it.id in replace }.firstNotNullOfOrNull { it.main.firstOrNull()?.tags?.get(Tags.FONT) }
+            else -> prefs.typeFont.takeIf { it != "hand" }
+        }
+        // a typeface's words are painted filled; this width only adds weight to them (the setting type-weight)
+        val width = if (font != null) maxOf(0.5f, width0 * prefs.typeWeight) else width0
+        Perf.input("type", "chars" to text.length)
+        fun finish(r: Result<dev.voidfemme.hone.core.Typing.Result>) {
+            val res = r.getOrNull()
+            if (res == null) return done()
+            if (res.missing.isNotEmpty()) {
+                if (quiet) say("Couldn't write: ${res.missing.joinToString(" ")}") else host.lettersMissing(res.missing)
+                return done()
+            }
+            val words: List<DocItem> = res.words
+            if (words.isEmpty()) return done()
+            arriving.addAll(words.map { it.id })
+            edit {
+                val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
+                doc = when {
+                    replace != null && replace.any { doc.find(it) != null } -> doc.replace(replace, doc.styledLike(replace, words))
+                    c != null -> doc.insert(c, words)
+                    returns > 0 -> doc.appendParagraph(words, returns - 1)
+                    else -> doc.insert(Where.End, words)
+                }
+                if (replace == null && returns > 0 && c != null) doc = doc.breakBefore(words.first().id, returns - 1)
+                if (replace == null) returns = 0
+                if (c != null || replace != null) caret = Where.After(words.last().id)
+            }
+            // typed in place of the words being rewritten: that rewrite is done
+            if (replace != null && replace == rewriting) cancelRewrite()
+            wordLayer.selected = emptySet()
+            done()
+        }
+        if (quiet) engine.run({ engine.type(text, xh, slant, color, width, font = font) }, name = "engine.type_live") { finish(it) }
+        else busy.run(engine, "Writing…", { engine.type(text, xh, slant, color, width, font = font) }, name = "engine.type") { finish(it) }
+    }
+
+    /** Words typed and waiting to be written (text, then a return after it), in order. */
+    private val typeQueue = java.util.ArrayDeque<Pair<String, Boolean>>()
+    private var typeBusy = false
+    private val emptyLetters by lazy { dev.voidfemme.hone.core.LetterLibrary() }
+
+    /** The selected words, if they are all typed ones. */
+    fun selectedTypedWords(): List<DocWord> {
+        val ids = selectedItems().filterIsInstance<DocWord>().map { it.id }.toSet()
+        val sel = doc.words.filter { it.id in ids }
+        return if (sel.isNotEmpty() && sel.all { w -> w.main.any { it.tags[Tags.TYPED] == "1" } && w.text?.text != null }) sel else emptyList()
+    }
+
+    /** Typed text up to a space or return, queued so words land in the order typed. */
+    fun enqueueTyped(chunk: String) {
+        val lines = chunk.split('\n')
+        lines.forEachIndexed { i, line ->
+            val text = line.trim()
+            val ret = i < lines.lastIndex
+            if (text.isNotEmpty() || ret) typeQueue.add(text to ret)
+        }
+        pumpTyped()
+    }
+
+    private fun pumpTyped() {
+        if (typeBusy) return
+        val (text, ret) = typeQueue.poll() ?: return
+        typeBusy = true
+        val next = { typeBusy = false; pumpTyped() }
+        if (text.isEmpty()) { paragraphBreak(); return next() }
+        typeIn(text, null, quiet = true) {
+            if (ret) paragraphBreak()
+            next()
+        }
+    }
+
+    /**
+     * After ↵ at the end of a list item, the next item's number (or bullet) written in
+     * for you. On an item with nothing but that number, ↵ ends the list instead.
+     * Returns true if it handled the ↵.
+     */
+    private fun listReturn(para: Int, insertAt: Where?, after: Long? = null): Boolean {
+        if (!prefs.autoNumber) return false
+        val p = doc.paragraphs.getOrNull(para) ?: return false
+        val (w, m) = Lists.markerOf(p) ?: return false
+        // just the number the app added: you're done with the list
+        if (p.items.size == 1 && Lists.placedByApp(w)) {
+            edit { doc = doc.remove(setOf(w.id)) }
+            returns = 1
+            say("↵  End of the list")
+            return true
+        }
+        val (xh, slant, color, width) = typeStyle()
+        val text = Lists.following(m)
+        engine.run({ engine.type(text, xh, slant, color, width, mapOf(Tags.AUTO_MARKER to "1")) }, name = "engine.list_number") { r ->
+            val nw = r.getOrNull()?.words?.singleOrNull()?.copy(size = w.size) ?: return@run
+            edit {
+                if (insertAt != null && doc.find(anchorOf(insertAt)) != null) {
+                    // a new item in the middle of the list: before the words that now start it
+                    doc = doc.insert(insertAt, listOf(nw))
+                } else if (after != null && doc.find(after) != null) {
+                    // after an item further up: a new paragraph there, and the writing goes on in it
+                    doc = doc.insert(Where.After(after), listOf(nw)).breakBefore(nw.id)
+                    caret = Where.After(nw.id)
+                } else {
+                    // the next item at the list's own level (a sub-list item stays tabbed in)
+                    doc = doc.appendParagraph(listOf(nw), 0)
+                    if (p.indent > 0) doc = doc.withIndent(doc.paragraphs.lastIndex, p.indent)
+                    returns = 0
+                }
+            }
+            // the items after it count on: edit() shifts your numbers down past it
+        }
+        return true
+    }
+
+    /** The typefaces typed words can be set in: id and name. "hand" writes them with your letters. */
+    val fonts = listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono", "cursive" to "Cursive", "hand" to "In my hand")
+    fun fontFace(id: String): android.graphics.Typeface = when (id) {
+        "serif" -> android.graphics.Typeface.SERIF
+        "mono" -> android.graphics.Typeface.MONOSPACE
+        "cursive" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
+        "hand" -> Ui.letter
+        else -> android.graphics.Typeface.SANS_SERIF
+    }
+
+    /** The typeface for new typed words. */
+    var typeFont: String
+        get() = prefs.typeFont
+        set(v) { prefs.typeFont = v; stateChanged() }
+
+    /** Typed words [words] set in typeface [font] instead (or in your hand). */
+    fun refont(words: List<DocWord>, font: String) {
+        if (words.isNotEmpty()) typeIn(words.joinToString(" ") { it.text?.text ?: "" }, words.map { it.id }.toSet(), how = font)
+    }
+
+    // ======================================================================
+    // tables
+    // ======================================================================
+
+    /** A drawing that looks like a table (it is marked until it is made one), and its grid as laid out. */
+    class TableCand(val figure: Long, val grid: TableGrid)
+
+    /** Drawings on the page that look like tables. */
+    var tableCands: List<TableCand> = emptyList()
+        private set
+
+    private var tableCandsFor: Laid? = null
+    /** The drawing being made into a table ([openTable]): lines drawn now join it, until [makeTable]. */
+    var tableEdit: TableCand? = null
+        private set
+
+    /** A made table you're adding lines to. */
+    var tableAdding: Long? = null
+        private set
+
+    /** The made table being worked on, and the cell in it that rows and columns are added at or removed from. */
+    var tableOpen: Pair<Long, Int>? = null
+    /** Lines drawn for [tableEdit] or [tableAdding], where they're shown (no scroll). */
+    private val tableExtra = ArrayList<InkStroke>()
+    /** The table being dragged up or down the page. */
+    private var movingTable: Long? = null
+
+    private fun extraOnScreen(): List<InkStroke> =
+        if (tableExtra.isEmpty()) emptyList() else tableExtra.map { st -> st.withPoints(st.points.map { it.copy(y = it.y - scroll) }) }
+
+    private fun findTables(l: Laid): List<TableCand> {
+        val byId = l.strokes.associateBy { it.id }
+        // drawings in the text, and drawings that stay where they were drawn (free blocks): a table
+        // drawn in two goes, or left unmade and pinned when the document was opened again, is still found
+        val figures = doc.paragraphs.flatMap { it.items } + doc.boxes.flatMap { it.items }
+        return figures.filterIsInstance<DocFigure>().filter { it.strokes.size >= 2 && it.imageFile == null && Flow.figureKey(it.strokes) !in untouchable }.mapNotNull { f ->
+            Tables.detect(f.strokes.mapNotNull { byId[it.id] }, l.settings.xHeight)?.let { TableCand(f.id, it.grid) }
+        }
+    }
+
+    private fun rectOf(b: Box, dy: Float) = RectF(b.minX.toFloat(), b.minY.toFloat() + dy, b.maxX.toFloat(), b.maxY.toFloat() + dy)
+
+    /** Drawings that look like tables are marked; so is a made table while it is being worked on. */
+    private fun refreshTables(l: Laid) {
+        // what's locked or hidden, for this document (display() asks again later; it's kept per document)
+        if (untouchableFor !== doc) { untouchableFor = doc; untouchable = doc.untouchableKeys() }
+        if (tableCandsFor !== l) {
+            tableCandsFor = l
+            tableCands = Perf.part("find_tables") { findTables(l) }
+            if (tableEdit != null && tableCands.none { it.figure == tableEdit?.figure }) endTableEdit()
+        }
+        val open = tableOpen?.first ?: tableAdding
+        if (open != null && doc.tables.none { it.id == open }) { endTableEdit(); return }
+        wordLayer.tablesActive = tableEdit != null || open != null
+        val dy = -scroll
+        val openRect = open?.let { id -> l.flow.tables[id]?.box?.let { rectOf(it, dy) } }
+        wordLayer.tables = when {
+            openRect != null -> listOf(openRect)
+            tableEdit != null -> tableCands.filter { it.figure == tableEdit?.figure }.map { rectOf(it.grid.box, dy) }
+            else -> tableCands.map { rectOf(it.grid.box, dy) }
+        }
+    }
+
+    /** Every stroke of table [id] (its lines and what's written in it), for dragging it. */
+    private fun tableStrokeIds(id: Long): Set<Long> {
+        val t = doc.tables.firstOrNull { it.id == id } ?: return emptySet()
+        val out = HashSet<Long>()
+        t.lines.forEach { out.add(it.id) }
+        for (item in t.contents) when (item) {
+            is DocWord -> item.group.strokes.forEach { out.add(it.id) }
+            is DocFigure -> item.strokes.forEach { out.add(it.id) }
+            else -> Unit
+        }
+        return out
+    }
+
+    fun undoTableLine() {
+        if (tableExtra.isEmpty()) return
+        tableExtra.removeAt(tableExtra.size - 1)
+        drawPending()
+    }
+
+    /** Lines drawn on a made table join it: from where it's shown back to where it was drawn. */
+    fun finishAddingLines() {
+        val id = tableAdding ?: return endTableEdit()
+        val shown = laid?.flow?.tables?.get(id)
+        val t = doc.tables.firstOrNull { it.id == id }
+        if (shown != null && t != null && tableExtra.isNotEmpty()) {
+            val k = (t.grid.cols.last() - t.grid.cols.first()) / maxOf(shown.cols.last() - shown.cols.first(), 1e-6)
+            val back = Tables.warp(tableExtra, shown, t.grid, k).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }
+            edit { doc = doc.update(id) { (it as DocTable).withLines(back) } }
+        }
+        endTableEdit()
+    }
+
+    fun endTableEdit() {
+        tableEdit = null
+        tableAdding = null
+        tableOpen = null
+        movingTable = null
+        tableExtra.clear()
+        stateChanged()
+        display()
+    }
+
+    /**
+     * The drawing being worked on ([tableEdit], and any lines added) becomes a table: your lines stay yours and
+     * stretch with the cells, each cell wraps its own words and grows taller for them, and
+     * words already sitting inside a cell move into it.
+     */
+    fun makeTable() {
+        val cand = tableEdit ?: return
+        val l = laid ?: return
+        val fig = doc.find(cand.figure) as? DocFigure ?: return endTableEdit()
+        val shown = l.flow.placed.firstOrNull { it.key == Flow.figureKey(fig.strokes) }?.box ?: return endTableEdit()
+        val raw = inkBox(fig.strokes) ?: return endTableEdit()
+        // from where the drawing is shown back to where it was drawn
+        val k = if (shown.width > 1) raw.width / shown.width else 1.0
+        fun backX(x: Double) = raw.minX + (x - shown.minX) * k
+        fun backY(y: Double) = raw.minY + (y - shown.minY) * k
+        val added = tableExtra.map { s -> s.withPoints(s.points.map { it.copy(x = backX(it.x.toDouble()).toFloat(), y = backY(it.y.toDouble()).toFloat()) }) }
+        val xh = sourceXHeight()
+        val found = Tables.detect(fig.strokes + added, xh) ?: return say("That still doesn't look like a table. Draw the missing lines.")
+        // everything you added belongs to the table, even marks that aren't lines
+        val lines = (found.lines + added.filter { a -> found.lines.none { it.id == a.id } }).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }
+        val rest = fig.strokes.filter { s -> lines.none { it.id == s.id } }
+        val table = DocTable.of(lines, found.grid, xh)
+        // words written inside a cell move into it, in reading order
+        val inCell = HashMap<Int, MutableList<Triple<Int, Double, DocItem>>>()
+        for (p in l.flow.placed) {
+            val w = doc.wordByKey(p.key) ?: continue
+            if (doc.position(w.id) == null) continue
+            val c = found.grid.cellAt(backX(p.box.centerX), backY(p.box.centerY)) ?: continue
+            inCell.getOrPut(c) { ArrayList() }.add(Triple(p.line, p.box.minX, w))
+        }
+        val moving = inCell.values.flatten().map { it.third.id }.toSet()
+        edit {
+            var d = doc.remove(moving)
+            d = d.replace(setOf(fig.id), listOf(table) + (if (rest.isEmpty()) emptyList() else listOf(fig.copy(id = Doc.newId(), strokes = rest))))
+            for ((c, ws) in inCell) d = d.addToCell(table.id, c, ws.sortedWith(compareBy({ it.first }, { it.second })).map { it.third })
+            doc = d
+        }
+        tableEdit = null
+        tableExtra.clear()
+        endTableEdit()
+        say("A table: ${found.grid.columns} × ${found.grid.rowCount}. Write in a cell.")
+    }
+
+    /** The table cell under a point on screen (table id and cell), for ink written there. */
+    fun cellAtScreen(x: Double, y: Double): Pair<Long, Int>? {
+        val f = touchFlow ?: return null
+        for ((id, g) in f.tables) g.cellAt(x, y)?.let { return id to it }
+        return null
+    }
+
+    /** The cell of table [id] the caret is in, or null. */
+    fun caretCell(id: Long): Int? {
+        val c = caret ?: return null
+        if (c is Where.InCell) return c.cell.takeIf { c.table == id }
+        val t = doc.tables.firstOrNull { it.id == id } ?: return null
+        val a = anchorOf(c)
+        return t.cells.indexOfFirst { cell -> cell.any { it.id == a } }.takeIf { it >= 0 }
+    }
+
+    /** Table [id] moved by ([dx], [dy]) px so far; when [done] it goes between the paragraphs nearest to where it is. */
+    fun dragTable(id: Long, dx: Float, dy: Float, done: Boolean) {
+        if (!done) {
+            if (movingTable == null) Perf.input("table_drag")
+            movingTable = id; dragOffset = dx to dy; display(); return
+        }
+        dragOffset = null
+        movingTable = null
+        val f = lastFlow ?: return display()
+        val own = f.placed.firstOrNull { it.key == FlowResult.tableKey(id) }?.box ?: return display()
+        // a table beside the text goes where it's let go; one in the text, pulled sideways, floats there
+        val sideways = kotlin.math.abs(dx) > 1.5f * docXf()
+        if (doc.floatOf(id) != null || sideways) {
+            if (kotlin.math.abs(dx) < Ui.dp(activity, 4f) && kotlin.math.abs(dy) < Ui.dp(activity, 4f)) return display()
+            floatTableAt(id, own.minX + dx, own.minY + dy + scroll)
+            return
+        }
+        if (kotlin.math.abs(dy) < Ui.dp(activity, 8f)) return display()
+        val at = paragraphBelow(own.minY + dy, id)
+        edit { doc = doc.moveBlock(id, at) }
+    }
+
+    /** The first item of the first paragraph (not table [except]'s own) that starts below [top] (document px), or null for the end. */
+    private fun paragraphBelow(top: Double?, except: Long): Long? {
+        val f = lastFlow ?: return null
+        if (top == null) return null
+        val at = f.placed.associateBy { it.key }
+        fun keyOf(item: DocItem) = when (item) {
+            is DocWord -> item.group.key; is DocFigure -> Flow.figureKey(item.strokes); is DocTable -> FlowResult.tableKey(item.id); else -> null
+        }
+        return doc.paragraphs.filter { p -> p.items.none { it.id == except } }.firstOrNull { p ->
+            val t = p.items.mapNotNull { keyOf(it)?.let { k -> at[k]?.box?.minY } }.minOrNull() ?: return@firstOrNull false
+            t > top
+        }?.items?.firstOrNull()?.id
+    }
+
+    /**
+     * Table [id] floating with its top-left corner at ([x], [y]) px (unscrolled), like a box of
+     * text: the lines beside it make room. On paper it sits on the page under that spot.
+     */
+    fun floatTableAt(id: Long, x: Double, y: Double) {
+        val f = lastFlow ?: return
+        val g = f.tables[id] ?: return
+        val X = docXf().toDouble()
+        val width = doc.floatOf(id)?.width ?: (g.box.width / X)
+        val pg = laid?.pages
+        edit {
+            if (pg != null && doc.meta.page != null) {
+                val (p, px, py) = pg.onPage(x, y)
+                doc = doc.floatTable(id, maxOf(0.0, px), maxOf(0.0, py), width, layer = newBlockLayer())
+                doc.floatOf(id)?.let { doc = doc.moveBoxTo(it.id, p, maxOf(0.0, px), maxOf(0.0, py)) }
+            } else {
+                val s = flowSettings(0.0)
+                doc = doc.floatTable(id, maxOf(0.0, (x - (s.originX + s.margin * X)) / X), maxOf(0.0, (y - (s.originY + s.top)) / X), width, layer = newBlockLayer())
+            }
+        }
+    }
+
+    /** A table's lines (in the coordinates of the page as written) as a drawing where you drew it (see [tableCands]). */
+    private fun placeDrawing(lines: List<InkStroke>) {
+        val box = Box.of(lines.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return
+        val X = docXf().toDouble()
+        val fig = DocFigure(Doc.newId(), shiftedInk(lines, scroll).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }, Wrap.BLOCK)
+        // on paper, away from any box of text: a box of its own, where it was drawn
+        val pg = laid?.pages
+        // Text locked or hidden: the table's lines stay a drawing of their own, where they were drawn
+        if (!doc.textWritable()) {
+            val s = flowSettings(0.0)
+            val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), s.margin * X, s.top, X)
+            if (pg != null && doc.meta.page != null) {
+                val (p, x, _) = pg.onPage(box.minX, box.minY + scroll)
+                val y = (box.maxY + scroll - pg.breaks.pageTop(p)) / X - 2.0
+                edit { doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, box.width / X + 1.0, layer = newBlockLayer()); doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y) }
+            } else edit { doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer()) }
+            return
+        }
+        if (pg != null && doc.meta.page != null && pg.frameAt(box.minX, box.minY + scroll, 2.0 * X) == null) {
+            val (p, x, y) = pg.onPage(box.minX, box.minY + scroll)
+            edit { doc = doc.addFrame(DocFrame(Doc.newId(), p, x, maxOf(0.0, y), maxOf(8.0, box.width / X + 1.0)), listOf(fig)) }
+            return
+        }
+        val (key, before) = DocWrite.where(touchFlow?.placed.orEmpty(), box, prefs.docLineSpacing * X)
+        val anchor = key?.let { k -> doc.wordByKey(k)?.id }
+        val where = when {
+            anchor == null && before -> Where.EndNewParagraph
+            anchor == null -> Where.EndNewParagraph
+            before -> Where.Before(anchor)
+            else -> Where.After(anchor)
+        }
+        edit { doc = doc.insert(where, listOf(fig)).let { d -> if (anchor != null && !before) d.breakBefore(fig.id) else d } }
+    }
+
+    /** A line of a table being drawn: it waits with the other lines instead of going in alone. */
+    private fun joinsTable(s: InkStroke): Boolean {
+        val xh = sourceXHeight()
+        if (!Tables.lineLike(s, xh)) return false
+        val lines = pending.filter { Tables.lineLike(it, xh) }
+        val a = inkBox(lines)?.expand(1.5 * xh) ?: return false
+        val b = boxOf(s) ?: return false
+        return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY
+    }
+
+    /** More time while what's waiting has table lines in it: tables take a while to draw. */
+    private fun tableWait(): Long = if (pending.count { Tables.lineLike(it, sourceXHeight()) } >= 1) 700L else 0L
+
+    /** The table under ([x], [y]) on the page, and its cell; or the drawing there that looks like one. */
+    fun tableAt(x: Float, y: Float): Pair<Long, Int>? = cellAtScreen(x.toDouble(), y.toDouble())
+    fun candidateAt(x: Float, y: Float): TableCand? {
+        val X = docXf().toDouble()
+        return tableCands.firstOrNull { it.grid.box.expand(0.5 * X).contains(dev.voidfemme.hone.core.Vec(x.toDouble(), y.toDouble() + scroll)) }
+    }
+    /** A made table's box on screen (the page's px). */
+    fun tableRect(id: Long): RectF? = laid?.flow?.tables?.get(id)?.box?.let { rectOf(it, -scroll) }
+
+    /** The caret into [cell] of table [id], after what's written there (an empty cell takes it too). */
+    fun caretInCell(id: Long, cell: Int) {
+        putInWriting()
+        val t = doc.tables.firstOrNull { it.id == id } ?: return
+        caret = t.cells.getOrNull(cell)?.lastOrNull()?.let { Where.After(it.id) } ?: Where.InCell(id, cell)
+        returns = 0
+        stateChanged(); display()
+    }
+
+    /** Works on a drawing that looks like a table: lines drawn now join it, until [makeTable] or [endTableEdit]. */
+    fun openTable(c: TableCand) { putInWriting(); tableEdit = c; tableExtra.clear(); stateChanged(); display() }
+
+    /** Works on a made table: lines drawn now join it, until [finishAddingLines] or [endTableEdit]. */
+    fun addTableLines(id: Long) { tableOpen = null; tableAdding = id; tableExtra.clear(); caret = null; stateChanged(); display() }
+
+    /** A change to table [id] that keeps the caret in [cell], which [cellAfter] says the new place of. */
+    private fun changeTable(id: Long, cell: Int, f: (DocTable) -> DocTable, cellAfter: (DocTable) -> Int) {
+        var next = cell
+        edit {
+            doc = doc.update(id) { item -> f(item as DocTable).also { next = cellAfter(it) } }
+            val nt = doc.tables.firstOrNull { it.id == id }
+            if (nt != null) caret = nt.cells.getOrNull(next)?.lastOrNull()?.let { Where.After(it.id) } ?: Where.InCell(id, next.coerceIn(0, nt.grid.cellCount - 1))
+        }
+        if (tableOpen?.first == id) tableOpen = id to next
+        stateChanged()
+    }
+
+    /** A row after [cell]'s, or a column after it; and the row or column of [cell] taken away (not the last one). */
+    fun addRow(id: Long, cell: Int) { val t = table(id) ?: return; val c = t.grid.columns; changeTable(id, cell, { it.withAdded(cell / c) }) { nt -> cell / c * nt.grid.columns + cell % c } }
+    fun addColumn(id: Long, cell: Int) { val t = table(id) ?: return; val c = t.grid.columns; changeTable(id, cell, { it.withAdded(cell % c, column = true) }) { nt -> cell / c * nt.grid.columns + cell % c } }
+    fun removeRow(id: Long, cell: Int) {
+        val t = table(id) ?: return; val c = t.grid.columns
+        if (t.grid.rowCount > 1) changeTable(id, cell, { it.without(cell / c) }) { nt -> minOf(cell / c, nt.grid.rowCount - 1) * nt.grid.columns + cell % c }
+    }
+    fun removeColumn(id: Long, cell: Int) {
+        val t = table(id) ?: return; val c = t.grid.columns
+        if (c > 1) changeTable(id, cell, { it.without(cell % c, column = true) }) { nt -> cell / c * nt.grid.columns + minOf(cell % c, nt.grid.columns - 1) }
+    }
+    fun table(id: Long): DocTable? = doc.tables.firstOrNull { it.id == id }
+
+    /** Column [col] aligned ([CellAlign]). */
+    fun alignColumn(id: Long, col: Int, align: Int) = edit { doc = doc.update(id) { (it as DocTable).withAlign(col, align) } }
+
+    /** The table beside the text where it is now, or back in the text. */
+    fun floatTable(id: Long, on: Boolean) {
+        val g = lastFlow?.tables?.get(id)
+        if (on) { if (g != null) floatTableAt(id, g.box.minX, g.box.minY + scroll) }
+        else { val at = paragraphBelow(g?.box?.minY?.plus(scroll), id); edit { doc = doc.sinkTable(id, at) } }
+    }
+
+    /** The floating block a table is in ([wrapText] sets how text meets it), or null in the text. */
+    fun floatOf(id: Long): DocBox? = doc.floatOf(id)
+
+    /** A floating table [by] times as wide. */
+    fun widenTable(id: Long, by: Double) { doc.floatOf(id)?.let { b -> edit { doc = doc.update(b.id) { (it as DocBox).copy(width = maxOf(4.0, it.width * by)) } } } }
+
+    /** Back to a drawing and the words that were in it. */
+    fun unmakeTable(id: Long) { endTableEdit(); caret = null; edit { doc = doc.sinkTable(id).unmakeTable(id) } }
+
+    // ======================================================================
+    // re-writing a selection
+    // ======================================================================
+
+    /** Fades [words]; what is written next (anywhere) replaces them at [finishRewrite]. */
+    fun startRewrite(words: List<DocWord>) {
+        commitPending()
+        rewriting = words.mapTo(HashSet()) { it.id }
+        wordLayer.selected = emptySet()
+        stateChanged()
+        display()
+    }
+
+    fun finishRewrite() {
+        val ids = rewriting ?: return
+        val ink = ArrayList(pending)
+        pending.clear()
+        rewriting = null
+        stateChanged()
+        if (ink.isEmpty()) return display()
+        val size = (doc.find(ids.firstOrNull { doc.find(it) != null } ?: 0L) as? DocWord)?.size ?: 1.0
+        // the new words keep the old ones' link, marks and heading
+        val items = doc.styledLike(ids, Doc.capture(shiftedInk(ink, scroll)).map { if (it is DocWord) it.copy(size = size) else it })
+        edit { doc = doc.replace(ids, items) }
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1200) }
+    }
+
+    fun cancelRewrite() {
+        pending.clear()
+        rewriting = null
+        stateChanged()
+        display()
+    }
+
+    // ======================================================================
+    // tags and details
+    // ======================================================================
+
+    /** Pen strokes as handwritten tags: new words in the document's tags, read like any writing. */
+    fun writeTags(strokes: List<InkStroke>) {
+        val words = Doc.capture(strokes).filterIsInstance<DocWord>()
+        if (words.isEmpty()) return
+        edit { doc = doc.copy(meta = doc.meta.copy(head = doc.meta.head + words)) }
+        readTags()
+    }
+
+    /** Reads the written tags that aren't read yet (they're not part of the page, so apart from it). */
+    private fun readTags() {
+        val d = doc
+        if (d.meta.head.none { it.text == null }) return
+        val temp = Doc.empty(d.id).copy(paragraphs = listOf(Paragraph(d.meta.head)))
+        val area: Pair<Float, Float>? = null
+        background(+1)
+        engine.run({ engine.read(temp, area, learn = false) }, name = "engine.read.tags") { res ->
+            background(-1)
+            val r = res.getOrNull() ?: return@run say("Reading tags failed: ${res.exceptionOrNull()?.message}")
+            if (doc.id != d.id) return@run
+            val head = doc.meta.head.map { w -> r.texts[w.id]?.takeIf { w.text?.confirmed != true }?.let { w.copy(text = it) } ?: w }
+                .flatMap { w -> r.splits[w.id] ?: listOf(w) }
+            doc = doc.copy(meta = doc.meta.copy(head = head))
+            changed(); display()
+        }
+    }
+
+    /** A tag as shown: its text, and the handwritten word it is (null for a typed one). */
+    class Tag(val label: String, val word: Long?)
+    fun tags(): List<Tag> = doc.meta.tags.map { DocTags.clean(it) }.filter { it.isNotEmpty() }.map { Tag(it, null) } +
+        doc.meta.head.mapNotNull { w -> DocTags.of(w)?.let { Tag(it, w.id) } }
+
+    /** Typed tags: commas or # between several. */
+    fun addTags(text: String) {
+        val added = DocTags.split(text)
+        if (added.isNotEmpty()) edit { doc = doc.copy(meta = doc.meta.copy(tags = (doc.meta.tags + added).distinctBy { it.lowercase() })) }
+    }
+
+    fun removeTag(tag: Tag) = edit {
+        val m = doc.meta
+        doc = doc.copy(meta = if (tag.word != null) m.copy(head = m.head.filter { it.id != tag.word })
+        else m.copy(tags = m.tags.filter { DocTags.clean(it) != tag.label }))
+    }
+
+    fun renameTag(tag: Tag, to: String) {
+        val t = DocTags.clean(to)
+        if (t.isEmpty() || t == tag.label) return
+        edit {
+            val m = doc.meta
+            doc = doc.copy(meta = if (tag.word != null) m.copy(head = m.head.map { w ->
+                if (w.id == tag.word) w.copy(text = WordText(t, w.text?.language, 1.0, confirmed = true)) else w
+            }) else m.copy(tags = m.tags.map { if (DocTags.clean(it) == tag.label) t else it }))
+        }
+    }
+
+    /** The document's title (null or empty: from its first heading or words) and notes. */
+    fun setDetails(title: String?, notes: String) = edit { doc = doc.copy(meta = doc.meta.copy(title = title?.trim()?.ifEmpty { null }, notes = notes.trim())) }
+    fun title(): String = doc.title()
+
+    // ======================================================================
+    // words: what they say, repairs, drawings joined and split
+    // ======================================================================
+
+    /** Ticks (or unticks) the to-do item whose box is the word [key]. Returns whether [key] was a box. */
+    fun toggleTodo(key: String): Boolean {
+        // anywhere on the drawn "- [ ]" (it may be read as two or three pieces)
+        val t = doc.todos().firstOrNull { t ->
+            t.box.group.key == key || doc.position(t.box.id)?.let { (p, i) -> doc.paragraphs[p].items.take(i + 1).any { (it as? DocWord)?.group?.key == key } } == true
+        } ?: return false
+        Perf.input("todo", "checked" to !t.checked)
+        edit { doc = doc.update(t.box.id) { (it as DocWord).copy(checked = !t.checked) } }
+        return true
+    }
+
+    /**
+     * Several drawings made one: every part stays where it is and as big as it is, and from
+     * now on they move, resize, recolour and delete together. Undo takes them apart again.
+     */
+    fun joinDrawings(figs: List<DocFigure>) {
+        val placed = lastFlow?.placed.orEmpty().associateBy { it.key }
+        val shown = HashMap<Long, dev.voidfemme.hone.core.Box>()
+        for (f in figs) shown[f.id] = placed[Flow.figureKey(f.strokes)]?.box ?: return say("Can't join those yet: wait for the page to show them")
+        // the joined drawing goes in the first part's layer (if that was a placed block's)
+        val into = doc.boxOf(figs[0].id)?.let { doc.layerOf(it.id) } ?: newBlockLayer()
+        val (rest, joined) = doc.withJoined(figs.map { it.id }, shown) ?: return say("Those can't be joined (pictures stay as they are)")
+        // on screen to the document's coordinates (the page may be scrolled)
+        val u = JoinDrawings.union(shown.values.toList()).let { it.copy(minY = it.minY + scroll, maxY = it.maxY + scroll) }
+        val pg = laid?.pages
+        edit {
+            if (pg != null && doc.meta.page != null) {
+                val X = pg.xHeight
+                val (p, x, _) = pg.onPage(u.minX, u.minY)
+                val y = (u.maxY - pg.breaks.pageTop(p)) / X - 2.0
+                doc = rest.insert(Where.End, listOf(joined)).place(setOf(joined.id), x, y, u.width / X + 1.0, layer = into)
+                doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y)
+            } else {
+                val s = flowSettings(0.0)
+                val spot = DocWrite.figureSpot(u, s.margin * docXf().toDouble(), s.top, docXf().toDouble())
+                doc = rest.insert(Where.End, listOf(joined)).place(setOf(joined.id), spot.x, spot.y, spot.width, wrapText = true, layer = into)
+            }
+        }
+        wordLayer.selected = setOf(Flow.figureKey(joined.strokes))
+        say("Joined ${figs.size} drawings into one. Undo takes them apart.")
+    }
+
+    /**
+     * A joined drawing back into the drawings it was last joined from: each part stays where
+     * it is and as big as it is, in the joined drawing's layer, with its wrap. They come out
+     * selected. Undo joins them again.
+     */
+    fun splitDrawing(fig: DocFigure) {
+        val shown = lastFlow?.placed?.firstOrNull { it.key == Flow.figureKey(fig.strokes) }?.box
+            ?: return say("Can't split that yet: wait for the page to show it")
+        val (rest, parts) = doc.withSplit(fig.id, shown) ?: return say("That drawing wasn't joined from parts")
+        val old = doc.boxOf(fig.id)
+        val into = old?.let { doc.layerOf(it.id) }
+        val wrapText = old?.wrapText ?: true
+        val pg = laid?.pages
+        Perf.input("split_drawing", "parts" to parts.size)
+        edit {
+            var d = rest
+            for ((part, b) in parts) {
+                d = d.insert(Where.End, listOf(part))
+                if (pg != null && d.meta.page != null) {
+                    val X = pg.xHeight
+                    val (p, x, _) = pg.onPage(b.minX, b.minY + scroll)
+                    val y = (b.maxY + scroll - pg.breaks.pageTop(p)) / X - 2.0
+                    d = d.place(setOf(part.id), x, y, b.width / X + 1.0, wrapText, layer = into)
+                    d = d.moveBoxTo(d.boxes.last().id, p, x, y)
+                } else {
+                    val s = flowSettings(0.0)
+                    val X = docXf().toDouble()
+                    val spot = DocWrite.figureSpot(b.copy(minY = b.minY + scroll, maxY = b.maxY + scroll), s.margin * X, s.top, X)
+                    d = d.place(setOf(part.id), spot.x, spot.y, spot.width, wrapText, layer = into)
+                }
+            }
+            doc = d
+        }
+        wordLayer.selected = parts.mapTo(HashSet()) { Flow.figureKey(it.first.strokes) }
+        say("Split into ${parts.size} drawings. Undo joins them again.")
+    }
+
+    /** Glues the words into one (it's read again). */
+    fun joinSelection(words: List<DocWord>) {
+        wordLayer.selected = emptySet()
+        edit { doc = doc.join(words.mapTo(HashSet()) { it.id }) }
+        say("Joined ${words.size} words into one; reading it again")
+        handler.removeCallbacks(readTask); handler.postDelayed(readTask, 400)
+    }
+
+    /**
+     * Changes to the ink of [ws]: [removed] strokes taken out of whichever word has
+     * them, [added] ones given to the word they're nearest (small ones as marks, like a
+     * dot). A word left with no ink goes.
+     */
+    fun editWordInk(ws: List<DocWord>, removed: Set<Long>, added: List<InkStroke>) {
+        Perf.input("fix_ink", "removed" to removed.size, "added" to added.size)
+        edit {
+            val adds = HashMap<Long, MutableList<InkStroke>>()
+            for (s in added) {
+                val b = boxOf(s) ?: continue
+                val owner = ws.minByOrNull { w -> w.group.box.let { wb -> kotlin.math.hypot(wb.centerX - b.centerX, wb.centerY - b.centerY) } } ?: continue
+                adds.getOrPut(owner.id) { ArrayList() }.add(s)
+            }
+            val gone = HashSet<Long>()
+            for (w0 in ws) {
+                val w = doc.find(w0.id) as? DocWord ?: continue
+                val xh = w.metrics.xHeight
+                val more = adds[w.id].orEmpty()
+                val (marks, main) = more.partition { s -> boxOf(s)?.let { it.width < 0.6 * xh && it.height < 0.6 * xh } == true }
+                val nw = w.copy(main = w.main.filter { it.id !in removed } + main, minor = w.minor.filter { it.id !in removed } + marks,
+                    repaired = null)
+                if (nw.main.isEmpty() && nw.minor.isEmpty()) gone.add(w.id) else doc = doc.update(w.id) { nw }
+            }
+            if (gone.isNotEmpty()) doc = doc.remove(gone)
+        }
+    }
+
+    /**
+     * [ids] put in the order given, from where the first of them is: words picked out
+     * of order (one the layout put on the wrong line) end up the way you read them.
+     */
+    private fun inOrder(d: Doc, ids: List<Long>): Doc {
+        var out = d
+        for (k in 1 until ids.size) out = out.move(setOf(ids[k]), Where.After(ids[k - 1]))
+        return out
+    }
+
+    fun repairSelection(rebuild: Boolean) {
+        val jobs = selectedItems().filterIsInstance<DocWord>().mapNotNull { w -> w.text?.text?.let { w to it } }
+        if (jobs.isEmpty()) return say("Select words that have been read (or fix their text) first")
+        busy.run(engine, if (rebuild) "Rebuilding…" else "Repairing…", { jobs.mapNotNull { (w, t) -> if (rebuild) engine.rebuild(w, t) else engine.repair(w, t) } },
+            name = if (rebuild) "engine.rebuild" else "engine.repair") { res ->
+            val done = res.getOrNull().orEmpty()
+            if (done.isEmpty()) return@run say(if (rebuild) "Couldn't rebuild: some letters aren't in your library yet" else "Nothing to repair (or the letters needed aren't in your library yet)")
+            edit { for (w in done) doc = doc.update(w.id) { w } }
+            wordLayer.selected = emptySet()
+            say("${if (rebuild) "Rebuilt" else "Repaired"} ${done.size} word(s). What you wrote is kept.")
+        }
+    }
+
+    fun undoRepair() {
+        val ids = selectedItems().filterIsInstance<DocWord>().filter { it.repaired != null }.map { it.id }
+        if (ids.isEmpty()) return say("No repaired words selected")
+        edit { for (id in ids) doc = doc.update(id) { (it as DocWord).copy(repaired = null) } }
+        wordLayer.selected = emptySet()
+    }
+
+    /** The next word that isn't read, or read without a clear fit, after word number [after] (from the top if there is none), brought into view and selected. */
+    fun nextUnread(after: Int = -1): DocWord? {
+        val ws = doc.words
+        fun unknown(w: DocWord) = w.text?.needsLook == true
+        val next = ws.drop(after + 1).firstOrNull { unknown(it) } ?: ws.take(maxOf(0, after + 1)).firstOrNull { unknown(it) } ?: return null
+        lastFlow?.placed?.firstOrNull { it.key == next.group.key }?.let { p ->
+            val h = canvas?.view?.height ?: 0
+            if (p.box.minY < 0 || p.box.maxY > h * 0.8) { scroll += (p.box.minY - h / 3.0).toFloat(); display() }
+        }
+        wordLayer.selected = setOf(next.group.key)
+        return next
+    }
+
+    /** What else a word might say, as the reader offered it. */
+    fun alternates(w: DocWord): List<String> = w.text?.alts.orEmpty().map { it.text.trim() }.filter { it.isNotEmpty() && it != w.text?.text }.distinct()
+
+    /** A word's strokes as shown now (tidied if they are). */
+    fun shownInk(ws: List<DocWord>): List<InkStroke> {
+        val all = ws.flatMap { it.group.strokes }
+        return cleaned?.strokes?.associateBy { it.id }?.let { byId -> all.map { byId[it.id] ?: it } } ?: all
+    }
+
+    /**
+     * Says what [ws] really say, in the order given. As many typed words as words: each gets its
+     * own (and they move into that order). Otherwise they are joined, in that order, and cut
+     * where the pen was lifted, so this fixes a wrong split either way. Formatting written as
+     * tags ("<u>not</u>") goes on the words. Typed words are written again. [removed] strokes are
+     * taken out and [added] ones put in first (in the ink's own coordinates). [done]: null when it
+     * worked, or what was wrong.
+     */
+    fun correct(ws: List<DocWord>, typed: String, removed: Set<Long> = emptySet(), added: List<InkStroke> = emptyList(), done: (String?) -> Unit = {}) {
+        val w = ws.firstOrNull() ?: return
+        val ids = ws.mapTo(LinkedHashSet()) { it.id }
+        if (typed.isBlank()) return done("Type what it says")
+        val tokens = Styling.parse(typed.trim().split(Regex("\\s+")).filter { it.isNotEmpty() })
+        val text = tokens.joinToString(" ") { it.text }.trim().ifEmpty { typed.trim() }
+        // changed ink first: the words' strokes, then the text as usual
+        if (removed.isNotEmpty() || added.isNotEmpty()) editWordInk(ws, removed, added)
+        // typed words: written again from the new text, rather than read differently
+        if (ws.all { it.isMade() && it.main.any { s -> s.tags[Tags.TYPED] == "1" } }) return typeIn(text, ids) { done(null) }
+        // as many typed words as words given: each gets its own, in that order
+        val order = ws.map { it.id }
+        val sorted = doc.words.map { it.id }.filter { it in ids }
+        val reorder = order != sorted
+        if (ws.size > 1 && tokens.size == ws.size) {
+            busy.run(engine, "Saving…", { ws.indices.map { k -> engine.correct(doc, ws[k].id, tokens[k].text, prefs.learn) } }, name = "engine.fix_text_each") { res ->
+                val rs = res.getOrNull() ?: return@run done("Couldn't save that")
+                rs.firstNotNullOfOrNull { it.problem }?.let { return@run done(it) }
+                wordLayer.selected = emptySet()
+                edit {
+                    if (reorder) doc = inOrder(doc, order)
+                    rs.forEachIndexed { k, r ->
+                        for ((id, t) in r.texts) doc = doc.update(id) { (it as? DocWord)?.corrected(t) ?: it }
+                        for ((id, parts) in r.splits) doc = doc.replace(setOf(id), parts)
+                        if (tokens[k].flags.isNotEmpty()) doc = doc.styled(setOf(ws[k].id)) { s -> Styling.apply(s, tokens[k].flags) }
+                    }
+                    doc = doc.splitLists()
+                }
+                refreshLibrary()
+                done(null)
+            }
+            return
+        }
+        // several words: put in the order given, joined into the first, then fixed as one
+        val d = if (ids.size > 1) (if (reorder) inOrder(doc, order) else doc).join(ids) else doc
+        busy.run(engine, "Saving…", { engine.correct(d, w.id, text, prefs.learn) }, name = "engine.fix_text") { res ->
+            val r = res.getOrNull() ?: return@run done("Couldn't save that")
+            if (d.id != doc.id) return@run
+            r.problem?.let { return@run done(it) }
+            wordLayer.selected = emptySet()
+            edit {
+                if (ids.size > 1) doc = (if (reorder) inOrder(doc, order) else doc).join(ids)
+                for ((id, t) in r.texts) doc = doc.update(id) { (it as? DocWord)?.corrected(t) ?: it }
+                for ((id, parts) in r.splits) doc = doc.replace(setOf(id), parts)
+                if (tokens.any { it.flags.isNotEmpty() }) {
+                    val made = r.splits[w.id]?.map { it.id } ?: listOf(w.id)
+                    // a word per typed word: each its own; otherwise all of them get all of it
+                    if (made.size == tokens.size) made.forEachIndexed { k, id -> doc = doc.styled(setOf(id)) { s -> Styling.apply(s, tokens[k].flags) } }
+                    else { val all = tokens.flatMap { it.flags }.toSet(); doc = doc.styled(made.toSet()) { s -> Styling.apply(s, all) } }
+                }
+                doc = doc.splitLists()
+            }
+            refreshLibrary()
+            done(null)
+        }
+    }
+
+    /** Your ink as written, for as long as [on]. */
+    fun peek(on: Boolean) { peeking = on; display() }
+
+    var showText: Boolean
+        get() = wordLayer.showText
+        set(v) { wordLayer.showText = v; wordLayer.invalidate() }
+
+    // ======================================================================
+    // documents
+    // ======================================================================
+
+    /** The root document: the one that links to the rest. Made (as "Index") the first time. */
+    private fun rootId(ids: List<String>): String {
+        val saved = prefs.rootDoc
+        if (saved != null && (saved in ids)) return saved
+        val id = newDocId()
+        DocIo.save(engine.store, Doc.empty(id).copy(meta = DocMeta(title = "Index")))
+        prefs.rootDoc = id
+        return id
+    }
+
+    /** A new document called [title] (if any), opened; [followBack] returns here. Returns its id. */
+    fun openNew(title: String, followFrom: Boolean = true): String {
+        val id = makeDoc(title)
+        if (followFrom) { trail.add(doc.id to scroll); stateChanged() }
+        openDoc(id)
+        return id
+    }
+
+    /** Makes and saves an empty document, called [title] unless that is blank. */
+    fun makeDoc(title: String): String {
+        val id = newDocId()
+        DocIo.save(engine.store, Doc.empty(id).copy(meta = DocMeta(title = title.trim().ifEmpty { null })))
+        return id
+    }
+
+    /** Written on the documents' own thread ([DocIo]), so saving never holds up the screen. */
+    fun save() {
+        val d = doc
+        if (d.id.isEmpty() || loading != null || d.id == unreadable) return
+        prefs.lastPage = d.id
+        DocIo.save(engine.store, d) { e -> say("Couldn't save: ${e.message}") }
+    }
+
+    fun docIds(): List<String> = DocIo.ids(engine.store)
+
+    private fun newDocId(): String = DocIo.newId(engine.store)
+
+    private fun recordHistory() {
+        if (loading != null) return
+        val d = doc
+        engine.run({ engine.recordHistory(d) }, name = "engine.history") {}
+    }
+
+    /**
+     * Opens [id]: the screen is up straight away, empty, and the document is read on the
+     * documents' thread (after any save still under way). Reading a big document on the
+     * screen thread took seconds and was one of the "isn't responding" causes.
+     */
+    private fun loadDoc(id: String) {
+        loading = id
+        DocIo.open = id
+        doc = Doc.empty(id)
+        resetForDoc()
+        val cause = Perf.lastInput
+        DocIo.run({
+            Perf.span("load_doc", cause) { span -> DocIo.load(engine.store, id).also { span?.put("words", it.words.size) } }
+        }) { res ->
+            if (loading != id || activity.isFinishing) return@run   // another document asked for meanwhile
+            loading = null
+            val d = res.getOrNull()
+            if (d == null) {
+                unreadable = id
+                say("Couldn't open this document: ${res.exceptionOrNull()?.message}")
+            } else {
+                // letter heights each word guessed from itself, made to agree (saved soon if any changed)
+                // and formatting typed as tags ("<u>NOT</u>") made into real formatting
+                doc = d.steadyMetrics().tagsToStyles()
+                dailyCheckpoint(id)
+                if (doc !== d) { handler.removeCallbacks(saveTask); handler.postDelayed(saveTask, 1500) }
+            }
+            resetForDoc()
+            // opened by a link to a spot in it: that spot in view once it's laid out
+            // (placed in displayNow once the layout it will be shown in is ready, so cleanup reflowing the page can't leave it elsewhere)
+            jumpTo?.let { w -> jumpTo = null; revealWord = w; handler.removeCallbacks(revealGiveUp); handler.postDelayed(revealGiveUp, 2500) }
+            requestClean()
+            // anything written while it was opening
+            if (pending.isNotEmpty()) { handler.removeCallbacks(commitTask); handler.postDelayed(commitTask, 50) }
+        }
+    }
+
+    fun openDoc(id: String) {
+        commitPending()
+        save(); recordHistory()
+        // another document doesn't put the apparatus away. Out on the page it simply stays
+        // (so do the pivots); as the page's cursor it stays out and lands in the new document, at the same spot
+        if (::apparatus.isInitialized) {
+            cursorAcross = apparatus.pageCursorAt()
+            apparatus.holdCursor = cursorAcross != null
+        }
+        loadDoc(id)
+    }
+
+    /** Where the cursor was (apparatus px) when the switch to another document began, while it waits to land there. */
+    private var cursorAcross: android.graphics.PointF? = null
+
+    /** The new document is laid out: the cursor that came across lands in it (at its end if nothing is under it). */
+    private fun landCursorAcross(at: android.graphics.PointF) {
+        apparatus.holdCursor = false
+        val p = toPage(at)
+        if (p.y >= 0 && p.y <= wordLayer.height) dropCaret(p.x, p.y, true)
+        if (caret == null) caretAtEnd()
+        // nothing written here yet: it opens back into the apparatus, folded on the page
+        if (caret == null) apparatus.engine.leaveCursorMode()
+        apparatus.wake()
+    }
+
+    private fun resetForDoc() {
+        laid = null
+        undo.clear()
+        caret = null
+        returns = 0
+        cleaned = null
+        cleanedFor = null
+        scroll = 0f
+        wordLayer.selected = emptySet()
+        stateChanged()
+        display()
+    }
+
+    fun newDoc() {
+        save()
+        openDoc(newDocId())
+        save()
+    }
+
+    fun deleteDoc() {
+        val id = doc.id
+        DocIo.delete(engine.store, id)
+        val ids = docIds()
+        doc = Doc.empty("")   // don't save the deleted one back
+        openDoc(ids.lastOrNull() ?: newDocId())
+    }
+
+    /** Redraws the document in the order (and roughly the rhythm) you wrote it, at triple speed. */
+    fun toggleReplay() {
+        replay?.let { handler.removeCallbacks(it); replay = null; docInk.visibility = View.VISIBLE; display(); return }
+        val dy = -scroll
+        val strokes = laid?.strokes.orEmpty().filter { it.points.isNotEmpty() }.sortedBy { it.points.first().timeMs }
+            .map { s -> s.withPoints(s.points.map { it.copy(y = it.y + dy) }) }
+        docInk.visibility = View.INVISIBLE
+        if (strokes.isEmpty()) return
+        val starts = LongArray(strokes.size)
+        var clock = 0L
+        var lastEnd: Long? = null
+        strokes.forEachIndexed { i, s ->
+            val t0 = s.points.first().timeMs
+            if (lastEnd != null) clock += (t0 - lastEnd!!).coerceIn(0, 250)
+            starts[i] = clock
+            clock += s.durationMs
+            lastEnd = s.points.last().timeMs
+        }
+        val began = System.currentTimeMillis()
+        val r = object : Runnable {
+            override fun run() {
+                val now = (System.currentTimeMillis() - began) * 3
+                val shown = ArrayList<InkStroke>()
+                for (i in strokes.indices) {
+                    if (starts[i] > now) break
+                    val s = strokes[i]
+                    val upTo = s.points.first().timeMs + (now - starts[i])
+                    val pts = s.points.filter { it.timeMs <= upTo }
+                    if (pts.isNotEmpty()) shown.add(s.withPoints(pts))
+                }
+                canvas?.setStrokes(themed(shown))
+                if (now < clock) handler.postDelayed(this, 16) else { replay = null; handler.postDelayed({ docInk.visibility = View.VISIBLE; display() }, 600) }
+            }
+        }
+        replay = r
+        wordLayer.words = emptyList()
+        handler.post(r)
+    }
+
+    private fun docChanged() { laid = null; display() }
+
+    private fun themeChanged() {
+        laid = null
+        docInk.applyTheme()
+        val t = Ui.theme
+        paper.applyTheme(t)
+        wordLayer.applyTheme(t)
+        canvas?.color = penColour(mode)
+        display()
+    }
+
+    /** The document that links to the rest; [followBack] returns here. */
+    fun openRoot() {
+        val root = rootId(docIds())
+        if (root == doc.id) return
+        trail.add(doc.id to scroll)
+        openDoc(root)
+    }
+
+    /** The documents, found by [query] in their titles, tags and words (all of them when it is empty). */
+    fun search(query: String, done: (hits: List<DocSearch.Hit>, complete: Boolean) -> Unit) { save(); DocSearch.find(engine.store, activity.cacheDir, doc, prefs.pinned, query, done) }
+
+    /** A pinned document comes first in [search]. */
+    fun pin(id: String, on: Boolean) { prefs.pinned = if (on) prefs.pinned + id else prefs.pinned - id }
+
+    // ======================================================================
+    // recognition and the letter library
+    // ======================================================================
+
+    private fun tuningChanged() {
+        gridCellCache = null
+        recent.clear()
+        handler.removeCallbacks(cleanTask)
+        handler.postDelayed(cleanTask, 120)
+    }
+
+    fun downloadModels() {
+        busy.run(engine, "Checking recognition models…\n(the first download is about 20 MB per language)", { engine.prepareModelsNow(download = true) }) { res ->
+            val st = res.getOrDefault(mapOf("error" to (res.exceptionOrNull()?.message ?: "?")))
+            say("Models: " + st.entries.joinToString { "${it.key} ${it.value}" })
+        }
+    }
+
+    fun exportGlyphs() {
+        val dir = activity.getExternalFilesDir(null) ?: activity.filesDir
+        busy.run(engine, "Exporting…", { engine.exportGlyphs(dir) }) { res ->
+            res.getOrNull()?.let { say("Exported to ${it.parent} (glyphs.svg, library.tsv, words.tsv)") }
+        }
+    }
+
+    /** Forgets every letter and word sample. Documents aren't touched. */
+    fun clearLibrary() { busy.run(engine, "Clearing…", { engine.clearLibrary() }) { refreshLibrary() } }
+
+    /** Forgets the style history: cleanup pulls toward this document alone until it builds up again. */
+    fun clearHistory() { busy.run(engine, "Clearing…", { engine.clearHistory() }) { recent.clear(); requestClean() } }
+
+    /** Deletes the timing logs, and marks a moment in them. */
+    fun clearTimingLogs() = Perf.clear()
+    fun markSlow() = Perf.mark()
+
+    /** How many letter samples and whole words you've written. */
+    private var libraryCounts = 0 to 0
+
+    private fun refreshLibrary() {
+        engine.run({ engine.libraryStats() to engine.wordStats() }, name = "engine.library_stats") { res ->
+            res.getOrNull()?.let { (l, w) -> libraryCounts = l.values.sum() to w.size }
+        }
+    }
+
+    // ======================================================================
+    // the activity's life
+    // ======================================================================
+
+    /** The pen hovering over the window: the palm guard needs to know, wherever it hovers. Call it for every generic motion event. */
+    fun hover(ev: android.view.MotionEvent) = surface.onHover(ev)
+
+    fun resumed() { Perf.resumed(); refreshLibrary() }
+
+    fun paused() {
+        commitPending()
+        handler.removeCallbacks(saveTask)
+        if (doc.id.isNotEmpty()) save()
+        recordHistory()
+        engine.flush()   // learned letters waiting to be written
+        Perf.paused()
+    }
+
+    /** Other documents' cleaned copies can be made again. */
+    fun lowMemory() = recent.clear()
+
+    fun closed() {
+        if (DocIo.open == doc.id) DocIo.open = null
+        handler.removeCallbacksAndMessages(null)
+        docInk.release()
+        canvas?.release()
+        feel?.release(); feel = null
+    }
+
+    // last, so that everything above is there when it runs
+    init {
+        Perf.start(activity, prefs.perfLog)
+        engine = Engine.get(activity)
+        // the return marks you drew as samples, for telling your returns apart
+        engine.run({ engine.loadReturns() }, name = "engine.returns") {}
+        Ui.theme = prefs.theme
+        Ui.prepare(activity)
+        Perf.part("convert_pages") { engine.store.convertPages() }
+        // files still in the other form (see compress-files) change over a little later
+        handler.postDelayed({ DocIo.repack(engine.store) }, 8000)
+        paper = PaperView(activity)
+        penFrame = PenFrame(activity)
+        wordLayer = WordLayer(activity).apply {
+            onSelection = { if (selected.isNotEmpty()) putInWriting(); stateChanged() }
+            applyTheme(Ui.theme)
+        }
+        controlLayer = pageControls()
+        docInk = DocInkView(activity).apply {
+            imagesDir = engine.store.imageFile("x").parentFile
+            onShown = { g -> if (awaiting.isNotEmpty() && g >= awaitingUntil) { awaiting = emptyList(); awaitingUntil = 0; drawPending() } }
+        }
+        surface = PalmGuard(activity).apply {
+            guarding = prefs.palmGuard
+            palmMm = prefs.palmMm
+            // a hand on the apparatus: another finger landing on the page doesn't reach it
+            holdFingers = { (::apparatus.isInitialized && apparatus.inHand) || (::pivots.isInitialized && pivots.inHand) }
+            for (v in listOf(paper, docInk, penFrame, wordLayer, controlLayer)) addView(v, FrameLayout.LayoutParams(-1, -1))
+        }
+        apparatus = apparatusLayer()
+        pivots = pivotLayer()
+        makeCanvas(prefs.backend)
+        setMode(Mode.PEN)
+        engine.prepareModels(download = false) {}
+        refreshLibrary()
+    }
+
+    companion object {
+        /** Copied ink: kept while the app runs, so it pastes into any of your documents. */
+        private var inkClip: InkClip? = null
+        /** Most ink points kept in [recent] for documents other than the one just cleaned. */
+        private const val RECENT_POINTS = 300_000
+        /** The inks and highlights on offer (null: the theme's ink, no highlight), and the marks words can be wrapped in. */
+        val INKS = listOf(null to "Theme", 0xffd84343.toInt() to "Red", 0xffe08a1e.toInt() to "Orange",
+            0xff3f9b4f.toInt() to "Green", 0xff3d7bd9.toInt() to "Blue", 0xff9a5bd6.toInt() to "Purple")
+        val HIGHLIGHTS = listOf(null to "None", 0x66ffd54f to "Yellow", 0x5581e07a to "Green", 0x55ff8fb6 to "Pink", 0x5576b8ff to "Blue")
+        val WRAPS = listOf("(" to ")", "[" to "]", "“" to "”", "‘" to "’", "«" to "»")
+    }
+}

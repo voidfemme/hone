@@ -1,0 +1,72 @@
+# The code
+
+Android Views and Kotlin. No Compose. `minSdk` 30, `compileSdk` 36, Java 17 or newer to build.
+
+| Module | What it is |
+|---|---|
+| `inkcore` | the pen: capturing and painting strokes, three ways |
+| `hone-core` | everything that isn't Android: documents, layout, cleanup, recognition, tables, find, the apparatus's and the pivots' rules. Tested on the desktop |
+| `hone` | the app: the page, the instrument's views, files, the engine, and the bare harness |
+
+## Start here: `HonePage`
+
+`hone/src/main/java/dev/voidfemme/hone/HonePage.kt` is one open document and **every operation on it**. It has no interface. It gives you three views to place:
+
+- `surface`: the page (paper, ink, words, placed controls). The pen writes on it. Fingers do nothing on it by themselves, except on placed controls, so moving the page is yours: `scrollBy`, `scrollTo`, `height`, `viewHeight`, `scrolled`, and `zoomBy` / `zoomDone` / `zoomCancel` for the letter size.
+- `pivots` and `apparatus`: as large as the window, on top, in that order.
+
+It talks back through `HonePage.Host`. Every method has a default, so implement what you use. `changed()` says something you may be showing is different: mode, caret, selection, table, document. Read it from the page's properties.
+
+Create it in `onCreate`, call `open()` once the views are laid out, and pass on `resumed`, `paused`, `lowMemory`, `closed`, `hover` and `key` from the activity. `MainActivity.kt` (the harness) shows the smallest version. `PageTest.kt` shows operations being called.
+
+What to call, by subject. The file is in the same order:
+
+- Settings, letter size, theme: `set`, `get`, `letterSize`, `setGrid`, `setTheme`, `setNight`, and `Settings.all` (every setting: key, what it does, the values it takes)
+- Placed controls: `placeControl`, `bindControl`, `moveControlBy`, `stretchControl`, `controlAt`, `setControlKind`, `nameControl`, `setControlRange`
+- The instrument: `setCaliperWidth`, `caliperWidth`, `pasteUnderLegs`, `pickUnderLegs`, `foldAway`, `setSpeed`
+- Writing: `setMode`, `compose` / `putIn`, `putInWriting`, `requestRead`, `toggleClean`, `toggleLetters`, `peek`, `showText`
+- Caret and typing: `placeCaret`, `nudgeCaret`, `caretAtEnd`, `paragraphBreak`, `deleteAtCaret`, `typeIn`, `key`, `typeFont`, `refont`
+- Selection: `selection`, `wordAt`, `selectBetween`, `selectAll`, `selectedItems`, `dragSelection`, `resize`, `copySelection`, `pasteInk`, `deleteSelection`
+- Styles: `target()` gives what to act on, then `style`, `heading`, `quote`, `setList`, `indent`, `clearStyle`, `wrapSelection`
+- Drawings and layers: `colourFigure`, `scaleFigure`, `rotateFigure`, `inLine`, `wrapText`, `toFront`, `addLayer`, `lockLayer`, `showLayer`, `moveLayer`, `joinDrawings`, `splitDrawing`
+- Tables: `tableCands` (drawings that look like tables), `openTable`, `makeTable`, `tableAt`, `addRow`, `alignColumn`, `floatTable`
+- Links, tags, details: `setLink`, `linkToNew`, `openLink`, `followBack`, `backlinks`, `tags`, `addTags`, `writeTags`, `setDetails`
+- Paper and export: `paperSizes`, `setPaper`, `export`, `exportPdf`
+- Documents: `search`, `openDoc`, `openNew`, `deleteDoc`, `pin`, `openRoot`, `checkpoints`, `saveCheckpoint`, `restoreCheckpoint`
+- Words: `correct`, `alternates`, `nextUnread`, `joinSelection`, `repairSelection`, `undoRepair`
+
+Beside `HonePage`:
+
+- `Practice`: collecting samples. Lines to copy, the letter-by-letter check, moving boundaries, keeping them, your return marks.
+- `Engine` (`page.library`): the letter and word collections. `libraryStats`, `templates`, `samplesOf`, `removeSample`, `mergeSamples`, `relabelSamples`, `wordStats`, `wordSamplesOf`, `rebuildLibrary`; `findOrigin` and `saveTrim` for a sample in the word it came from; `lookAlikes` and `setLookAlike` (`Practice.LOOK_ALIKES` has ones to offer); `dictionaryState` and `setDictionaryWord` for the word list. These block: call them inside `Engine.run`, which works off the screen thread and hands the result back on it.
+- `Influence` in `core/Analysis.kt`: where samples of a letter disagree, for the heat map.
+- `AnalysisView`: draws the analysis of ink. `Measuring` lets the calipers read it.
+- `ShapeReader`: Google's gesture, shape and emoji models, only for testing the recogniser.
+
+"Notes about what changed in Hone" has no text here, because the old notes describe the old app. Write new ones once yours is finished, as ordinary documents.
+
+`InkMark` is a hook, off by default: a few pen marks the page can recognise and hand to you instead of keeping as ink. Use it or don't.
+
+## Rules of the code
+
+- Don't edit the apparatus or the pivots (`docs/BRIEF.md` lists the files).
+- Everything slow goes through `Engine.run` or `DocIo.run`. Never read a document or touch the letter collections on the screen thread.
+- Colours and type come from `Ui.theme` and `Ui`, never written into a view.
+- Change a document through `HonePage`. Its operations handle undo, saving and locked layers. If you need one that is missing, add it there, in the same way as its neighbours.
+- Documents are saved for you.
+
+## Building and testing
+
+`local.properties` needs `sdk.dir=/path/to/Android/Sdk`, or set `ANDROID_HOME`.
+
+```
+./gradlew :hone-core:testDebugUnitTest
+./gradlew :hone:testDebugUnitTest
+./gradlew :hone:installDebug
+```
+
+The app's tests use Robolectric with real drawing. The first run downloads Android's own code from Maven Central (about 200 MB). If that is blocked, set `ROBOLECTRIC_REPO` to a mirror.
+
+To take a picture of a screen in a test, draw the view into a `Bitmap` as `InstrumentUnchangedTest` does.
+
+Two things to know in tests: frames come only as you move the clock (`ShadowChoreographer.setPaused(true)`), and ML Kit doesn't run there, so set `ml-kit` to `off`.

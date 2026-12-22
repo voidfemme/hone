@@ -1,0 +1,45 @@
+pivot cue LIFT
+pivot cue LIFT
+pivot cue LIFT
+pivot cue CONNECT
+say Linked: go round the first circle with the pen, or pull any arrow's tip, and the last arrow draws
+== the first arrow on the second dot: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 2 450.0,550.0 tip 450.0,478.0 parent null next null speed 1 true false
+   pivot 3 350.0,750.0 tip 350.0,678.0 parent null next null speed 1 true false
+   pivot 1 300.0,450.0 tip 450.0,550.0 parent null next 2 speed 1 true false
+pivot cue SPIN
+say Turns with the first pivot
+== the linked dot tapped: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 350.0,750.0 tip 350.0,678.0 parent null next null speed 1 true false
+   pivot 1 300.0,450.0 tip 450.0,550.0 parent null next 2 speed 1 true false
+   pivot 2 450.0,550.0 tip 450.0,478.0 parent null next null speed 1 false false
+pivot cue SPEED
+say Speed 3/2: the curve closes in 2 turns
+== speed typed: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 350.0,750.0 tip 350.0,678.0 parent null next null speed 1 true false
+   pivot 1 300.0,450.0 tip 450.0,550.0 parent null next 2 speed 1 true false
+   pivot 2 450.0,550.0 tip 450.0,478.0 parent null next null speed 3/2 false false
+lines 1 185 900.0,956.0
+  to 900.0,1244.0
+== the pen round the first circle: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 350.0,750.0 tip 350.0,678.0 parent null next null speed 1 true false
+   pivot 1 300.0,450.0 tip 450.0,550.0 parent null next 2 speed 1 true false
+   pivot 2 450.0,550.0 tip 450.0,622.0 parent null next null speed 3/2 false false
+number 2
+== the number tapped: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 350.0,750.0 tip 350.0,678.0 parent null next null speed 1 true false
+   pivot 1 300.0,450.0 tip 450.0,550.0 parent null next 2 speed 1 true false
+   pivot 2 450.0,550.0 tip 450.0,622.0 parent null next null speed 3/2 false false
+pivot cue FOLD
+say A string round the dots: touch the page with the pen to set its length
+== the last arrow folded: a string: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 350.0,750.0 tip 350.0,678.0 parent null next null speed 1 true false
+   pivot 1 300.0,450.0 tip 450.0,550.0 parent null next 2 speed 1 true false
+   pivot 2 450.0,550.0 tip 450.0,565.0 parent null next null speed 3/2 false true
+pivot cue TAUT
+lines 1 121 500.0,1300.0
+  to 360.2,1111.4
+== the pen in the string: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 350.0,750.0 tip 350.0,678.0 parent null next null speed 1 true false
+   pivot 1 300.0,450.0 tip 450.0,550.0 parent null next 2 speed 1 true false
+   pivot 2 450.0,550.0 tip 450.0,565.0 parent null next null speed 3/2 false true

@@ -1,0 +1,173 @@
+Hone: what a redesign has to offer. Alphabetical; the order means nothing.
+Nothing here says where or how. Everything about that is open, except that the apparatus and pivots stay as they are.
+The design follows Bauhaus principles: form follows function.
+
+Accept or correct what a word was read as
+Add a missing line to a table
+Add a word to the word list, or remove one
+Add an empty line above or below a line of writing, or take one away
+Add and rename drawing layers
+Add your own paper sizes
+Align a table column left, centre or right, or let it choose
+Analyse the rhythm, speed, position and Fourier makeup of ink, with the number of harmonics and seconds shown
+Apparatus: a caliper reading in px, mm, cm or in, and a typed exact width
+Apparatus: a text cursor form that places, moves and stretches with the text (stays exactly as it is)
+Apparatus: arcs, circles, ruled lines, resizing, parking and folding away (stays exactly as it is)
+Automatic numbering of list items
+Automatic reading of handwriting after a pause (on or off)
+Automatic tidying of handwriting after a pause (on or off)
+Bold
+Box of text on paper: select it whole, set its width, or fit it to the margins
+Browse every letter form collected from your writing, with the samples behind it
+Browse every word form collected from your writing, with the samples behind it
+Bulleted list
+Cache size in memory and on storage, and whether to keep a cache
+Change a drawing's colour
+Change the ink of a word: take strokes out, add strokes
+Change the title of a document
+Check box items you can tick and untick
+Choose how ink is rendered
+Choose how the recogniser matches words (three methods)
+Choose how typed words are set: your own hand, serif, sans, mono, cursive
+Choose the document the app opens on
+Choose whether to use Google's handwriting reader
+Clear all formatting
+Collect handwriting samples by copying words, sentences, numbers and punctuation
+Colour of new drawings: theme colour, red, orange, green, blue, purple, or any typed colour
+Colour of words: theme colour, red, orange, green, blue, purple
+Compare letter samples by where they disagree (heat map)
+Compress stored files (on or off)
+Control on a page: rename, set its range, move, stretch, change layer or delete
+Control on a page: slider, switch, check box, choice or readout, tied to a setting or a named value
+Copy, cut and paste handwriting
+Correct where one letter ends and the next begins in a sample
+Create a document
+Create a document from a link to it
+Create a table from lines you drew
+Cursor blinking and smallest height
+Cursor position: move by a word, or by a character in typed text
+Day or night colours
+Delete a document
+Delete behind or ahead of the cursor
+Delete the selection
+Delete, move, merge or restore letter and word samples
+Document history: save a checkpoint, open a copy of one, restore one
+Draw for a moment without leaving writing
+Draw freely
+Export a document as Markdown, plain text, SVG or PDF
+Export your letters
+Find a word in this document, with or without matching capitals, and step through matches
+First line indent
+Forget all collected letters, or all style history
+Go back to where you were before following a link
+Go to a heading in this document
+Go to the opening document
+Go to the previous or next document
+Grid that words and sums line up on, and whether its squares show
+Heading, three sizes, or plain text
+Hide, lock, reorder, merge or delete a drawing layer
+Highlight words in yellow, green, pink or blue
+Hold recent words back so late dots and crosses find them: how many, and for how long
+Hold the page still, or let touch move it, as the person chooses
+How strongly tidying evens baseline, slant, size, smoothness, spacing and pressure
+Indent more or less
+Insert a picture, from a file or the clipboard, freely or under the calipers
+Italic
+Join drawings into one, or split them again
+Join two paragraphs, or start a new paragraph at a word
+Join words that were cut apart, or split words that ran together
+Keep a picture or drawing where it was put, or in the line of text, with text around it or not
+Learn letters as you write (on or off)
+Letter size
+Line spacing
+Link words or a drawing to a document, a heading, a file or a web address; edit, open or remove the link
+List every document that links to this one
+List which letters are written alike
+Make the selection larger or smaller
+Margins
+Mark a moment as slow, and keep or delete timing logs
+Move a drawing to the front, to the back, or to another layer
+Move the selection
+Notes about a document
+Notes about what changed in Hone
+Numbered list
+Only keep whole-word forms that are in the word list (on or off)
+Palm rejection, and how large a touch counts as a palm
+Paper mode with a size, orientation, margin and letter size, or a page that flows without end
+Paragraph gap
+Pen line width
+Pin a document
+Pivots: chained curves, gears with typed speeds, string ellipse (stay exactly as they are)
+Practice lessons for the apparatus and pivots
+Quote
+Read the handwriting now
+Rebuild averages of letters and words
+Recognise drawn gestures, shapes and emoji, to test the recogniser
+Repair a word's letters from your samples, rebuild it, or undo that
+Replace a found word with typed text or copied handwriting, once or everywhere
+Replay the writing of a page
+Return: a new line or paragraph
+Rewrite selected words by hand
+Rows and columns of a table: add or remove
+Ruled lines on the page (on or off)
+Search all documents by title, tag or word
+See handwriting as written or tidied, or as written for a moment
+Select all
+Select words and drawings, one or many
+Set how far tidying pulls slant and word gaps toward values you choose
+Settle calipers on lines and edges: how near
+Share or save an exported document
+Show how each word was read
+Show where one letter ends and the next begins
+Sound volume and vibration of the apparatus and pivots
+Strike through
+Table beside text or in it, with text wrapping round it or not, and its width
+Tags on a document: write them or type them, change or remove them
+Take a letter sample back to the word it came from, or open that word in its document
+Text width: a fixed measure, or as wide as there is room
+Theme: every colour, paper texture, grain, line weight, typeface and lowercase words
+Thin out old checkpoints (on or off)
+Tidy stray dots and marks
+Tidy toward this page, your history, or a blend, and how fast old writing fades from it
+Turn or resize a drawing
+Type with a keyboard
+Typed letters that vary each time, and the weight of typed words
+Underline
+Undo
+Update or download the recognition models
+Whether spelling helps guess misread words
+Words glide into place when the page changes (on or off)
+Wrap words in brackets or quotation marks, or unwrap them
+Write a few words larger than the page shows them, then place them
+Write by hand
+
+
+The apparatus and the pivots: fixed. Design around them, don't change them.
+
+THE APPARATUS
+Parts: two straight upright bars, a red dot between them near the top, and a triangle below the dot pointing down. Folded, it reads as the letter H. Flat colour, sharp edges, no shadows. It is one linkage: every part moves with the others and nothing passes through anything else.
+
+What each part does
+- Red dot: the main handle and the pivot. Drag it to carry the whole thing. Tap it to put away anything that is pulled out; if nothing is out, the tap turns it into the text cursor. Tap the cursor to turn it back. Holding it still does nothing by itself: it tells the interface, which may use it or not. Flick it toward its storage place and it flies home.
+- Bars: legs that pull out sideways, together or one at a time. Two legs out make calipers, with a thin measuring line and a reading in px, cm and inches. A tap on the reading tells the interface, so an exact width can be typed. The leg tips settle on nearby lines and edges.
+- Triangle: an arrow. Pull it away from the red dot and it is a compass: the pen on the triangle draws a circle round the dot. The red ring then settles on lines and crossings, and a pen on the ring draws while the triangle's tip draws the same line beside it. Turning the triangle turns the assembly.
+
+What it can become
+- Folded: a compact block, in storage or parked on the page.
+- Open and free: carried anywhere, turned, and resized with two fingers from half to four times its size.
+- One leg resting on the page's edge: the pen on the red dot draws an arc round that leg's foot.
+- Both legs resting on opposite edges: the red dot becomes a carriage that slides between them, and the pen on it rules a straight line. Pull a leg, or the thin line, toward the middle to let go of an edge.
+- Text cursor: the triangle drops away, the bars close into one thin bar behind the red dot, and the whole thing shrinks to the height of the writing. Drag it to place it. Stretch its foot to change letter size. With words selected, it splits into two halves, one for each end. It works in every text field.
+
+It is a finger tool to move and a pen tool to draw: a finger on a part moves it, a pen on a part draws with it.
+
+THE PIVOTS
+Parts: each is a small red dot with a triangle. There is always another one to take. A faint circle shows the triangle's reach.
+- Drag the dot to carry it. Drag the triangle to swing it and set the reach.
+- The pen rides the circle and draws an arc.
+- Tip to tip: two pivots click together so their arcs meet smoothly. One pen stroke carries on from one circle to the next. The apparatus's triangle joins in the same way.
+- Tip on another pivot's dot: the two are linked as gears. The pen goes round the first circle, the rest turn by themselves, and the last tip draws. Each has a gray ring for its speed (drag it, or have one typed), and a tap on its dot reverses it. A dashed line shows what will be drawn.
+- Last triangle folded into its dot: the dots are pins for a loop of string, and the pen pulled against the string draws an ellipse.
+- Carry one back to storage to put it away.
+
+Both make small sounds as parts click together.

@@ -1,0 +1,23 @@
+pivot cue LIFT
+pivot cue LIFT
+== two pivots: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 1 200.0,500.0 tip 200.0,428.0 parent null next null speed 1 true false
+   pivot 2 400.0,500.0 tip 400.0,428.0 parent null next null speed 1 true false
+pivot cue CONNECT
+say Joined: the pen carries on from one arc to the next here
+== tips met: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 1 200.0,500.0 tip 300.0,500.0 parent null next null speed 1 true false
+   pivot 2 400.0,500.0 tip 300.0,501.0 parent 1 next null speed 1 true false
+pivot ink 171 400.0,800.0
+  to 619.7,1086.6
+== the pen over the meeting: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 1 200.0,500.0 tip 300.0,498.5 parent null next null speed 1 true false
+   pivot 2 400.0,500.0 tip 309.9,543.3 parent 1 next null speed 1 true false
+== the meeting tapped: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 2 400.0,500.0 tip 309.9,543.3 parent 1 next null speed 1 true false
+   pivot 1 200.0,500.0 tip 300.0,498.5 parent null next null speed 1 true false
+say Pivot put away
+pivot cue SET_DOWN
+== one put away: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 1 200.0,500.0 tip 300.0,498.5 parent null next null speed 1 true false
+== all put away: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false

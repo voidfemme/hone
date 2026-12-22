@@ -1,0 +1,16 @@
+cue LIFT
+== taken out: B/B at 330.0,550.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== arrow out: B/B at 330.0,550.0 angle 0.0 arrow 90.0 out 110.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+ink 64 660.0,1422.6
+  to 656.6,777.4
+== half a circle with the pen: B/B at 330.0,550.0 angle 180.0 arrow 270.0 out 110.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== turned by the arrow: B/B at 330.0,550.0 angle 120.0 arrow 210.0 out 110.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== arrow back in: B/B at 330.0,550.0 angle 120.0 arrow 210.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== calipers at 420 px: B1/B1 at 330.0,550.0 angle 120.0 arrow 210.0 out 0.0 bars 78.0 78.0 open 1.0 size 1.0 walls 0 parked false
+reads 420.0 under 464.0 1229.3 674.0
+== two fingers apart: B1/B1 at 330.0,550.0 angle 120.0 arrow 210.0 out 0.0 bars 68.2 68.2 open 1.0 size 1.0 walls 0 parked false
+hold 660.0,1100.0
+== the dot held: B1/B1 at 330.0,550.0 angle 120.0 arrow 210.0 out 0.0 bars 68.2 68.2 open 1.0 size 1.0 walls 0 parked false
+cue SET_DOWN
+== flung: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+== folded away: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false

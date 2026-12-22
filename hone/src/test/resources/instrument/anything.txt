@@ -1,0 +1,1014 @@
+== 0: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+folded
+== 1: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 2: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+== 3: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+== 4: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 5: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+pivot cue LIFT
+== 6: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 44.0,890.0 parent null next null speed 1 true false
+== 7: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 44.0,890.0 parent null next null speed 1 true false
+== 8: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 44.0,890.0 parent null next null speed 1 true false
+== 9: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 44.0,890.0 parent null next null speed 1 true false
+== 10: A/A at 704.0,469.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 44.0,890.0 parent null next null speed 1 true false
+folded
+== 11: A/A at 704.0,469.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 44.0,890.0 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 12: A/A at 704.0,469.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 44.0,890.0 parent null next null speed 1 true false
+== 13: A/A at 704.0,469.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 44.0,890.0 parent null next null speed 1 true false
+== 14: A/A at 704.0,469.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 48.0,875.7 parent null next null speed 1 true false
+== 15: A/A at 704.0,469.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+== 16: A/A at 704.0,469.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+cursorOn 1408.0,971.1
+cue CURSOR
+== 17: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+cursorOff
+cue CURSOR
+== 18: A/A at 335.0,588.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+== 19: A/A at 335.0,588.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+== 20: B/B at 339.0,631.1 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+cursorOn 678.0,1293.7
+cue CURSOR
+== 21: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+stretch 0.3
+== 22: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+== 23: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 106.1,971.2 parent null next null speed 1 true false
+== 24: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 89.2,1002.4 parent null next null speed 1 true false
+pivot cue LIFT
+== 25: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 89.2,1002.4 parent null next null speed 1 true false
+   pivot 5 154.0,758.5 tip 154.0,686.5 parent null next null speed 1 true false
+== 26: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 89.2,1002.4 parent null next null speed 1 true false
+   pivot 5 154.0,758.5 tip 603.0,1143.5 parent null next null speed 1 true false
+stretch 7.0
+== 27: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 89.2,1002.4 parent null next null speed 1 true false
+   pivot 5 154.0,758.5 tip 603.0,1143.5 parent null next null speed 1 true false
+== 28: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 3 44.0,962.0 tip 89.2,1002.4 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+== 29: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 715.2,151.4 parent null next null speed 1 true false
+stretch 1.5
+== 30: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 715.2,151.4 parent null next null speed 1 true false
+== 31: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 715.2,151.4 parent null next null speed 1 true false
+cursorDrag 716.1,287.0
+== 32: CURSOR/B at 358.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 715.2,151.4 parent null next null speed 1 true false
+== 33: CURSOR/B at 358.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 715.2,151.4 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 34: CURSOR/B at 358.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 715.2,151.4 parent null next null speed 1 true false
+== 35: CURSOR/B at 358.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 715.2,151.4 parent null next null speed 1 true false
+== 36: CURSOR/B at 358.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 357.1,370.9 parent null next null speed 1 true false
+cursorDrag 1149.1,453.0
+== 37: CURSOR/B at 574.6,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 357.1,370.9 parent null next null speed 1 true false
+== 38: CURSOR/B at 574.6,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 357.1,370.9 parent null next null speed 1 true false
+== 39: CURSOR/B at 574.6,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 410.5,1085.0 parent null next null speed 1 true false
+cursorDrag 1336.2,1547.9
+== 40: CURSOR/B at 668.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 410.5,1085.0 parent null next null speed 1 true false
+pivot ink 167 821.1,2170.0
+  to 1301.9,2237.6
+== 41: CURSOR/B at 668.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 651.0,1118.8 parent null next null speed 1 true false
+== 42: CURSOR/B at 668.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 651.0,1118.8 parent null next null speed 1 true false
+cursorDrag 1336.2,1584.0
+== 43: CURSOR/B at 668.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 651.0,1118.8 parent null next null speed 1 true false
+== 44: CURSOR/B at 668.1,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 651.0,1118.8 parent null next null speed 1 true false
+cursorOff
+cue CURSOR
+== 45: A/A at 335.0,588.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 651.0,1118.8 parent null next null speed 1 true false
+== 46: B/B at 84.0,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 651.0,1118.8 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 47: B/B at 84.0,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,111.0 tip 651.0,1118.8 parent null next null speed 1 true false
+== 48: B/B at 84.0,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 49: B/B at 84.0,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 50: B/B at 84.0,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 51: B/B at 129.6,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 52: B/B at 129.6,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 53: B/B at 129.6,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 54: B/B at 129.6,383.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 55: B/B at 129.6,383.5 angle 0.0 arrow 90.0 out 490.3 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 56: B/B at 129.6,383.5 angle 0.0 arrow 90.0 out 490.3 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 57: B/B at 129.6,383.5 angle 0.0 arrow 90.0 out 490.3 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 58: B/B at 129.6,383.5 angle 0.0 arrow 90.0 out 490.3 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 59: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+folded
+== 60: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 61: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 62: B/B at 396.5,382.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 63: B/B at 540.4,994.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+== 64: B/B at 540.4,994.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+pivot cue LIFT
+== 65: B/B at 540.4,994.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 7.0,837.0 parent null next null speed 1 true false
+== 66: B/B at 540.4,994.8 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 7.0,837.0 parent null next null speed 1 true false
+== 67: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 7.0,837.0 parent null next null speed 1 true false
+== 68: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 7.0,837.0 parent null next null speed 1 true false
+== 69: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 7.0,837.0 parent null next null speed 1 true false
+== 70: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 7.0,837.0 parent null next null speed 1 true false
+== 71: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 7.0,837.0 parent null next null speed 1 true false
+== 72: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 7.0,837.0 parent null next null speed 1 true false
+pivot ink 35 22.0,1674.2
+  to 100.1,1702.6
+== 73: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 399.5,382.5 tip 380.5,1390.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 50.0,851.3 parent null next null speed 1 true false
+== 74: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 50.0,851.3 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+== 75: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 50.0,851.3 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+== 76: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 50.0,851.3 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+pivot ink 44 98.9,1701.7
+  to 22.7,1674.3
+== 77: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 78: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+== 79: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+== 80: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+pivot cue LIFT
+== 81: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 439.0,943.5 tip 439.0,871.5 parent null next null speed 1 true false
+== 82: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 439.0,943.5 tip 439.0,871.5 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+== 83: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 439.0,943.5 tip 439.0,871.5 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+== 84: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 439.0,943.5 tip 439.0,871.5 parent null next null speed 1 true false
+== 85: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 439.0,943.5 tip 439.0,871.5 parent null next null speed 1 true false
+== 86: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 9.9,833.6 tip 9.9,761.6 parent null next null speed 1 true false
+== 87: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 9.9,833.6 tip 9.9,761.6 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+== 88: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 9.9,833.6 tip 9.9,761.6 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+== 89: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 9.9,833.6 tip 9.9,761.6 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+== 90: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 9.9,833.6 tip 9.9,761.6 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+== 91: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 92: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 93: B/B at 477.0,79.2 angle 0.0 arrow 90.0 out 668.6 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+== 94: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 10 7.0,909.0 tip 11.4,837.1 parent null next null speed 1 true false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+== 95: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+== 96: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 42.0,332.5 tip 23.0,1340.3 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+== 97: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 344.0,209.0 tip 325.0,1216.8 parent null next null speed 1 true false
+== 98: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 344.0,209.0 tip 325.0,1216.8 parent null next null speed 1 true false
+== 99: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 344.0,209.0 tip 325.0,1216.8 parent null next null speed 1 true false
+folded
+== 100: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 344.0,209.0 tip 325.0,1216.8 parent null next null speed 1 true false
+== 101: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 344.0,209.0 tip 325.0,1216.8 parent null next null speed 1 true false
+== 102: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+== 103: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+cursorOn 670.0,1232.4
+cue CURSOR
+== 104: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+== 105: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+cursorDrag 12.0,1844.2
+== 106: CURSOR/A at 6.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+stretch 7.6
+== 107: CURSOR/A at 6.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 12 344.5,277.0 tip 344.5,205.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+== 108: CURSOR/A at 6.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 670.0,90.8 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 109: CURSOR/A at 6.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 670.0,90.8 parent null next null speed 1 true false
+pivot cue CONNECT
+say Linked: go round the first circle with the pen, or pull any arrow's tip, and the last arrow draws
+== 110: CURSOR/A at 6.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 396.5,384.0 parent null next 5 speed 1 true false
+pivot cue LIFT
+== 111: CURSOR/A at 6.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 396.5,384.0 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+cursorDrag 1252.1,2368.0
+== 112: CURSOR/A at 626.1,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 10 7.0,909.0 tip 726.3,155.7 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 396.5,384.0 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+== 113: CURSOR/A at 626.1,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 5 396.5,384.0 tip 845.5,769.0 parent null next null speed 1 true false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 396.5,384.0 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+== 114: CURSOR/A at 626.1,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 147.5,771.5 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 147.5,771.5 tip 596.5,1156.5 parent null next null speed 1 true false
+== 115: CURSOR/A at 626.1,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 147.5,771.5 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 147.5,771.5 tip 596.5,1156.5 parent null next null speed 1 true false
+stretch 15.5
+== 116: CURSOR/A at 626.1,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 147.5,771.5 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 147.5,771.5 tip 596.5,1156.5 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 117: CURSOR/A at 626.1,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 147.5,771.5 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 147.5,771.5 tip 596.5,1156.5 parent null next null speed 1 true false
+cursorDrag 163.0,1850.2
+== 118: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip 147.5,771.5 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 147.5,771.5 tip 596.5,1156.5 parent null next null speed 1 true false
+lines 1 46 1189.1,2296.0
+  to 1056.8,1581.8
+== 119: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip -20.6,570.9 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -20.6,570.9 tip 528.4,790.9 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 120: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip -20.6,570.9 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -20.6,570.9 tip 528.4,790.9 parent null next null speed 1 true false
+== 121: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip -20.6,570.9 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -20.6,570.9 tip 528.4,790.9 parent null next null speed 1 true false
+== 122: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 12 670.0,162.8 tip -20.6,570.9 parent null next 5 speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -20.6,570.9 tip 528.4,790.9 parent null next null speed 1 true false
+== 123: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -601.6,1558.1 tip -52.6,1778.1 parent null next null speed 1 true false
+   pivot 12 89.0,1150.0 tip -601.6,1558.1 parent null next 5 speed 1 true false
+== 124: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -601.6,1558.1 tip -52.6,1778.1 parent null next null speed 1 true false
+   pivot 12 89.0,1150.0 tip -601.6,1558.1 parent null next 5 speed 1 true false
+pivot cue LIFT
+== 125: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -601.6,1558.1 tip -52.6,1778.1 parent null next null speed 1 true false
+   pivot 12 89.0,1150.0 tip -601.6,1558.1 parent null next 5 speed 1 true false
+   pivot 19 89.0,1150.0 tip 89.0,1078.0 parent null next null speed 1 true false
+== 126: CURSOR/A at 81.5,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -601.6,1558.1 tip -52.6,1778.1 parent null next null speed 1 true false
+   pivot 12 89.0,1150.0 tip -601.6,1558.1 parent null next 5 speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+cursorDrag 3.8,2368.0
+== 127: CURSOR/A at 1.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -601.6,1558.1 tip -52.6,1778.1 parent null next null speed 1 true false
+   pivot 12 89.0,1150.0 tip -601.6,1558.1 parent null next 5 speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+== 128: CURSOR/A at 1.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -601.6,1558.1 tip -52.6,1778.1 parent null next null speed 1 true false
+   pivot 12 89.0,1150.0 tip -601.6,1558.1 parent null next 5 speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+== 129: CURSOR/A at 1.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -601.6,1558.1 tip -52.6,1778.1 parent null next null speed 1 true false
+   pivot 12 89.0,1150.0 tip -601.6,1558.1 parent null next 5 speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+== 130: CURSOR/A at 1.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -601.6,1558.1 tip -52.6,1778.1 parent null next null speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+   pivot 12 89.0,1150.0 tip -601.6,1558.1 parent null next 5 speed 1 true false
+== 131: CURSOR/A at 1.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 5 -416.1,916.1 tip 132.9,1136.1 parent null next null speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+   pivot 12 274.5,508.0 tip -416.1,916.1 parent null next 5 speed 1 true false
+== 132: CURSOR/A at 1.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+   pivot 12 274.5,508.0 tip 0.0,916.1 parent null next 5 speed 1 true false
+   pivot 5 0.0,916.1 tip 1204.6,561.5 parent null next null speed 1 true false
+cursorDrag 117.1,510.0
+== 133: CURSOR/A at 58.6,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+   pivot 12 274.5,508.0 tip 0.0,916.1 parent null next 5 speed 1 true false
+   pivot 5 0.0,916.1 tip 1204.6,561.5 parent null next null speed 1 true false
+pivot cue SPIN
+say Turns with the first pivot
+== 134: CURSOR/A at 58.6,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+   pivot 12 274.5,508.0 tip 0.0,916.1 parent null next 5 speed 1 true false
+   pivot 5 0.0,916.1 tip 1204.6,561.5 parent null next null speed 1 false false
+== 135: CURSOR/A at 58.6,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+   pivot 12 274.5,508.0 tip 0.0,916.1 parent null next 5 speed 1 true false
+   pivot 5 0.0,916.1 tip 1204.6,561.5 parent null next null speed 1 false false
+pivot cue LIFT
+== 136: CURSOR/A at 58.6,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 3 670.0,229.5 tip 651.0,1237.3 parent null next null speed 1 true false
+   pivot 16 336.5,668.0 tip 336.5,596.0 parent null next null speed 1 true false
+   pivot 10 628.6,353.4 tip 1347.9,-399.9 parent null next null speed 1 true false
+   pivot 19 650.7,1200.0 tip 650.7,1128.0 parent null next null speed 1 true false
+   pivot 12 274.5,508.0 tip 0.0,916.1 parent null next 5 speed 1 true false
+   pivot 5 0.0,916.1 tip 1204.6,561.5 parent null next null speed 1 false false
+   pivot 20 278.5,346.0 tip 278.5,274.0 parent null next null speed 1 true false
+== cleared: CURSOR/A at 58.6,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+== 137: CURSOR/A at 58.6,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+cursorHome
+cue CURSOR
+cue SET_DOWN
+== 138: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+== 139: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+cursorOn 1470.0,998.1
+cue CURSOR
+== 140: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+stretch 9.2
+== 141: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 20.7 bars 0.0 0.0 open 1.0 size 0.3 walls 0 parked false
+cursorOff
+cue CURSOR
+== 142: A/A at 335.0,588.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+== 143: B/B at 406.0,1073.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 144: B/B at 406.0,1073.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== 145: B/B at 415.0,69.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== 146: B/B at 415.0,69.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== 147: B/B at 415.0,69.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== 148: B/B at 415.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== 149: B/B at 415.0,79.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+cue WALL_ON
+== 150: C/C at 415.0,79.2 angle 0.0 arrow 270.0 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 151: C/C at 415.0,79.2 angle 0.0 arrow 270.0 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 152: C/C at 554.2,306.4 angle 297.0 arrow 207.0 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 153: C/C at 554.2,306.4 angle 297.0 arrow 207.0 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 154: C/C at 554.2,306.4 angle 297.0 arrow 207.0 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 155: C/C at 554.2,306.4 angle 297.0 arrow 207.0 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+hold 1108.4,612.8
+== 156: C/C at 554.2,306.4 angle 297.0 arrow 207.0 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 157: C/C at 554.8,306.7 angle 296.8 arrow 206.8 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+hold 1109.7,613.4
+== 158: C/C at 554.8,306.7 angle 296.8 arrow 206.8 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 159: C/C at 554.8,306.7 angle 296.8 arrow 206.8 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+hold 1109.7,613.4
+== 160: C/C at 554.8,306.7 angle 296.8 arrow 206.8 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 161: C/C at 554.8,306.7 angle 296.8 arrow 206.8 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 162: C/C at 554.8,306.7 angle 296.8 arrow 206.8 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 163: C/C at 554.8,306.7 angle 296.8 arrow 206.8 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 164: C/C at 554.8,306.7 angle 296.8 arrow 206.8 out 0.0 bars 0.0 125.4 open 1.0 size 1.0 walls 1 parked false
+== 165: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+== 166: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+cursorOn 670.0,1232.4
+cue CURSOR
+== 167: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+stretch 14.6
+== 168: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 169: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+cursorDrag 138.1,2236.0
+== 170: CURSOR/A at 69.1,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+cursorOff
+cue CURSOR
+== 171: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+folded
+== 172: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+== 173: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+== 174: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+== 175: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+== 176: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+== 177: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+cursorOn 670.0,1232.4
+cue CURSOR
+== 178: CURSOR/A at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+cursorOff
+cue CURSOR
+== 179: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+== 180: B/B at 129.6,863.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== 181: B/B at 129.6,863.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+ink 3 259.2,2136.4
+  to 261.2,2136.4
+== 182: B/B at 129.6,863.0 angle 359.7 arrow 89.7 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+ink 8 261.4,2136.4
+  to 623.3,1915.4
+== 183: B/B at 129.6,863.0 angle 293.2 arrow 23.2 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== 184: B/B at 129.6,863.0 angle 293.1 arrow 23.1 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+ink 23 636.6,1887.1
+  to 624.1,1538.3
+== 185: B/B at 129.6,863.0 angle 242.6 arrow 332.6 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+hold 259.2,1726.0
+== 186: B/B at 129.6,863.0 angle 242.5 arrow 332.5 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+ink 29 623.4,1536.7
+  to 624.7,1912.7
+== 187: B/B at 129.6,863.0 angle 297.5 arrow 27.5 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+== 188: B/B at 456.9,797.0 angle 297.5 arrow 27.5 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+cursorOn 913.8,1537.2
+cue CURSOR
+== 189: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+== 190: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+cursorDrag 709.9,1282.0
+== 191: CURSOR/B at 354.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 192: CURSOR/B at 354.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+stretch 0.3
+== 193: CURSOR/B at 354.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+stretch 0.4
+== 194: CURSOR/B at 354.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+pivot cue LIFT
+== 195: CURSOR/B at 354.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 25 354.9,350.9 tip 354.9,278.9 parent null next null speed 1 true false
+cursorDrag 705.9,780.1
+== 196: CURSOR/B at 352.9,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 25 354.9,350.9 tip 354.9,278.9 parent null next null speed 1 true false
+cursorOff
+cue CURSOR
+== 197: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 25 354.9,350.9 tip 354.9,278.9 parent null next null speed 1 true false
+== 198: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 25 354.9,350.9 tip 354.9,278.9 parent null next null speed 1 true false
+folded
+== 199: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 25 354.9,350.9 tip 354.9,278.9 parent null next null speed 1 true false
+== 200: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 25 354.9,350.9 tip 354.9,278.9 parent null next null speed 1 true false
+== 201: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 202: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 203: B/B at 129.6,626.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 204: B/B at 129.6,626.0 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+cursorOn 259.2,1378.0
+cue CURSOR
+== 205: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 206: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+cursorOff
+cue CURSOR
+== 207: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 208: B/B at 540.4,646.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 209: B/B at 540.4,646.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 210: B/B at 540.4,646.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+ink 20 1080.8,1703.4
+  to 716.3,1104.4
+== 211: B/B at 540.4,646.5 angle 117.4 arrow 207.4 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 212: B/B at 540.4,646.5 angle 117.4 arrow 207.4 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 213: B/B at 540.4,646.5 angle 117.4 arrow 207.4 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 214: B/B at 540.4,646.5 angle 117.4 arrow 207.4 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 215: B/B at 540.4,646.5 angle 117.5 arrow 207.5 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 216: B/B at 539.9,648.5 angle 117.5 arrow 207.5 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 217: B/B at 539.9,648.5 angle 117.5 arrow 207.5 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+pivot cue LIFT
+== 218: B/B at 539.9,648.5 angle 117.5 arrow 207.5 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 26 254.0,691.0 tip 254.0,619.0 parent null next null speed 1 true false
+pivot ink 68 509.9,1238.0
+  to 375.2,1326.3
+== 219: B/B at 539.9,648.5 angle 117.5 arrow 207.5 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+cursorOn 1079.9,1007.6
+cue CURSOR
+== 220: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+stretch 9.6
+== 221: CURSOR/B at 250.0,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+cursorDrag 532.9,1065.0
+== 222: CURSOR/B at 266.4,350.9 angle 0.0 arrow 90.0 out 82.8 bars 0.0 0.0 open 1.0 size 0.1 walls 0 parked false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+cursorOff
+cue CURSOR
+== 223: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+== 224: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 225: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+folded
+== 226: A/A at 335.0,553.2 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked true
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+== 227: B/B at 334.0,722.9 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+pivot cue LIFT
+== 228: B/B at 334.0,722.9 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 187.6,591.2 parent null next null speed 1 true false
+== 229: B/B at 334.0,722.9 angle 270.0 arrow 0.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 187.6,591.2 parent null next null speed 1 true false
+cue SET_DOWN
+== 230: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 187.6,591.2 parent null next null speed 1 true false
+== 231: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 187.6,591.2 parent null next null speed 1 true false
+== 232: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 187.6,591.2 parent null next null speed 1 true false
+== 233: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+pivot cue LIFT
+pivot cue SET_DOWN
+== 234: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+== 235: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+pivot cue LIFT
+== 236: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 254.0,691.0 tip 254.0,619.0 parent null next null speed 1 true false
+== 237: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 29 254.0,691.0 tip 254.0,619.0 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+== 238: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 29 254.0,691.0 tip 254.0,619.0 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+== 239: A/A at 735.0,483.3 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 0.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 29 254.0,691.0 tip 254.0,619.0 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+cue LIFT
+== 240: B/B at 637.6,816.5 angle 0.0 arrow 90.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 29 254.0,691.0 tip 254.0,619.0 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+== 241: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+== 242: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 670.5,1067.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+== 243: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 0.0 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+== 244: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 209.8 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+pivot cue LIFT
+== 245: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 209.8 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+== 246: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 209.8 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+pivot cue LIFT
+== 247: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 209.8 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+hold 1275.2,1633.0
+== 248: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 209.8 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+== 249: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 209.8 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 670.0,1049.8 parent null next null speed 1 true false
+== 250: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 209.8 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+== 251: B/B at 637.6,816.5 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+== 252: B/B at 371.2,249.0 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+== 253: B/B at 371.2,657.5 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+== 254: B/B at 557.5,100.0 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+ink 24 1124.0,213.2
+  to 1283.7,548.9
+ink 24 381.7,213.2
+  to 541.4,548.9
+== 255: B/B at 641.9,274.5 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 374.5,871.5 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+== 256: B/B at 641.9,274.5 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 271.0,132.5 parent null next null speed 1 true false
+== 257: B/B at 641.9,274.5 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 271.0,132.5 parent null next null speed 1 true false
+== 258: B/B at 641.9,274.5 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 271.0,132.5 parent null next null speed 1 true false
+== 259: B/B at 641.9,274.5 angle 90.0 arrow 180.0 out 298.2 bars 0.0 0.0 open 1.0 size 1.0 walls 0 parked false
+   pivot 26 254.0,691.0 tip 187.6,663.2 parent null next null speed 1 true false
+   pivot 29 205.0,905.0 tip 205.0,833.0 parent null next null speed 1 true false
+   pivot 30 637.6,816.5 tip 637.6,744.5 parent null next null speed 1 true false
+   pivot 31 434.5,214.5 tip 434.5,142.5 parent null next null speed 1 true false
+   pivot 25 354.9,350.9 tip 271.0,132.5 parent null next null speed 1 true false
+   pivot 27 187.6,663.2 tip 620.5,831.5 parent null next null speed 1 true false
