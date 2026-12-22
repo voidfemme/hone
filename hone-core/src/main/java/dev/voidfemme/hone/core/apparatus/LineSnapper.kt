@@ -119,9 +119,25 @@ class LineSnapper(lines: List<FloatArray>, private val cell: Float = 48f) {
         return bestEnd ?: bestLine
     }
 
+    /** Where a line crosses the straight way from [a] to [b]; of several crossings, the one nearest [near]. */
+    fun across(a: Vec2, b: Vec2, near: Vec2): Vec2? {
+        val mid = (a + b) * 0.5f
+        var best: Vec2? = null; var bestD = Float.MAX_VALUE
+        for (s in near(mid.x, mid.y, a.distanceTo(b) / 2f)) {
+            val hit = cross(a.x, a.y, b.x - a.x, b.y - a.y, s) ?: continue
+            val p = Vec2(hit.first, hit.second)
+            val d = p.distanceTo(near)
+            if (d < bestD) { bestD = d; best = p }
+        }
+        return best
+    }
+
     /** Where segments [a] and [b] cross, or null. */
-    private fun cross(a: Int, b: Int): Pair<Float, Float>? {
-        val ax = seg[4 * a]; val ay = seg[4 * a + 1]; val rx = seg[4 * a + 2] - ax; val ry = seg[4 * a + 3] - ay
+    private fun cross(a: Int, b: Int): Pair<Float, Float>? =
+        cross(seg[4 * a], seg[4 * a + 1], seg[4 * a + 2] - seg[4 * a], seg[4 * a + 3] - seg[4 * a + 1], b)
+
+    /** Where the segment from (ax, ay) along (rx, ry) crosses segment [b], or null. */
+    private fun cross(ax: Float, ay: Float, rx: Float, ry: Float, b: Int): Pair<Float, Float>? {
         val bx = seg[4 * b]; val by = seg[4 * b + 1]; val sx = seg[4 * b + 2] - bx; val sy = seg[4 * b + 3] - by
         val den = rx * sy - ry * sx
         if (kotlin.math.abs(den) < 1e-9f) return null       // parallel (or overlapping): no single crossing

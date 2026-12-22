@@ -2,9 +2,11 @@ title: What changed
 # What changed
 The newest work is first. Each item links to the page that has the detail.
 ## Latest
+- Pivots joined tip to tip no longer break when one arrow is stretched past the other's dot. The pen can start a gear curve from any arrow. [[gears|More]]
 - Gear pivots, the string ellipse, and sounds for the apparatus and pivots. [[gears|More]]
 - Review of the apparatus, controls and analysis: six fixes and a list of questions. [[review-apparatus|More]]
 - The apparatus is the cursor in every text field. [[cursor-everywhere|More]]
+- The calipers settle on lines, corners and edges, and a selected curve shows its centre and widest points. [[apparatus-tools|More]]
 - The apparatus as a ruler on Samples and Ink analysis: calipers and size guides. [[apparatus-tools|More]]
 - Select all. [[select-all|More]]
 - The triangle never touches a bar, and the pen never moves the bars. [[apparatus-clearance|More]]

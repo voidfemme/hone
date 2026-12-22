@@ -157,14 +157,14 @@ class ApparatusLayer(context: Context) : View(context) {
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PIVOT_RED; style = Paint.Style.STROKE }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9 * resources.displayMetrics.scaledDensity; typeface = android.graphics.Typeface.MONOSPACE; textAlign = Paint.Align.CENTER }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = Ui.sp(context, 9f); typeface = android.graphics.Typeface.MONOSPACE; textAlign = Paint.Align.CENTER }
     private val landing = Paint(Paint.ANTI_ALIAS_FLAG)
     private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val notch = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val hair = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     /** The red measuring tips under the legs' feet: flat fill. */
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val reading = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
+    private val reading = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = Ui.sp(context, 12f); textAlign = Paint.Align.CENTER }
     private val path = Path()
     private val keyline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.MITER }
 
@@ -205,7 +205,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        Prefs(context).let { engine.wallReleasePull = it.wallPullDp; engine.flickHomeSpeed = it.flickHomeSpeed; cursorMinDp = it.cursorMinDp; blink = it.cursorBlink }
+        Prefs(context).let { engine.wallReleasePull = it.wallPullDp; engine.caliperSnap = it.caliperSnapDp; engine.flickHomeSpeed = it.flickHomeSpeed; cursorMinDp = it.cursorMinDp; blink = it.cursorBlink }
         // the page or the bars can change size without this view moving (the keyboard, a panel)
         viewTreeObserver.addOnGlobalLayoutListener(relayout)
         viewTreeObserver.addOnGlobalFocusChangeListener(focusWatch)
@@ -627,8 +627,7 @@ class ApparatusLayer(context: Context) : View(context) {
         val f = field
         if (f == null) { onCursorStretch?.invoke(ratio, done); return }
         if (textSizeFrom <= 0f) textSizeFrom = f.textSize
-        val sp = resources.displayMetrics.scaledDensity
-        val px = (textSizeFrom * ratio).coerceIn(9f * sp, 40f * sp)
+        val px = (textSizeFrom * ratio).coerceIn(Ui.sp(context, 9f), Ui.sp(context, 40f))
         f.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
         if (done) { textSizeFrom = 0f; onFieldTextSize?.invoke(f, px) }
     }
@@ -687,7 +686,7 @@ class ApparatusLayer(context: Context) : View(context) {
         val last = ends?.end ?: first
         val dot = HANDLE_DOT_DP * 2f * density
         val h = 40f * density
-        keyText.textSize = 14f * resources.displayMetrics.scaledDensity
+        keyText.textSize = Ui.sp(context, 14f)
         keyText.typeface = Ui.sans
         val widths = wanted.map { maxOf(keyText.measureText(it.second) + 24f * density, 48f * density) }
         val total = widths.sum()
@@ -1493,6 +1492,7 @@ class ApparatusLayer(context: Context) : View(context) {
         drawInk(canvas)
         val labels = ArrayList<Pair<Vec2, String>>()
         drawTechnicalLines(canvas, labels)
+        drawCaliperGuides(canvas)
         val guideXh = if (engine.measuring) sizeGuide()?.takeIf { it > 0f }?.let { it / density } else null
         if (guideXh != null) drawGuides(canvas, guideXh, under = true)
         val shownReading = drawJaws(canvas)
@@ -1704,6 +1704,43 @@ class ApparatusLayer(context: Context) : View(context) {
             canvas.clipPath(path)
             polygon(canvas, engine.measuringTip(i, pose, out), edge)
             canvas.restoreToCount(keep)
+        }
+    }
+
+    /**
+     * voidfemme (12/22): while the calipers are out, a selected curve shows where to measure it: a
+     * cross on its centre, a short edge where the legs would touch it at its widest (these turn
+     * with the calipers), and a dashed line along its longest way across. A tip that has settled
+     * on one, or on a line, gets a dot, with a hairline to the point it measures to.
+     */
+    private fun drawCaliperGuides(canvas: Canvas) {
+        val fade = engine.techFade
+        if (fade < 0.01f) return
+        val pose = engine.currentPose()
+        val axis = Vec2.fromAngle(pose.angle)
+        val down = axis.perpendicular()
+        hair.color = Ui.theme.signal
+        hair.strokeWidth = 1f
+        fun mark(p: Vec2, dir: Vec2, half: Float) {
+            val a = p - dir * half; val b = p + dir * half
+            canvas.drawLine(a.x, a.y, b.x, b.y, hair)
+        }
+        for (m in engine.caliperGuides(pose)) {
+            hair.alpha = (0xd0 * fade).toInt()
+            m.centre?.let { c -> mark(c, axis, 6f); mark(c, down, 6f) }
+            for (p in listOf(m.along.first, m.along.second)) mark(p, down, 24f)
+            hair.alpha = (0x90 * fade).toInt()
+            for (p in listOf(m.across.first, m.across.second)) mark(p, axis, 16f)
+            m.longest?.let { (a, b) ->
+                hair.pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
+                canvas.drawLine(a.x, a.y, b.x, b.y, hair)
+                hair.pathEffect = null
+            }
+        }
+        hair.alpha = (0xd0 * fade).toInt()
+        for (i in 0..1) engine.tipSnap(i)?.let { s ->
+            if (s.guide && s.on.distanceTo(s.tip) > 1f) canvas.drawLine(s.tip.x, s.tip.y, s.on.x, s.on.y, hair)
+            canvas.drawCircle(s.on.x, s.on.y, 2.5f, red)
         }
     }
 

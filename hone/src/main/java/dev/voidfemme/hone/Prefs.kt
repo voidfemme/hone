@@ -307,6 +307,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("wallPullDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.ANCHOR_RELEASE_PULL)
         set(v) = sp.edit().putFloat("wallPullDp", v.coerceIn(4f, 60f)).apply()
 
+    /** How near, dp, the calipers' red tips settle on lines and guides; 0 is off (voidfemme, 12/22). */
+    var caliperSnapDp: Float
+        get() = sp.getFloat("caliperSnapDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.CALIPER_SNAP)
+        set(v) = sp.edit().putFloat("caliperSnapDp", v.coerceIn(0f, 24f)).apply()
+
     var palmMm: Float
         get() = sp.getFloat("palmMm", 18f)
         set(v) = sp.edit().putFloat("palmMm", v).apply()

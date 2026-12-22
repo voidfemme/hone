@@ -188,10 +188,10 @@ class PivotLayer(context: Context) : View(context) {
                         drag = chain.beginDrag(at)
                         onCue?.invoke(Cue(CueKind.LIFT))
                     }
-                    // the pen near the circle or string of linked pieces draws, even on top of a dot
+                    // the pen near the circle, an arrow's tip or the string of linked pieces draws, even on top of a dot
                     pen && onPage && chain.startLinkedRide(at).also { ride = it } != null -> {}
-                    // the dot first: the pen carries a piece too
-                    hit?.part == PivotChain.Part.DOT -> { drag = chain.beginDrag(at); dotAt = hit.piece.centre.target }
+                    // the dot first: the pen carries a piece too, unless it came down on a circle passing close by
+                    hit?.part == PivotChain.Part.DOT && !(pen && onPage && chain.railBeats(hit.piece, at)) -> { drag = chain.beginDrag(at); dotAt = hit.piece.centre.target }
                     // the pen on a rail (over the page) draws along it
                     pen && onPage && chain.railAt(at) != null -> ride = chain.startRide(at)
                     hit?.part == PivotChain.Part.TRIANGLE -> drag = chain.beginDrag(at)
@@ -330,11 +330,8 @@ class PivotLayer(context: Context) : View(context) {
         onChanged?.invoke()
     }
 
-    /** Whether a pen at [at] (this view's px) is on the circle of an apparatus that leads linked pieces. */
-    fun leadsUnder(at: PointF): Boolean {
-        val lead = chain.byId(chain.hostNext) ?: return false
-        return (chain.leadCircle(lead)?.distance(dp(at.x, at.y)) ?: return false) <= PivotChain.RAIL_REACH
-    }
+    /** Whether a pen at [at] (this view's px) turns linked pieces that the apparatus leads: on its circle or a later arrow's tip. */
+    fun leadsUnder(at: PointF): Boolean = chain.hostNext != null && chain.gripAt(dp(at.x, at.y))?.lead?.id == chain.hostNext
 
     /** How many links there were, and whether the piece in hand was folded, when this drag began. */
     private var linkedAtDown = 0
@@ -345,7 +342,7 @@ class PivotLayer(context: Context) : View(context) {
         when {
             chain.links().size > linkedAtDown || p.folded != foldedAtDown && chain.linked(p) -> onSay?.invoke(
                 if (string) "A string round the dots: touch the page with the pen to set its length"
-                else "Linked: go round the first pivot's circle with the pen, and the last arrow draws")
+                else "Linked: go round the first circle with the pen, or pull any arrow's tip, and the last arrow draws")
             else -> chain.refusal(p)?.let { onSay?.invoke(it) }
         }
     }

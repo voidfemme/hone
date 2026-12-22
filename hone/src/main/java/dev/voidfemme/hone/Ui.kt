@@ -44,6 +44,8 @@ import java.util.Locale
 object Ui {
     fun dp(c: Context, v: Float) = v * c.resources.displayMetrics.density
     fun dpi(c: Context, v: Float) = dp(c, v).toInt()
+    /** Text sizes: follows the system's text size setting, on the same curve text views use (big sizes grow less). */
+    fun sp(c: Context, v: Float) = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, v, c.resources.displayMetrics)
 
     /** The theme every helper styles with. Set it before building a screen. */
     var theme: Theme = Theme.DEFAULT

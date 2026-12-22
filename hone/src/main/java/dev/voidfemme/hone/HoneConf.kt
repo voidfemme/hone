@@ -130,6 +130,8 @@ object HoneConf {
         boolSetting("cursor-blink", "the resting cursor blinks, like a text caret", { it.cursorBlink }, { p, v -> p.cursorBlink = v }, Effect.NONE),
         floatSetting("wall-pull", "how far, dp, you pull a leg on a wall (or its measuring line) toward the red dot or the middle of the page before it lets go", 4.0, 60.0,
             { it.wallPullDp }, { p, v -> p.wallPullDp = v }, Effect.NONE),
+        floatSetting("caliper-snap", "the calipers' red tips settle on lines, edges and a selected curve's guides this near, dp; 0 turns it off", 0.0, 24.0,
+            { it.caliperSnapDp }, { p, v -> p.caliperSnapDp = v }, Effect.NONE),
         floatSetting("flick-home", "flick the red dot toward the tray at least this fast, dp a second, and the apparatus flies home; lower is easier, 0 turns it off", 0.0, 6000.0,
             { it.flickHomeSpeed }, { p, v -> p.flickHomeSpeed = v }, Effect.NONE),
         Setting("sound-volume", "how loud the apparatus and the pivots are; 0 is silent, and so is a muted tablet (0 to 100)", { it.soundVolume.toString() },

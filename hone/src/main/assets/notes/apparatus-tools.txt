@@ -7,6 +7,10 @@ title: Apparatus as a ruler
 - Calipers: out and free, the inner faces of the two bars are the jaws. Lay them over a graph and pull a bar out with a finger. Red hairlines run along both jaws.
 - On the time graphs and the rhythm graph the reading is a time and a rate, like 0.42 s and 2.4 Hz. On the Fourier bars it is a run of harmonics.
 - On Samples the bars carry the size guides at your letter size: notches on the bars and faint lines between them for descender, baseline, x height and ascender. Elsewhere on Samples the jaws read the gap in x heights.
+- On the writing page the calipers settle on lines. Pull a leg and its red tip stops on the drawn line, table line or picture edge in its way. Carry the calipers by the red dot and the nearer tip settles, on a crossing, corner or line's end first. Pull on past it to let go.
+- Select a curve while the calipers are out and it shows its guides: a cross on the centre, a short red edge where the legs would touch it at its widest, and a dashed line along its longest way across. The tips settle on all of them, level with them too, so the leg doesn't have to reach the ink. The guides turn with the calipers.
+- An arc has a centre too, even when that's off the ink. With the arrow out, the ring settles on a selected circle's centre.
+- hone.conf's caliper-snap sets how near a tip must be, in dp. 0 turns it off.
 ## Proposed, not built
 - Tables: the triangle's edge as a straightedge that snaps to a table's lines.
 - Letter boundaries: close the jaws around a letter in the Check view to set where it starts and ends.

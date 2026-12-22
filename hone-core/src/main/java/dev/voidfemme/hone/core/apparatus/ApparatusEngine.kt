@@ -671,6 +671,7 @@ class ApparatusEngine {
     fun cancelPointer() {
         drag = null
         snapped = null
+        tipSnaps.fill(null)
         inkTrail = false
         evaluateState()
     }
@@ -911,6 +912,7 @@ class ApparatusEngine {
             inkTrail = false
             ink.endStroke(); tipInk.endStroke(); inkSource = null
         }
+        tipSnaps.fill(null)
         val target = hitTest(p, device) ?: return false
         if (mode == Mode.A && target != DragTarget.PIVOT) return false
         if (mode == Mode.C && target == DragTarget.TRIANGLE) return false      // locked in C
@@ -978,6 +980,7 @@ class ApparatusEngine {
 
     fun pointerUp(velocity: Vec2? = null): Boolean {
         val d = drag
+        tipSnaps.fill(null)
         if (d != null && velocity != null && flicksHome(d, velocity)) {
             drag = null
             snapped = null
@@ -1153,6 +1156,110 @@ class ApparatusEngine {
         get() = visualMode == Mode.B1 || visualMode == Mode.C || visualMode == Mode.D
 
     // ------------------------------------------------------------------
+    // Calipers that settle on lines (voidfemme, 12/22)
+    // ------------------------------------------------------------------
+    //
+    // A finger covers what it's aiming at, so the legs help: the red tips settle on what is near.
+    //  - Pulling a leg: its tip runs along one straight track. It stops where the track crosses a
+    //    line, or level with a selected curve's widest points or its centre.
+    //  - Carrying it all by the red dot: whichever tip is nearer a line settles on it, a crossing,
+    //    a line's end or a guide point first.
+    // Pulling on past the reach lets go. The ring's own snapping (compass mode) comes first there.
+
+    /** What the tips can settle on now, or null for nothing (Samples, Ink analysis). */
+    var caliperTargets: (() -> CaliperTargets?)? = null
+
+    /** How near, workspace units, a tip must be to settle; 0 turns it off. */
+    var caliperSnap = Cfg.CALIPER_SNAP
+
+    private val tipSnaps = arrayOfNulls<TipSnap>(2)
+
+    /** Distances to a guide, and to a point (a crossing, an end, a centre), count this much of a plain line's. */
+    private val guidePull = 0.5f
+    private val pointPull = 0.4f
+
+    /** What leg [i]'s tip is settled on while it's being moved (for drawing), or null. */
+    fun tipSnap(i: Int): TipSnap? = tipSnaps[i]
+
+    /** The point of leg [i]'s red tip, all the way out. */
+    private fun tipEnd(i: Int, pose: Pose) = measuringTip(i, pose, out = 1f)[2]
+
+    /** The selected curves' guides for the calipers as they lie now, or none while they aren't out on the page. */
+    fun caliperGuides(pose: Pose = currentPose()): List<CaliperTargets.Marks> {
+        if (mode != Mode.B && mode != Mode.B1 && mode != Mode.C) return emptyList()
+        if (unfold.target < 0.5f) return emptyList()
+        return caliperTargets?.invoke()?.marks(Vec2.fromAngle(pose.angle)).orEmpty()
+    }
+
+    private fun caliperReach(held: Boolean) = caliperSnap * (if (held) Cfg.SNAP_HOLD else 1f)
+
+    /** Leg [i] is being pulled to [ext]: the extension that puts its tip on what is near, or [ext] when nothing is. */
+    private fun settleLeg(i: Int, ext: Float, maxExt: Float): Float {
+        val reach = caliperReach(tipSnaps[i] != null)
+        tipSnaps[i] = null
+        if (caliperSnap <= 0f || ext < Cfg.RETRACTED_THRESHOLD) return ext
+        val targets = caliperTargets?.invoke() ?: return ext
+        val pose = targetPose().withExt(i, ext)
+        val tip = tipEnd(i, pose)
+        val out = Vec2.fromAngle(pose.angle) * barDir(i)
+
+        // of a guide and a plain line, the guide wins unless the line is much nearer: a curve's own
+        // line runs right beside its widest point
+        var best: TipSnap? = null; var bestMove = 0f; var bestCost = Float.MAX_VALUE
+        fun offer(on: Vec2, guide: Boolean) {
+            val move = (on - tip).dot(out)
+            val to = ext + move / pose.size
+            val cost = abs(move) * (if (guide) guidePull else 1f)
+            if (abs(move) > reach || cost >= bestCost || to < Cfg.RETRACTED_THRESHOLD || to > maxExt) return
+            if (!clearsBars(targetPose().withExt(i, to))) return
+            best = TipSnap(tip + out * move, on, guide); bestMove = move; bestCost = cost
+        }
+        for (m in targets.marks(Vec2.fromAngle(pose.angle))) {
+            offer(m.along.first, true); offer(m.along.second, true)
+            m.centre?.let { offer(it, true) }
+        }
+        targets.across(tip - out * reach, tip + out * reach, tip)?.let { offer(it, false) }
+        tipSnaps[i] = best
+        return ext + bestMove / pose.size
+    }
+
+    /** The apparatus is being carried so the red dot would go to [want]: where it goes with a tip settled on something. */
+    private fun settleTips(want: Vec2): Vec2 {
+        val held = tipSnaps.any { it != null }
+        tipSnaps.fill(null)
+        if (caliperSnap <= 0f || compass || mode != Mode.B1) return want
+        val targets = caliperTargets?.invoke() ?: return want
+        val reach = caliperReach(held)
+        val pose = targetPose().copy(pivot = want)
+        val axis = Vec2.fromAngle(pose.angle)
+        val marks = targets.marks(axis)
+
+        var best: Vec2? = null; var bestTip = 0; var bestSnap: TipSnap? = null; var bestCost = Float.MAX_VALUE
+        fun offer(i: Int, tip: Vec2, move: Vec2, on: Vec2, guide: Boolean, pull: Float) {
+            val cost = move.length() * pull
+            if (move.length() > reach || cost >= bestCost) return
+            best = move; bestTip = i; bestSnap = TipSnap(tip + move, on, guide); bestCost = cost
+        }
+        for (i in 0..1) {
+            val tip = tipEnd(i, pose)
+            for (m in marks) {
+                // right on one of the curve's own points
+                for (p in listOfNotNull(m.centre, m.along.first, m.along.second, m.across.first, m.across.second, m.longest?.first, m.longest?.second))
+                    offer(i, tip, p - tip, p, true, pointPull)
+                // or level with where the legs would touch it
+                for (p in listOfNotNull(m.along.first, m.along.second, m.centre)) offer(i, tip, axis * (p - tip).dot(axis), p, true, 1f)
+            }
+            targets.near(tip, reach)?.let { s ->
+                val p = Vec2(s.x, s.y)
+                offer(i, tip, p - tip, p, false, if (s.kind == LineSnapper.SnapKind.LINE) 1f else pointPull)
+            }
+        }
+        val move = best ?: return want
+        tipSnaps[bestTip] = bestSnap
+        return want + move
+    }
+
+    // ------------------------------------------------------------------
     // Pivot
     // ------------------------------------------------------------------
 
@@ -1168,8 +1275,10 @@ class ApparatusEngine {
 
     private fun translate(d: DragSession, p: Vec2) {
         val pose = targetPose()
-        val want = if (mode == Mode.B || mode == Mode.B1) snapTo(p + d.grabOffset) else p + d.grabOffset
+        val want = if (mode == Mode.B || mode == Mode.B1) settleTips(snapTo(p + d.grabOffset)) else p + d.grabOffset
         pivot.target = clampTranslation(want, pose)
+        // held back at the page's edge, it isn't on what it settled on after all
+        if (pivot.target.distanceTo(want) > 0.5f) tipSnaps.fill(null)
     }
 
     /**
@@ -1290,6 +1399,8 @@ class ApparatusEngine {
         val hit = b.rayHit(pivot.target, axis)
         val maxExt = (hit.distance - kin.halfSep(unfold.target) - dims.barHalfWidth).coerceAtLeast(0f)
         var ext = min(desired, maxExt)
+        // near a line or a guide the red tip settles on it (at the wall, the wall wins)
+        if (desired < maxExt) ext = settleLeg(i, ext, maxExt) else tipSnaps[i] = null
         // A bar can't close in on the triangle past its gap.
         val here = bar.ext.target
         fun poseWith(v: Float) = targetPose().withExt(i, v)

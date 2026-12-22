@@ -71,6 +71,10 @@ object ApparatusConfig {
     // Snapping: the ring settles on lines within its own radius; once on one, it holds on to this many times that.
     const val SNAP_HOLD = 1.25f
 
+    // DEFAULT (voidfemme, 12/22): the calipers' red tips settle on lines and guides this near, dp.
+    // hone.conf's caliper-snap sets it; 0 turns it off.
+    const val CALIPER_SNAP = 8f
+
     // Two-finger resize: how small and how big the apparatus can be, against its tray size.
     const val RESIZE_MIN = 0.5f
     const val RESIZE_MAX = 4f

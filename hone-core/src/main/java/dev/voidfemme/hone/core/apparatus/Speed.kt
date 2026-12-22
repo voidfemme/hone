@@ -13,6 +13,7 @@ import kotlin.math.roundToLong
  * The speed is what is stored, and the gray ring's radius is worked out from it (arrow / speed).
  * So stretching the arrow can't change the speed, and a typed 1/3 stays exactly 1/3.
  */
+@ConsistentCopyVisibility // copy() is private like the constructor, so a speed can't skip lowest terms
 data class Speed private constructor(val num: Long, val den: Long) {
     val value: Double get() = num.toDouble() / den
 

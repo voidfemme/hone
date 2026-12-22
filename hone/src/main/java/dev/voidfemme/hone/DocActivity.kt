@@ -21,6 +21,9 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.util.TypedValueCompat
 import dev.voidfemme.hone.core.Box
 import dev.voidfemme.hone.core.Doc
 import dev.voidfemme.hone.core.corrected
@@ -1040,6 +1043,7 @@ class DocActivity : ComponentActivity() {
         apparatus.inkColour = penColour(Mode.DOODLE)
         apparatus.inkWidth = Ui.dp(this, prefs.strokeWidthDp)
         apparatus.engine.wallReleasePull = prefs.wallPullDp
+        apparatus.engine.caliperSnap = prefs.caliperSnapDp
         apparatus.cursorMinDp = prefs.cursorMinDp
         apparatus.blink = prefs.cursorBlink
         apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
@@ -1433,12 +1437,13 @@ class DocActivity : ComponentActivity() {
         hostCursor = { confPage == null }
         onFieldTextSize = { f, px ->
             if (f === confField) {
-                prefs.confTextSp = px / resources.displayMetrics.scaledDensity
+                prefs.confTextSp = TypedValueCompat.pxToSp(px, resources.displayMetrics)
                 status(String.format(java.util.Locale.ROOT, "Text size %.0f", prefs.confTextSp))
             }
         }
         onInk = { pts -> apparatusStroke(pts) }
         snapLines = { at, r -> compassSnap(at, r) }
+        engine.caliperTargets = { caliperTargets() }
         // voidfemme (12/20, 12/21): the calipers read tip to tip (the red tips under the legs), in px, cm and inches;
         // tap the reading (or the folded apparatus) to type a width; hold the red dot for its menu
         outerJaws = true
@@ -1662,6 +1667,8 @@ class DocActivity : ComponentActivity() {
      */
     private fun compassSnap(at: android.graphics.PointF, r: Float): dev.voidfemme.hone.core.apparatus.LineSnapper.Snap? {
         val l = laid ?: return null
+        // a selected circle's centre first (voidfemme, 12/22): that is where a compass goes
+        selectedCentre(at, r)?.let { return it }
         if (compassLinesFor !== l) {
             compassLinesFor = l
             compassLines = dev.voidfemme.hone.core.apparatus.LineSnapper(l.strokes.filter { s ->
@@ -1674,6 +1681,55 @@ class DocActivity : ComponentActivity() {
         val o = rectIn(docInk)
         val s = lines.snap(at.x - o.left, at.y - o.top + scroll, r) ?: return null
         return dev.voidfemme.hone.core.apparatus.LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
+    }
+
+    // ---------- calipers: the red tips settle on lines, edges and a selected curve's guides ----------
+
+    private var caliperLinesFor: Laid? = null
+    private var caliperPicked: Set<String> = emptySet()
+    private var caliperLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
+    private var caliperCurves: List<dev.voidfemme.hone.core.apparatus.CurveGuide> = emptyList()
+
+    /**
+     * What the calipers can settle on: drawings, table lines and pictures' edges, and whatever is
+     * selected (handwriting too), with the guides of its curves. Read again only when the layout
+     * or the selection changes; while a selection is being dragged there is nothing to settle on.
+     */
+    private fun caliperTargets(): dev.voidfemme.hone.core.apparatus.CaliperTargets? {
+        val l = laid ?: return null
+        if (dragOffset != null) return null
+        val picked = wordLayer.selected
+        if (caliperLinesFor !== l || caliperPicked != picked) {
+            caliperLinesFor = l
+            caliperPicked = picked.toSet()
+            val ids = if (picked.isEmpty()) emptySet() else selectedStrokeIds()
+            val lines = ArrayList<FloatArray>()
+            val curves = ArrayList<FloatArray>()
+            for (s in l.strokes) {
+                if (s.points.size < 2) continue
+                val kind = s.tags[Tags.KIND]
+                val mine = s.id in ids
+                if (!mine && kind != Tags.DOODLE && kind != Tags.TABLE && kind != Tags.PICTURE) continue
+                val xy = FloatArray(s.points.size * 2)
+                s.points.forEachIndexed { i, p -> xy[2 * i] = p.x; xy[2 * i + 1] = p.y }
+                // a picture's four edges are lines of their own, so its corners count as crossings
+                if (kind == Tags.PICTURE) for (k in 0 until s.points.size - 1) lines += xy.copyOfRange(2 * k, 2 * k + 4) else lines += xy
+                if (mine) curves += xy
+            }
+            caliperLines = dev.voidfemme.hone.core.apparatus.LineSnapper(lines)
+            caliperCurves = dev.voidfemme.hone.core.apparatus.CurveGuide.of(curves)
+        }
+        val lines = caliperLines ?: return null
+        val o = rectIn(docInk)
+        return dev.voidfemme.hone.core.apparatus.CaliperTargets(lines, caliperCurves, o.left, o.top - scroll, resources.displayMetrics.density)
+    }
+
+    /** The centre of a selected circle or closed shape within [r] of [at] (the apparatus layer's px), for the ring to settle on. */
+    private fun selectedCentre(at: android.graphics.PointF, r: Float): dev.voidfemme.hone.core.apparatus.LineSnapper.Snap? {
+        if (wordLayer.selected.isEmpty()) return null
+        val d = resources.displayMetrics.density
+        val near = caliperTargets()?.centreNear(dev.voidfemme.hone.core.apparatus.Vec2(at.x / d, at.y / d), r / d) ?: return null
+        return dev.voidfemme.hone.core.apparatus.LineSnapper.Snap(near.x * d, near.y * d, dev.voidfemme.hone.core.apparatus.LineSnapper.SnapKind.CROSSING)
     }
 
     /** A line of linked pivots, in the parts of it that are on the page: they go in as one drawing, one undo. */
@@ -2138,6 +2194,8 @@ class DocActivity : ComponentActivity() {
         syncTypeField()
         if (::apparatus.isInitialized) {
             apparatus.caretChanged(caret != null)   // however the caret came or went
+            // the calipers' guides lie on the selected ink, so they go where it goes
+            if (wordLayer.selected.isNotEmpty() && (scroll != apparatusScroll || prevLaid !== l)) apparatus.invalidate()
             if (scroll != apparatusScroll) { apparatusScroll = scroll; apparatus.pageScrolled() }
         }
         wordLayer.pilcrow = lastFlow?.let { pilcrowAt(it) }
@@ -2678,7 +2736,7 @@ class DocActivity : ComponentActivity() {
                 linkFileFor = ids
                 close()
                 runCatching {
-                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_LINK_FILE)
+                    pickLinkFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
                 }.onFailure { toast("No app here offers files") }
             }), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dpi(context, 6f) })
             // a link to a document that doesn't exist yet: made now, empty, named for the linking words (or what's typed)
@@ -4335,6 +4393,8 @@ class DocActivity : ComponentActivity() {
 
     /** The selection's actions, in the strip above the tray (not floating over the page). */
     private fun updateSelectionMenu() {
+        // the calipers' guides are for what's selected
+        if (::apparatus.isInitialized) apparatus.invalidate()
         if (!::strip.isInitialized) return
         val sel = wordLayer.words.filter { it.key in wordLayer.selected }
         if (sel.isEmpty() || rewriting != null || dragOffset != null) {
@@ -4533,40 +4593,41 @@ class DocActivity : ComponentActivity() {
     private fun pickPicture() {
         commitPending()
         runCatching {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_PICTURE)
+            pickPictureFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"))
         }.onFailure { toast("No app here offers pictures") }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == SAVE_PDF) {
-            val d = pdfToSave ?: return
-            pdfToSave = null
-            val uri = data?.data ?: return
-            if (resultCode != RESULT_OK) return
-            runCatching { contentResolver.openOutputStream(uri)?.use { PageSheet.writePdf(d, it, engine.store.imageFile("x").parentFile) } ?: error("no stream") }
-                .onSuccess { status("Saved the PDF") }.onFailure { toast("Couldn't write the PDF") }
-            return
-        }
-        if (requestCode == PICK_LINK_FILE) {
-            val ids = linkFileFor ?: return
-            linkFileFor = null
-            val uri = data?.data ?: return
-            if (resultCode != RESULT_OK) return
+    // Registered as the screen is made, always in this order: that is how a result finds its way back if Android remade the screen meanwhile.
+    private val pickPictureFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val under = pictureUnder
+        pictureUnder = null
+        chosen(r)?.let { addPicture(it, under) }
+    }
+
+    private val pickLinkFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val ids = linkFileFor
+        linkFileFor = null
+        val uri = chosen(r)
+        if (ids != null && uri != null) {
             // kept: the link still opens it after a restart
             runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             Perf.input("link_file")
             edit { doc = doc.linked(ids, uri.toString()) }
-            return
         }
-        if (requestCode != PICK_PICTURE) return
-        val under = pictureUnder
-        pictureUnder = null
-        if (resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        addPicture(uri, under)
     }
+
+    private val savePdfFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = pdfToSave
+        pdfToSave = null
+        val uri = chosen(r)
+        if (d != null && uri != null) {
+            runCatching { contentResolver.openOutputStream(uri)?.use { PageSheet.writePdf(d, it, engine.store.imageFile("x").parentFile) } ?: error("no stream") }
+                .onSuccess { status("Saved the PDF") }.onFailure { toast("Couldn't write the PDF") }
+        }
+    }
+
+    /** The file chosen, or null if the chooser was closed without one. */
+    private fun chosen(r: ActivityResult): android.net.Uri? = r.data?.data?.takeIf { r.resultCode == RESULT_OK }
 
     /**
      * Adds the picture at [uri] (copied in with your documents). With [under] (apparatus px, from
@@ -5808,8 +5869,8 @@ class DocActivity : ComponentActivity() {
             if (d.meta.page != null) opt("PDF (the pages, at their size, to print)") {
                 pdfToSave = d
                 runCatching {
-                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
-                        .putExtra(Intent.EXTRA_TITLE, "$name.pdf"), SAVE_PDF)
+                    savePdfFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
+                        .putExtra(Intent.EXTRA_TITLE, "$name.pdf"))
                 }.onFailure {
                     // nowhere to choose: into the app's export folder
                     val dir = (getExternalFilesDir("export") ?: filesDir).apply { mkdirs() }
@@ -6548,8 +6609,8 @@ class DocActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // short of memory, or out of sight: other documents' cleaned copies can be made again
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) recent.clear()
+        // out of sight, or in the background (since Android 14 the only times it calls): other documents' cleaned copies can be made again
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) recent.clear()
     }
 
     override fun onDestroy() {
@@ -6578,9 +6639,6 @@ class DocActivity : ComponentActivity() {
         val WRAPS = listOf("(" to ")", "[" to "]", "“" to "”", "‘" to "’", "«" to "»")
         /** How far a finger must pull down past the top of the page before the tags drawer starts to come out. */
         const val TAG_PULL_DEAD_DP = 72f
-        const val PICK_PICTURE = 41
-        const val PICK_LINK_FILE = 42
-        const val SAVE_PDF = 43
         /** Intent extra: the document to open (otherwise the root document). */
         const val DOC = "doc"
         /** Intent extra, with [DOC]: the word (its id) to bring into view there. */
