@@ -23,7 +23,8 @@ What to call, by subject. The file is in the same order:
 
 - Settings, letter size, theme: `set`, `get`, `letterSize`, `setGrid`, `setTheme`, `setNight`, and `Settings.all` (every setting: key, what it does, the values it takes)
 - Placed controls: `placeControl`, `bindControl`, `moveControlBy`, `stretchControl`, `controlAt`, `setControlKind`, `nameControl`, `setControlRange`
-- The instrument: `setCaliperWidth`, `caliperWidth`, `pasteUnderLegs`, `pickUnderLegs`, `foldAway`, `setSpeed`
+- The instrument: `setCaliperWidth`, `caliperWidth`, `pasteUnderLegs`, `pickUnderLegs`, `foldAway`, `setSpeed`, `snapping`
+- Constructions: `startChapter`, `chapter`, `endChapter`
 - Writing: `setMode`, `compose` / `putIn`, `putInWriting`, `requestRead`, `toggleClean`, `toggleLetters`, `peek`, `showText`
 - Caret and typing: `placeCaret`, `nudgeCaret`, `caretAtEnd`, `paragraphBreak`, `deleteAtCaret`, `typeIn`, `key`, `typeFont`, `refont`
 - Selection: `selection`, `wordAt`, `selectBetween`, `selectAll`, `selectedItems`, `dragSelection`, `resize`, `copySelection`, `pasteInk`, `deleteSelection`
@@ -40,6 +41,7 @@ Beside `HonePage`:
 - `Practice`: collecting samples. Lines to copy, the letter-by-letter check, moving boundaries, keeping them, your return marks.
 - `Engine` (`page.library`): the letter and word collections. `libraryStats`, `templates`, `samplesOf`, `removeSample`, `mergeSamples`, `relabelSamples`, `wordStats`, `wordSamplesOf`, `rebuildLibrary`; `findOrigin` and `saveTrim` for a sample in the word it came from; `lookAlikes` and `setLookAlike` (`Practice.LOOK_ALIKES` has ones to offer); `dictionaryState` and `setDictionaryWord` for the word list. These block: call them inside `Engine.run`, which works off the screen thread and hands the result back on it.
 - `Influence` in `core/Analysis.kt`: where samples of a letter disagree, for the heat map.
+- `Construction`: one chapter out of Euclid, followed on the open document, with `passages`: Euclid's words, tied to the figure as it is drawn. `Construction.all` lists them. `ConstructionTest` plays each one by touch.
 - `AnalysisView`: draws the analysis of ink. `Measuring` lets the calipers read it.
 - `ShapeReader`: Google's gesture, shape and emoji models, only for testing the recogniser.
 

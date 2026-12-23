@@ -25,19 +25,20 @@ The engine's names (`Mode`) are in brackets.
 **Open and free, legs closed (B).**
 - Drag the red dot: carry the whole thing.
 - Drag a bar sideways: that leg slides out.
-- Finger on the triangle, pulling away from the dot: the triangle slides out. Pulling round the dot: everything turns, in steps (4 to a turn, 6 once the triangle is out 60, 12 once it is out 130). The first 10 dp of the drag decide which, and it stays that until the finger lifts.
+- Finger on the triangle, pulling away from the dot: the triangle slides out, and stops where its circle would go through a place on the page (see Settling). Pulling round the dot: everything turns, in steps (4 to a turn, 6 once the triangle is out 60, 12 once it is out 130). The first 10 dp of the drag decide which, and it stays that until the finger lifts.
 - Pen on the triangle: turns smoothly at a fixed reach, and the tip draws an arc round the dot.
+- Carried with the triangle in, the dot settles on a crossing or a line's end within 9, and opens into a ring to show it.
 
 **Compass (B or B.1, with the triangle pulled out).** The dot becomes a hollow red ring, so you can see what is under it.
 - Pen on the triangle (legs closed): draws a circle round the ring.
 - Pen on the ring: carries everything and draws under itself, while the triangle's tip draws the same line again beside it. Two lines, one drawing.
-- The ring settles on drawn lines under it: a crossing first, then a line's end, then the line.
+- The ring settles on drawn lines under it: a crossing first, then a line's end, then a circle's middle, then the line.
 - A finger holding the dot still while a pen or another finger turns the triangle: a compass turn round a held needle.
 
 **Calipers (B.1): at least one leg out 12 or more, neither on an edge.** Red tips slide out under the legs, with a thin measuring line and a reading along it, like `412 px · 10.9 cm · 4.29 in`.
 - Drag either leg, or slide along the measuring line, to set the width.
 - The tips settle on lines, crossings, ends and picture edges within 8 (the setting `caliper-snap`), and on the centre and widest points of a selected curve.
-- A finger on the triangle turns the whole assembly.
+- A finger on the triangle turns the whole assembly. The thin line settles through a place on the page within 9 and 5 degrees.
 - A pen on the dot slides it along the bars without drawing.
 - A finger tap on the reading is reported to you (`readingTapped`). `HonePage.setCaliperWidth("5 cm")` opens the legs to an exact width, from any state.
 - A picture can be put just under the legs, as wide as they read (`pasteUnderLegs`, `pickUnderLegs`, `canPutUnderLegs`).
@@ -48,7 +49,7 @@ The engine's names (`Mode`) are in brackets.
 - Pull the leg, or the thin line between it and the dot, toward the middle by the distance in `wall-pull` to let go.
 
 **Both legs on opposite edges (D).** The dot becomes a carriage on a straight track between the two feet.
-- A pen on the dot rules a straight line. A finger slides it without drawing.
+- A pen on the dot rules a straight line. A finger slides it without drawing. Either way it stops on places along the track.
 - The triangle is free to turn and slide out. A pen on it draws an arc.
 
 **Text cursor (CURSOR).** The triangle drops below, the bars close into one thin bar, the dot rides to the top, and it all shrinks to the height of the text.
@@ -58,6 +59,12 @@ The engine's names (`Mode`) are in brackets.
 - With text selected it comes apart into two halves, one at each end. Each has a red dot to drag.
 - It is the cursor of **every** `EditText` in the same window, by itself. When a field takes focus it goes there, and when the field lets go it returns to exactly where it was, in the same pose. A field in a separate window (a system dialog) can't be reached and keeps Android's cursor.
 - It blinks at rest (`cursor-blink`).
+
+### Settling, and the switch for it
+
+*Places* are where drawn lines cross, where they end, and the middles of circles. A line counts as soon as it is drawn. Small red points mark every place the thin line, or the compass's circle, goes exactly through.
+
+`HonePage.snapping` (the setting `snapping`) turns everything that settles or steps by itself off or on at once: the ring, the dot, the thin line, the opening, the calipers' tips, the steps as a finger turns the triangle, and the clicks of a pivot's speed ring. Off, each part goes exactly where the hand puts it. Tips still link to tips and dots, and legs still hold the page's edges. It is on at first. Someone in the middle of a drawing will want to change it, and to know which way it is.
 
 ### Taps, holds and flicks
 
@@ -111,11 +118,23 @@ Parts make short, dry sounds as they click, and vibrate where the tablet can. A 
 
 ## Settings that belong to them
 
-`cursor-min-height`, `cursor-blink`, `wall-pull`, `caliper-snap`, `flick-home`, `sound-volume`, `vibration`, and `stroke-width` and `draw-ink` for the lines they draw. Offer them. Don't change the defaults.
+`cursor-min-height`, `cursor-blink`, `wall-pull`, `caliper-snap`, `snapping`, `flick-home`, `sound-volume`, `vibration`, and `stroke-width` and `draw-ink` for the lines they draw. Offer them. Don't change the defaults.
 
 ## Lessons
 
 `hone-core/.../apparatus/tutorial/` holds practice lessons as data: a title, one sentence, and a goal the engine itself checks. `Tutorial` follows a person through them (`frame` each frame, `note` for what only the page sees). How they are shown is yours to design. Don't edit the file. If a sentence doesn't suit where you have put things, show your own wording for that step's id.
+
+## Constructions
+
+`tutorial/Chapters.kt` holds constructions out of Euclid's Elements, done with the apparatus on the open document: three equal sides, a line cut in half, a square. `HonePage.startChapter(id)` gives a `Construction`, which says everything there is to show: the step's title and what to do, how far along it is, what went wrong with the last try, the figure as data with the step that draws each part, and what to say at the end. `Host.chapterChanged()` says when to read it again.
+
+- The goals read the circles and lines really on the page. A step is met when its line is there, and undoing a wrong one is fine.
+- Steps are done in order. It is picked up where it was left on the same document, and begins fresh on another. `startOver()` sets the old drawing aside: it stays on the page and no longer counts.
+- A figure needs room, and the apparatus rests on places in it, so the page must not move or change size while a chapter goes on.
+- The words expect settling to be on. If it is off, say so.
+- When all the steps are done, offer the next one and doing it over.
+
+**Euclid's words.** While a chapter is on, `Construction.passages` holds what Euclid says about the figure, in our own paraphrase. Each passage is tied to a part of the person's own drawing, where it is on the screen now: a point (its text is the point's letter), a circle, a line, or the whole figure with its points by letter. The words are to **fade in** as the step that brings them is drawn, anchored to those places on the drawing, so that it feels like a historical lesson the person illustrated by accident. They fade out when their line is undone, and stay with the figure when the page scrolls. The letters matter: the text speaks of A, B and AB, and `Passages.names` finds those words in it. How they are set and arranged is yours to design. They should be easy to read, clear of the figure's lines and the apparatus, never take a touch, and never become part of the document.
 
 ## Gestures already taken
 

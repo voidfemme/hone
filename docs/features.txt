@@ -54,6 +54,8 @@ Delete, move, merge or restore letter and word samples
 Document history: save a checkpoint, open a copy of one, restore one
 Draw for a moment without leaving writing
 Draw freely
+Euclid's words about a construction, paraphrased, fading in on the figure as it is drawn, anchored to its own points
+Euclid's constructions done with the apparatus: choose one, follow it step by step, see its figure, start it over, go on to the next
 Export a document as Markdown, plain text, SVG or PDF
 Export your letters
 Find a word in this document, with or without matching capitals, and step through matches
@@ -116,6 +118,7 @@ Select all
 Select words and drawings, one or many
 Set how far tidying pulls slant and word gaps toward values you choose
 Settle calipers on lines and edges: how near
+Settling and turning in steps, all on or all off: the apparatus on crossings, ends, lines and circles, and a pivot's speed ring
 Share or save an exported document
 Show how each word was read
 Show where one letter ends and the next begins

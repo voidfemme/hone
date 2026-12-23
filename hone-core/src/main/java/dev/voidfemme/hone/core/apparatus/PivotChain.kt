@@ -130,6 +130,9 @@ class PivotChain {
         }
     }
 
+    /** The gray speed ring clicks into the simple ratios; off with the rest of the snapping. */
+    var ringClicks = true
+
     /**
      * The apparatus's rail, or null while it isn't one (folded, the cursor, or plain B). The host
      * sets it every frame; pieces joined to it follow it, and when it goes they stay put, free.
@@ -577,7 +580,7 @@ class PivotChain {
                 Part.RING -> {
                     val r = (at.distanceTo(piece.centre.target) + ringOffset).coerceAtLeast(MIN_RING)
                     val was = piece.speed
-                    piece.speed = Speed.fromRing(radius(piece, true), r)
+                    piece.speed = Speed.fromRing(radius(piece, true), r, ringClicks)
                     if (piece.speed != was && piece.speed in Speed.STOPS) cue(CueKind.RATIO, listOf(piece.speed.value))
                 }
             }
