@@ -83,6 +83,7 @@ object Folding {
         return when {
             lead.id == chain.hostNext -> "The apparatus leads this chain: only a chain that a pivot leads folds into one"
             g == null || g.turning.isEmpty() -> ""
+            chain.allGears(lead).size > 1 -> "This chain has more than one tip that draws: only a single line of pivots folds into one"
             g.arms.size > Machine.MOST_ARMS -> "That is more arms than one pivot can hold"
             else -> null
         }
@@ -113,6 +114,7 @@ object Folding {
         val led = chain.isGear(p); val next = p.next
         var at = p.centre.target
         p.machine = null; p.next = null
+        p.hold = null
         val out = m.arms.mapIndexed { i, a ->
             val q = if (i == 0) p else chain.add(at)
             q.centre.snap(at)

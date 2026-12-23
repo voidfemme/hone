@@ -160,6 +160,9 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | Undo and redo go over the instruments' moves too, in the order it all happened | undo the instruments too | `UndoTest` |
 | A chain folds into one pivot, is kept on the rail, named, pulled out again, linked like any pivot, and opened | fold a chain into one pivot; hold its last tip on its first dot | `FoldTest`, `FoldLargeTest`, `MachineTest` |
 | A closed line you drew becomes the pivots that draw it, with fewer or more arms | make pivots that draw your ink; select the line, make pivots | `FoldTest.inkIntoPivots`, `MachineTest` |
+| The apparatus's tip between two walls rolls a pivot (cycloids, waves); a pivot's tip on its red dot is drawn out into a spiral | straight tracks turn pivots | `BranchTest`, `MachineTest` |
+| Several arms from one dot, all drawing at once; the upper one comes off when it is pulled | several arms from one dot; carry a dot onto a linked dot | `BranchTest`, `LinkageTest` |
+| Two tips on one dot: rods that keep their lengths and stop where they can go no further | two tips on one dot; pull a moving dot or tip with the pen, tap a dot to fix or free its arrow | `BranchTest.rods`, `LinkageTest` (four-bar, Peaucellier's straight line) |
 | Clicks every 15 degrees at every reach, stronger at 30, 45, 60 and 90 | the same clicks at every reach | `TrialsTest.theSameClicksAtEveryReach`, `FeelsTest` |
 
 ## Not checked

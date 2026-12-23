@@ -305,6 +305,9 @@ class PivotLayer(context: Context) : View(context) {
             chain.moveDot(d0.piece, dotAt)
             chain.flip(d0.piece)
             onSay?.invoke(if (d0.piece.reverse) "Turns against the first pivot" else "Turns with the first pivot")
+        } else if (d0 != null && d0.part == PivotChain.Part.DOT && d0.piece !== fresh && !cancel && !movedFar && chain.inRods(d0.piece)) {
+            chain.moveDot(d0.piece, dotAt)
+            onSay?.invoke(chain.turnHold(d0.piece) + ".")
         }
         onRing?.invoke(null)
         // the ring moves no piece; an arrow on a dot moves that dot
@@ -331,7 +334,7 @@ class PivotLayer(context: Context) : View(context) {
             if (d.part == PivotChain.Part.TRIANGLE && !cancel) sayLink(d.piece)
         }
         ride?.takeIf { it !is PivotChain.Ride }?.let { r ->
-            if (!cancel && movedFar) linesOnPage(r.points).takeIf { it.isNotEmpty() }?.let { onLines?.invoke(it) }
+            if (!cancel && movedFar) (linesOnPage(r.points) + r.more.flatMap { linesOnPage(it) }).takeIf { it.isNotEmpty() }?.let { onLines?.invoke(it) }
             if (!cancel && (r as? PivotChain.GearRide)?.full == true) onSay?.invoke("That's as long as one line can be. Lift and start again to go on")
             r.end()
             if (!cancel && movedFar) onRide?.invoke(r.path)
@@ -343,7 +346,7 @@ class PivotLayer(context: Context) : View(context) {
         drag = null; ride = null; fresh = null; parting = null
         shelved = false
         chain.reachMatch?.clear()
-        wet.clear()
+        wet.clear(); for (w in wets) w.clear()
         wake()
         onChanged?.invoke()
         tap?.invoke()
@@ -365,7 +368,7 @@ class PivotLayer(context: Context) : View(context) {
     }
 
     /** Whether a pen at [at] (this view's px) turns linked pieces that the apparatus leads: on its circle or a later arrow's tip. */
-    fun leadsUnder(at: PointF): Boolean = chain.hostNext != null && chain.gripAt(dp(at.x, at.y))?.lead?.id == chain.hostNext
+    fun leadsUnder(at: PointF): Boolean = (chain.hostNext != null || chain.racks) && chain.gripAt(dp(at.x, at.y))?.lead?.let { it.id == chain.hostNext || chain.winds(it) } == true
 
     /** How many links there were, and whether the piece in hand was folded, when this drag began. */
     private var linkedAtDown = 0
@@ -375,7 +378,9 @@ class PivotLayer(context: Context) : View(context) {
         val string = chain.linked(p) && chain.isString(chain.leadOf(p))
         when {
             chain.links().size > linkedAtDown || p.folded != foldedAtDown && chain.linked(p) -> onSay?.invoke(
-                if (string) "A string round the dots: touch the page with the pen to set its length"
+                if (chain.inRods(p)) "Two tips on one dot: the arms are rods now. Pull any moving dot or tip with the pen"
+                else if (chain.winds(p)) "Linked: slide the red dot between its walls with the pen, and it winds a spiral"
+                else if (string) "A string round the dots: touch the page with the pen to set its length"
                 else "Linked: go round the first circle with the pen, or pull any arrow's tip, and the last arrow draws")
             else -> chain.refusal(p)?.let { onSay?.invoke(it) }
         }
@@ -512,10 +517,10 @@ class PivotLayer(context: Context) : View(context) {
                 }
                 continue
             }
-            val gears = chain.gearsOf(lead) ?: continue
+            val gears = chain.allGears(lead); if (gears.isEmpty()) continue
             // the preview: only every other step of the curve, which is the dashes (and quicker than dashing a long path)
             hair.alpha = 0x50
-            canvas.drawLines(preview(lead, gears), hair)
+            gears.forEachIndexed { i, g -> canvas.drawLines(preview(lead, g, i), hair) }
             val turning = (ride as? PivotChain.GearRide)?.lead === lead
             if (lead.machine != null && lead.id != chain.hostNext || chain.racked(lead)) {} else if (lead.id != chain.hostNext || !hostShowsRail()) chain.leadCircle(lead)?.let {
                 hair.pathEffect = dashes
@@ -525,29 +530,29 @@ class PivotLayer(context: Context) : View(context) {
             }
             hair.strokeWidth = 1f
             hair.alpha = 0x60
-            for (p in chain.from(lead)) if (chain.isGear(p)) p.centre.value.let { canvas.drawCircle(it.x, it.y, chain.ring(p), hair) }
+            for (p in chain.turnedBy(lead)) if (chain.isGear(p)) p.centre.value.let { canvas.drawCircle(it.x, it.y, chain.ring(p), hair) }
         }
     }
 
     private class Shown(val key: List<Float>, val lines: FloatArray)
-    private val previews = HashMap<Int, Shown>()
+    private val previews = HashMap<Pair<Int, Int>, Shown>()
 
     /** The curve's dashes, worked out again only when an arm, a speed or a place has changed. */
-    private fun preview(lead: ChainPivot, gears: PivotChain.Gears): FloatArray {
-        val had = previews[lead.id]
+    private fun preview(lead: ChainPivot, gears: PivotChain.Gears, way: Int): FloatArray {
+        val had = previews[lead.id to way]
         // while the pen turns it the arms move but the curve doesn't
         if (had != null && (ride as? PivotChain.GearRide)?.lead === lead) return had.lines
         val key = ArrayList<Float>()
         chain.leadCircle(lead)?.let { key += it.c.x; key += it.c.y; key += it.r; key += it.mark?.x ?: 0f; key += it.mark?.y ?: 0f }
         chain.host?.takeIf { chain.racked(lead) }?.let { h -> (h as? PivotChain.Rail.Line)?.let { key += it.a.x; key += it.a.y; key += it.b.x; key += it.b.y; key += it.mark?.x ?: 0f; key += it.mark?.y ?: 0f } }
-        for (p in chain.from(lead)) { p.machine?.let { key += it.hashCode().toFloat() }; key += chain.angle(p); key += chain.radius(p); key += p.speed.num.toFloat(); key += if (p.reverse) -p.speed.den.toFloat() else p.speed.den.toFloat() }
+        for (p in chain.turnedBy(lead)) { p.machine?.let { key += it.hashCode().toFloat() }; key += chain.angle(p); key += chain.radius(p); key += p.speed.num.toFloat(); key += if (p.reverse) -p.speed.den.toFloat() else p.speed.den.toFloat() }
         if (had?.key == key) return had.lines
         val c = gears.curve()
         val n = c.size / 2 - 1
         val out = FloatArray((n + 1) / 2 * 4)
         var o = 0
         for (k in 0 until n step 2) { out[o++] = c[2 * k]; out[o++] = c[2 * k + 1]; out[o++] = c[2 * k + 2]; out[o++] = c[2 * k + 3] }
-        previews[lead.id] = Shown(key, out)
+        previews[lead.id to way] = Shown(key, out)
         return out
     }
 
@@ -593,6 +598,16 @@ class PivotLayer(context: Context) : View(context) {
         val r = ride ?: return
         val pts = r.points
         if (pts.size < 2) return
+        // the other tips that draw at the same time
+        r.more.forEachIndexed { i, l ->
+            if (l.size < 2) return@forEachIndexed
+            while (wets.size <= i) wets += WetInk()
+            val done = (l.size - 1).coerceAtLeast(0)
+            wets[i].add(l, done, density, inkWidth)
+            canvas.save(); canvas.scale(1f / density, 1f / density); wets[i].draw(canvas, inkColour); canvas.restore()
+            ink.color = inkColour; ink.strokeWidth = inkWidth / density
+            canvas.drawLine(l[done - 1].x, l[done - 1].y, l[done].x, l[done].y, ink)
+        }
         wet.add(pts, r.settled, density, inkWidth)
         canvas.save()
         canvas.scale(1f / density, 1f / density)
@@ -607,6 +622,7 @@ class PivotLayer(context: Context) : View(context) {
         canvas.drawPath(path, ink)
     }
     private val wet = WetInk()
+    private val wets = ArrayList<WetInk>()
 
     private fun drawPiece(canvas: Canvas, p: ChainPivot) {
         val c = p.centre.value

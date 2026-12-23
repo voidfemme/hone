@@ -777,7 +777,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // the apparatus is one more pivot: on a wall, between walls, or as a compass
         hostRail = { apparatus.engine.chainRail() }
         hostDot = { apparatus.engine.pinDot() }
-        hostTurned = { apparatus.engine.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE }
+        hostTurned = { apparatus.engine.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE ||
+            pivots.chain.racks && apparatus.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.D && apparatus.engine.isHeld }
         // the pen on the circle of an apparatus that leads gears turns them, rather than its own arrow
         // the pen is the pivots' there, or, on the cursor, the word's it stands by
         apparatus.penIsPivots = { at -> leadsUnder(at) || marksWord(at) }
