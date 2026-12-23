@@ -3310,6 +3310,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         display()
     }
 
+    val showLetters: Boolean get() = wordLayer.showLetters
     fun toggleLetters() {
         wordLayer.showLetters = !wordLayer.showLetters
         recent.clear()

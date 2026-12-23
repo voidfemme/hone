@@ -1,6 +1,6 @@
 # Done
 
-Each line of `features.txt` that can be reached now, how, and the test that reaches it by touching the real screen. What isn't listed isn't built yet.
+Each line of `features.txt` that can be reached now, how, and the test that reaches it by touching the real screen. Every line of `features.txt` is here.
 
 | Feature | How | Test |
 |---|---|---|
@@ -110,6 +110,35 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Ruled lines, and a grid that words and sums line up on, with or without its squares | page, paper | `PageDrawerTest.onPaperAndMeasured` |
 | Export a document as Markdown, plain text, SVG or PDF | page, **export** | `PageDrawerTest.copiesToTakeElsewhere` |
 | Share or save an exported document | page, export | `PageDrawerTest.copiesToTakeElsewhere` |
+| Read the handwriting now | hand, **read now** (one pull) | `HandTest.readingsEdgesAndReadingNow` |
+| Show how each word was read | hand, **readings** (one pull) | `HandTest.readingsEdgesAndReadingNow` |
+| Show where one letter ends and the next begins | hand, **letter edges** (one pull) | `HandTest.readingsEdgesAndReadingNow` |
+| Automatic reading of handwriting after a pause (on or off) | hand, tidying, reading | `HandTest.everySettingForReadingAndTidying` |
+| Automatic tidying of handwriting after a pause (on or off) | hand, **tidying** | `HandTest.everySettingForReadingAndTidying` |
+| How strongly tidying evens baseline, slant, size, smoothness, spacing and pressure | hand, tidying | `HandTest.everySettingForReadingAndTidying` |
+| Tidy toward this page, your history, or a blend, and how fast old writing fades from it | hand, tidying | `HandTest.everySettingForReadingAndTidying` |
+| Set how far tidying pulls slant and word gaps toward values you choose | hand, tidying | `HandTest.everySettingForReadingAndTidying` |
+| Hold recent words back so late dots and crosses find them: how many, and for how long | hand, tidying, late dots and crosses | `HandTest.everySettingForReadingAndTidying` |
+| Choose how the recogniser matches words (three methods) | hand, tidying, reading | `HandTest.everySettingForReadingAndTidying` |
+| Choose whether to use Google's handwriting reader | hand, tidying, reading | `HandTest.everySettingForReadingAndTidying` |
+| Whether spelling helps guess misread words | hand, tidying, reading | `HandTest.everySettingForReadingAndTidying` |
+| Update or download the recognition models | hand, tidying, reading: update the models | `HandTest.everySettingForReadingAndTidying` |
+| Browse every letter form collected from your writing, with the samples behind it | hand, **letters** | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Browse every word form collected from your writing, with the samples behind it | hand, **words** | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Compare letter samples by where they disagree (heat map) | hand, letters: where they disagree | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Delete, move, merge or restore letter and word samples | hand, letters or words: press samples, then the keys under them (merging is for letters) | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Correct where one letter ends and the next begins in a sample | practice, or a letter's own word: drag the round handles | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Take a letter sample back to the word it came from, or open that word in its document | hand, letters: pick one, its word; open its page | `HandTest.lettersFromAPageLeadBackToItAndMendIt` |
+| Rebuild averages of letters and words | hand, letters: work out the averages again | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| List which letters are written alike | hand, letters, written alike | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Learn letters as you write (on or off) | hand, letters, learning | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Only keep whole-word forms that are in the word list (on or off) | hand, words, the word list | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Export your letters | hand, letters, learning | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Forget all collected letters, or all style history | hand, letters, learning; asks first | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Collect handwriting samples by copying words, sentences, numbers and punctuation | hand, **practice**; also your own return mark | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter`, `yourOwnReturnMark` |
+| Repair a word's letters from your samples, rebuild it, or undo that | the blade, word | `HandTest.lettersFromAPageLeadBackToItAndMendIt` |
+| Analyse the rhythm, speed, position and Fourier makeup of ink, with the number of harmonics and seconds shown | hand, practice: open the graphs | `HandTest.graphsOfTheWriting` |
+| Recognise drawn gestures, shapes and emoji, to test the recogniser | settings, machine: try it | `HandTest.theRecogniserIsTried` |
 
 Left- or right-handed: settings, **right hand / left hand** (`SettingsDrawerTest.theHandMovesTheRail`).
 
@@ -119,10 +148,14 @@ The apparatus and the pivots come off the rail and go back to it (`RailTest.theI
 
 ## Not checked
 - Anything on the real tablet: how it feels, how smooth it is, and whether a finger can hold a key while the pen is down.
+- Google's reader and its other models: the tests have no recogniser, so they check that the drawing and the chosen model reach it, not what it answers.
 
 ## Fixed: late dots and crosses
 - A dot put over a word already on the page joins it from as high as an i's dot goes (1.4 letters; it was 0.4, so most became items of their own). Tested by pen in `LateMarksTest`: heights, writing sizes, a whole line marked afterwards, and between two lines.
 - While the text cursor stands by a word, the pen over that word writes on it; a finger still moves and taps the cursor. Done through the layer's own `penIsPivots` question, so `ApparatusLayer.kt` is as it was. Drag the cursor with a finger there: a pen that starts over a word writes.
+
+## Fixed: two samples that are the same
+- Deleting, moving or merging one letter or word sample also took away any other exactly like it, and putting it back returned only one. Each is now taken by itself (`EqualSamplesTest`).
 
 ## Fixed: a turned drawing
 - A drawing that was turned kept showing as it was until the page was next tidied. Drawings are now always shown from their own ink (`ToolsTest.turningAndSizing`).

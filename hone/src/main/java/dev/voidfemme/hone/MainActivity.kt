@@ -55,7 +55,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var frame: ControlFrame
     private lateinit var large: WriteLarge
     private lateinit var finder: FindBar
-    private val lows get() = listOf(large, finder)
+    private lateinit var practice: PracticeCard
+    private lateinit var graphs: AnalysisCard
+    private lateinit var trying: TryCard
+    private val lows get() = listOf(large, finder, practice, graphs, trying)
     private var wordsAt = Float.NaN
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,12 +92,14 @@ class MainActivity : ComponentActivity() {
         large = WriteLarge(this, page, ::refresh)
         finder = FindBar(this, page, ::refresh)
         val about = PageDrawer(page, { drawer }, ::find, ::refresh).pulls
-        val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { finder.close(); large.open() }, ::refresh).pulls
+        practice = PracticeCard(this, page, ::refresh); graphs = AnalysisCard(this, page, ::refresh); trying = TryCard(this, page, ::refresh)
+        val hand = HandDrawer(page, { drawer }, { k -> lows.forEach { it.close() }; practice.open(k) }, { alone(graphs) }, ::refresh).pulls
+        val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { alone(large) }, ::refresh).pulls
         val tools = ToolsDrawer(page, { drawer }, ::refresh).pulls
         fingers.settled = { blades.askedNoMore(); blades.update(); moved() }
         fingers.cursorPut = { blades.cursorAsked = true; blades.update() }
         text = TextDrawer(page, ::type, ::refresh).pulls
-        val names = listOf(tools, text, insert, about, map, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
+        val names = listOf(tools, text, insert, about, map, hand, SettingsDrawer(page, { drawer.close(); alone(trying) }, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
         shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, lows)
         // Android's back: the drawer goes in, then the selection goes, then the app
         onBackPressedDispatcher.addCallback(this, back)
@@ -120,7 +125,9 @@ class MainActivity : ComponentActivity() {
         if (page.mode != m) page.setMode(m) else refresh()
     }
 
-    private fun find() { drawer.close(); large.close(); finder.open() }
+    /** One of the cards at the page's foot, in place of any other. */
+    private fun alone(x: Low) { for (o in lows) if (o !== x) o.close(); x.open() }
+    private fun find() { drawer.close(); alone(finder) }
 
     private fun useBefore() = use(before)
 

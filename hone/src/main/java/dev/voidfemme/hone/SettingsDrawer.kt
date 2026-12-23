@@ -10,7 +10,7 @@ import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.ValueSpec
 
 /** What **settings** pulls out: what fits the app to a person first, then colours, then the machine. */
-class SettingsDrawer(private val page: HonePage, private val changed: () -> Unit) {
+class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit, private val changed: () -> Unit) {
     private val c = page.activity
     private fun setting(key: String, name: String) = Parts.setting(page, key, name, changed)
     private fun on(key: String) = page.get(key) == "on"
@@ -76,6 +76,8 @@ class SettingsDrawer(private val page: HonePage, private val changed: () -> Unit
             WordKey(c, "mark as slow", "mark this moment as slow") {
                 if (on("timing-log")) { page.markSlow(); page.host.say("Marked in the timing log.") } else page.host.say("The timing log is off, so there is nothing to mark.") },
             Sure(c, "delete logs", "delete the timing logs") { page.clearTimingLogs(); page.host.say("The timing logs are deleted.") })),
+        Parts.heading(c, "the recogniser"), Parts.note(c, "Google's other models, for gestures, shapes, drawings and emoji. Nothing else in Hone uses them."),
+        Parts.keys(c, listOf(WordKey(c, "try it", "try the recogniser on a drawing") { trying() })),
     )
 }
 

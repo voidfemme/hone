@@ -152,7 +152,7 @@ class ControlKeys(private val page: HonePage, private val changed: () -> Unit) {
     fun keys(): List<BladeKey> = listOf(
         BladeKey("name", part = { listOf(FieldRow(c, "control's name", { id?.let { page.control(it)?.title() } ?: "" }, { v -> id?.let { page.nameControl(it, v) }; changed(); null })) }),
         BladeKey("sets", part = ::sets), BladeKey("kind", part = ::kind),
-        BladeKey("layer", part = { listOf(Parts.keys(c, page.document.layers.reversed().map { l -> key(l.name, "to layer: ${l.name}", { id?.let { page.control(it) }?.let { page.document.layerOfControl(it) } == l.id }) { id?.let { page.setControlLayer(it, l.id) } } })) }),
+        BladeKey("layer", part = { listOf(Parts.keys(c, page.document.layers.reversed().map { l -> key(l.name, "to layer: ${l.name}", { id?.let { page.control(it) }?.let { page.document.layerOfControl(it) } == l.id }) { id?.let { page.setControlLayer(it, l.id) } }.exactly() })) }),
         BladeKey("delete", view = { key("delete", "delete the control") { id?.let { page.deleteControl(it) }; page.selectedControl = null } }),
         BladeKey("done", view = { key("done") { page.selectedControl = null } }))
 
@@ -172,7 +172,7 @@ class ControlKeys(private val page: HonePage, private val changed: () -> Unit) {
         })
         look()
         return listOf(Parts.note(c, "A value on this page. Controls with the same one move together.").apply { setPadding(0, Parts.px(c, 8f), 0, 0) },
-            Parts.keys(c, page.pageValueNames().map { n -> key(n, "sets the value: $n", { (bound() as? Binding.PageValue)?.name == n }) { id?.let { page.bindControl(it, Binding.PageValue(n)) } } } +
+            Parts.keys(c, page.pageValueNames().map { n -> key(n, "sets the value: $n", { (bound() as? Binding.PageValue)?.name == n }) { id?.let { page.bindControl(it, Binding.PageValue(n)) } }.exactly() } +
                 key("a new one", "sets a new value") { id?.let { page.bindControl(it, Binding.PageValue(page.freshValueName() ?: "value")) } }),
             Parts.note(c, "Or one of Hone's settings"), field, rows)
     }
@@ -227,13 +227,15 @@ class ControlFrame(context: Context, private val page: HonePage) : View(context)
 
 /** A place to write in with the pen, larger than the page: the ink, over the two lines that letters stand between. */
 @SuppressLint("ViewConstructor")
-class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private val changed: () -> Unit = {}) : FrameLayout(context), Follows {
+class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private val feed: (MotionEvent) -> Unit = {}, private val changed: () -> Unit = {}) : FrameLayout(context), Follows {
     private val ink = InkCanvas.backends[prefs.backend.coerceIn(0, InkCanvas.backends.lastIndex)].second(context)
     private val p = Paint()
     /** One letter's height here, px, and the line they stand on. */
     val letter get() = Ui.dp(context, letterDp)
     private val base get() = height / 2f + letter / 2
     val strokes: List<InkStroke> get() = ink.strokes
+    /** With no lines to write between. */
+    var plain = false
 
     init {
         setWillNotDraw(false); contentDescription = "write here with the pen"
@@ -250,12 +252,14 @@ class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private v
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); ink.release() }
     /** What holds it doesn't scroll while the pen writes. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        feed(e)
         if (e.actionMasked == MotionEvent.ACTION_DOWN && e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) parent.requestDisallowInterceptTouchEvent(true)
         return super.dispatchTouchEvent(e)
     }
 
     override fun onDraw(c: Canvas) {
         c.drawColor(HexColor.withAlpha(Ui.theme.page, 0xff))
+        if (plain) return
         val r = Ui.rule(context).toFloat()
         p.color = Ui.theme.text; c.drawRect(0f, base, width.toFloat(), base + r, p)
         p.color = HexColor.withAlpha(Ui.theme.text, 0x50); c.drawRect(0f, base - letter, width.toFloat(), base - letter + r, p)

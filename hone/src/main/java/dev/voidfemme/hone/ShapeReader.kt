@@ -24,12 +24,6 @@ class ShapeReader : AutoCloseable {
     /** One guess, best first; not every model gives a score. */
     data class Guess(val text: String, val score: Float?)
 
-    /** The models there are, by name. */
-    val models: Map<String, String> = linkedMapOf(
-        "Gestures" to gestureTag(), "Shapes" to "zxx-Zsym-x-shapes",
-        "AutoDraw" to "zxx-Zsym-x-autodraw", "Emoji" to "zxx-Zsye-x-emoji",
-    )
-
     private val manager = RemoteModelManager.getInstance()
     private var client: DigitalInkRecognizer? = null
 
@@ -64,10 +58,16 @@ class ShapeReader : AutoCloseable {
 
     override fun close() { client?.close(); client = null }
 
+    companion object {
+    /** The models there are, by name. */
+    val MODELS = listOf("Gestures", "Shapes", "AutoDraw", "Emoji")
+    fun tagOf(model: String): String = when (model) { "Gestures" -> gestureTag(); "Shapes" -> "zxx-Zsym-x-shapes"; "AutoDraw" -> "zxx-Zsym-x-autodraw"; else -> "zxx-Zsye-x-emoji" }
+
     /** The English gesture model's tag, looked up from ML Kit's own list. */
     private fun gestureTag(): String = runCatching {
         DigitalInkRecognitionModelIdentifier.allModelIdentifiers().map { it.languageTag }
             .filter { it.contains("gesture", ignoreCase = true) && it.startsWith("en", ignoreCase = true) }
             .minByOrNull { it.length }
     }.getOrNull() ?: "en-x-gesture"
+    }
 }

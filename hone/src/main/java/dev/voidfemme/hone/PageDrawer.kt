@@ -107,7 +107,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
         val now = page.document.meta.page
         fun on(s: PageSize) = put(now?.copy(size = s.name, widthMm = s.widthMm, heightMm = s.heightMm) ?: PageSetup.of(s, letterMm = page.letterMmFor(s.widthMm)))
         val out = arrayListOf(Parts.heading(c, "paper"),
-            Parts.keys(c, listOf(key("without end", "a page without end", { now == null }) { put(null) }) + page.paperSizes().map { s -> key(s.name, "paper: ${s.name}", { now?.size == s.name }) { on(s) } }))
+            Parts.keys(c, listOf(key("without end", "a page without end", { now == null }) { put(null) }) + page.paperSizes().map { s -> key(s.name, "paper: ${s.name}", { now?.size == s.name }) { on(s) }.exactly() }))
         if (now != null) {
             out.add(Parts.keys(c, listOf(key("upright", lit = { !now.landscape }) { put(now.copy(landscape = false)) }, key("sideways", lit = { now.landscape }) { put(now.copy(landscape = true)) })))
             out.add(measure("paper margin", "mm", 0.0, 60.0, { page.document.meta.page?.marginMm ?: 0.0 }) { v -> page.document.meta.page?.let { page.setPaper(it.copy(marginMm = v)) } })

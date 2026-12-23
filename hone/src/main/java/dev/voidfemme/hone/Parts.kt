@@ -113,13 +113,17 @@ open class WordKey(context: Context, private val word: String, name: String = wo
         follow()
     }
 
+    /** It is a name or letters, not one of the interface's own words: shown just as it is, capitals and all. */
+    private var exact = false
+    fun exactly() = apply { exact = true; follow() }
+
     /** On one line whatever the size of the text: it shrinks to its place, which can't grow. */
     fun oneLine() = apply { Parts.oneLine(this, 15) }
 
     override fun follow() {
         val t = Ui.theme; val on = lit()
         typeface = if (on) Ui.display else Ui.sansMedium
-        text = word.shown()
+        text = if (exact) word else word.shown()
         isSelected = on
         val down = isPressed || aimed
         setBackgroundColor(if (down) HexColor.withAlpha(t.text, 0xff) else if (on && !shows) t.signal else 0)

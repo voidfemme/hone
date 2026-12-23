@@ -102,8 +102,9 @@ class LetterLibrary {
     }
 
     fun remove(predicate: (LetterSample) -> Boolean) {
-        val gone = samples.filter(predicate)
-        samples.removeAll(gone.toSet())
+        // each by itself: two samples that happen to be equal are still two
+        val gone = ArrayList<LetterSample>()
+        samples.removeAll { s -> predicate(s).also { if (it) gone.add(s) } }
         gone.forEach { cache.remove(it.char) }
         if (gone.isNotEmpty()) version++
     }

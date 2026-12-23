@@ -55,8 +55,9 @@ class WordLibrary {
         private set
 
     fun remove(predicate: (WordSample) -> Boolean) {
-        val gone = samples.filter(predicate)
-        samples.removeAll(gone.toSet())
+        // each by itself: two samples that happen to be equal are still two
+        val gone = ArrayList<WordSample>()
+        samples.removeAll { s -> predicate(s).also { if (it) gone.add(s) } }
         index = null
         gone.forEach { changed(it.text) }
     }
