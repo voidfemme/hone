@@ -84,7 +84,9 @@ class ConstructionTest {
         val end = System.nanoTime() + 20_000_000_000L
         while (!ok()) { frames(2); Thread.sleep(5); assertTrue("waited too long for $what", System.nanoTime() < end) }
     }
-    private fun ready() { wait("the document") { page.height > 0f && page.drawnIds() != null }; frames(20) }
+    /** The page is laid out, empty, before its document has been read: that has to be over too. */
+    private val loading = HonePage::class.java.getDeclaredField("loading").apply { isAccessible = true }
+    private fun ready() { wait("the document") { loading.get(page) == null && page.height > 0f && page.drawnIds() != null }; frames(20) }
 
     private val finger = MotionEvent.TOOL_TYPE_FINGER
     private val pen = MotionEvent.TOOL_TYPE_STYLUS

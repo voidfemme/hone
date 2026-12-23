@@ -47,7 +47,9 @@ abstract class OnScreen {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         screen = Robolectric.buildActivity(MainActivity::class.java).setup()
         page = MainActivity::class.java.getDeclaredField("page").apply { isAccessible = true }.get(screen.get()) as HonePage
-        wait("the document") { page.height > 0f }
+        // the page is laid out, empty, before its document has been read: that has to be over too
+        val loading = HonePage::class.java.getDeclaredField("loading").apply { isAccessible = true }
+        wait("the document") { loading.get(page) == null && page.height > 0f }
         idle(300)
     }
 
