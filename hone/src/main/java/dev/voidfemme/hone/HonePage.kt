@@ -411,7 +411,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         apparatus.cursorMinDp = prefs.cursorMinDp
         apparatus.blink = prefs.cursorBlink
         apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
-        if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth; pivots.chain.ringClicks = prefs.snapping }
+        if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth; pivots.chain.ringClicks = prefs.snapping; trials.apply() }
         feel?.let { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         canvas?.color = penColour(mode)
         if (Settings.Effect.LAYOUT in fx) docChanged()
@@ -793,7 +793,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** The apparatus's and the pivots' sounds and vibration. */
-    private var feel: Feel? = null
+    var feel: Feel? = null
+        private set
+
+    /** The experiments with the instruments that are turned on, connected to them. */
+    val trials by lazy { Trials(this) }
 
     /** A linked pivot's speed as typed: a fraction or a decimal (5/3, 1.618, -2), 0.01 to 100. False if it isn't one. */
     fun setSpeed(p: ChainPivot, text: String): Boolean {
@@ -5370,6 +5374,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         apparatus = apparatusLayer()
         pivots = pivotLayer()
+        trials.apply()
         makeCanvas(prefs.backend)
         setMode(Mode.PEN)
         engine.prepareModels(download = false) {}

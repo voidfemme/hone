@@ -1,0 +1,106 @@
+package dev.voidfemme.hone
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.view.HapticFeedbackConstants
+import dev.voidfemme.hone.core.HexColor
+import dev.voidfemme.hone.core.apparatus.ApparatusEngine
+import dev.voidfemme.hone.core.apparatus.ChangeOfMind
+import dev.voidfemme.hone.core.apparatus.Cue
+import dev.voidfemme.hone.core.apparatus.CueKind
+import dev.voidfemme.hone.core.apparatus.EvenClicks
+import dev.voidfemme.hone.core.apparatus.Mode
+import dev.voidfemme.hone.core.apparatus.PivotChain
+import dev.voidfemme.hone.core.apparatus.ReachMatch
+import dev.voidfemme.hone.core.apparatus.Vec2
+import dev.voidfemme.hone.core.apparatus.angleDelta
+import kotlin.math.PI
+import kotlin.math.abs
+
+/** The experiments with the instruments, each off until it is turned on in tools, width. */
+enum class Trial(val key: String, val label: String, val does: String) {
+    MATCH("match-reaches", "click at matching reaches", "while an arrow is pulled it clicks where its circle is as large as another, half of it or double"),
+    IN_PLACE("fold-in-place", "fold where it stands", "a tap on the red dot folds the apparatus where it is, not in the middle of the page"),
+    TAP_SIGN("tap-sign", "show what a tap does", "a small sign beside the red dot: a box when a tap folds it, a cursor when a tap makes it the cursor"),
+    CHANGE("change-mid-drag", "pull and turn in one drag", "a clear change of direction changes pulling the arrow to turning it, or back, without letting go"),
+    EVEN("even-clicks", "the same clicks at every reach", "turning the arrow clicks every 15 degrees however far out it is, stronger at 30, 45, 60 and 90; needs snapping"),
+}
+
+fun Prefs.tries(t: Trial) = sp.getBoolean(t.key, false)
+
+/** Connects the experiments that are on to the instruments, and draws what they show. */
+class Trials(private val page: HonePage) {
+    private val prefs get() = page.settings
+    private val engine get() = page.apparatus.engine
+    private val chain get() = page.pivots.chain
+    private val hair = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val word = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 13f }
+    private val path = Path()
+
+    /** The settings changed: each experiment comes in or goes. */
+    fun apply() {
+        fun on(t: Trial) = prefs.tries(t)
+        engine.foldsInPlace = on(Trial.IN_PLACE)
+        engine.changeOfMind = if (on(Trial.CHANGE)) engine.changeOfMind ?: ChangeOfMind() else null
+        engine.evenClicks = if (on(Trial.EVEN)) engine.evenClicks ?: EvenClicks(::click) else null
+        val match = if (on(Trial.MATCH) && prefs.snapping) chain.reachMatch ?: ReachMatch(::circles) { page.feel?.cue(Cue(CueKind.RATIO, listOf(it))) } else null
+        chain.reachMatch = match; engine.reachMatch = match
+        page.apparatus.over = if (on(Trial.TAP_SIGN)) ::drawTapSign else null
+        page.pivots.over = if (match != null) ::drawMatch else null
+        page.apparatus.invalidate(); page.pivots.invalidate()
+    }
+
+    private fun click(strong: Boolean) {
+        page.feel?.cue(Cue(CueKind.RATIO, if (strong) listOf(1.0, 2.0) else listOf(1.0)))
+        if (strong && prefs.haptics) page.apparatus.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
+    /** Every circle a reach can match: the pivots' own, and the apparatus's while it shows one. */
+    private fun circles(): List<ReachMatch.Circle> {
+        val out = chain.pivots.filter { !it.folded }.mapTo(ArrayList()) { ReachMatch.Circle(it.centre.value, chain.radius(it, true), it.id) }
+        if (engine.compass) out += ReachMatch.Circle(engine.pivot.value, engine.kin.tipDistance(engine.targetPose()), engine)
+        return out
+    }
+
+    /** The circle that was matched, firmer, and how many times it. */
+    private fun drawMatch(canvas: Canvas) {
+        val m = chain.reachMatch?.now ?: return
+        hair.color = HexColor.withAlpha(Ui.theme.text, 0xff); hair.strokeWidth = 1.5f
+        canvas.drawCircle(m.circle.c.x, m.circle.c.y, m.circle.r, hair)
+        word.color = hair.color; word.typeface = Ui.sans
+        val t = when (m.times) { 1f -> "="; 2f -> "×2"; else -> "½" }
+        // behind the dot, where its own arrow is not
+        val a = ((m.circle.owner as? Int)?.let { chain.byId(it) }?.let { chain.angle(it) } ?: engine.currentPose().triAngle) + PI.toFloat()
+        val at = m.circle.c + Vec2.fromAngle(a) * (PivotChain.DOT_RADIUS + 14f)
+        canvas.drawText(t, at.x, at.y - (word.ascent() + word.descent()) / 2f, word)
+    }
+
+    /** What the next tap on the red dot does. */
+    enum class Tap { FOLD, CURSOR }
+    fun nextTap(): Tap? = when {
+        engine.isHeld || engine.mode == Mode.CURSOR || engine.mode == Mode.A && !engine.parked -> null
+        engine.deployed -> Tap.FOLD
+        else -> Tap.CURSOR
+    }
+
+    private fun drawTapSign(canvas: Canvas) {
+        val tap = nextTap() ?: return
+        val pose = engine.currentPose()
+        // in the widest gap between the parts, so it covers none of them
+        val busy = listOf(pose.triAngle, pose.angle, pose.angle + PI.toFloat())
+        val a = (0 until 8).map { it * PI.toFloat() / 4 }.maxByOrNull { x -> busy.minOf { abs(angleDelta(it, x)) } }!!
+        val at = pose.pivot + Vec2.fromAngle(a) * (engine.kin.pivotRadius(pose) + 14f)
+        hair.color = HexColor.withAlpha(Ui.theme.text, 0xff); fill.color = hair.color; hair.strokeWidth = 1.5f
+        canvas.save(); canvas.translate(at.x, at.y)
+        when (tap) {
+            Tap.FOLD -> { canvas.drawRect(-5f, -5f, 5f, 5f, hair); canvas.drawRect(-1.5f, -1.5f, 1.5f, 1.5f, fill) }
+            Tap.CURSOR -> {
+                canvas.drawRect(-1f, -7f, 1f, 3f, fill)
+                path.rewind(); path.moveTo(0f, 7f); path.lineTo(-3.5f, 3f); path.lineTo(3.5f, 3f); path.close(); canvas.drawPath(path, fill)
+            }
+        }
+        canvas.restore()
+    }
+}

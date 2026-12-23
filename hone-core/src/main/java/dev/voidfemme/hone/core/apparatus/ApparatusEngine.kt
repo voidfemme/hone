@@ -141,6 +141,17 @@ class ApparatusEngine {
     var homeFlicks = 0L
         private set
 
+    // Where experiments connect. Each is null or off until its switch is turned on, and then
+    // everything is as it was without it (see Feels.kt).
+    /** A tap folds the apparatus where it stands, not in the middle of the page. */
+    var foldsInPlace = false
+    /** The same clicks at every reach. */
+    var evenClicks: EvenClicks? = null
+    /** A clear change of direction changes pull to turn, or back. */
+    var changeOfMind: ChangeOfMind? = null
+    /** A pulled arrow clicks at other circles' reaches. */
+    var reachMatch: ReachMatch? = null
+
     private var drag: DragSession? = null
     private var inkSource: InkSource? = null
 
@@ -256,7 +267,7 @@ class ApparatusEngine {
     /** Technical lines and labels fade out over the first quarter of the cursor animation. */
     val techFade: Float get() = unfold.value.coerceIn(0f, 1f) * (1f - cursorT * 4f).coerceIn(0f, 1f)
 
-    val detentCount get() = Cfg.detentCount(triExt.target)
+    val detentCount get() = if (evenClicks != null) 24 else Cfg.detentCount(triExt.target)
 
     // ------------------------------------------------------------------
     // Compass mode
@@ -913,7 +924,8 @@ class ApparatusEngine {
         triAngle.target = HALF_PI_F
         mode = Mode.A
         unfold.target = 0f
-        pageCentre()?.let { pivot.target = it }
+        if (foldsInPlace) pivot.target = clampInside(pivot.target, restPose(pivot.target))
+        else pageCentre()?.let { pivot.target = it }
     }
 
     /** Out of State A (storage or parked) to the middle of the page, open. */
@@ -1583,6 +1595,11 @@ class ApparatusEngine {
     // ------------------------------------------------------------------
 
     private fun moveTriangle(d: DragSession, p: Vec2) {
+        d.gesture?.let { g -> changeOfMind?.moved(p, pivot.target, g) }?.let { g ->
+            rebaseline(d, p)
+            d.gesture = g
+            evenClicks?.begin(triAngle.target); reachMatch?.clear()
+        }
         when (d.gesture) {
             TriangleGesture.STYLUS -> if (mode == Mode.B || mode == Mode.D) rotateTriangleStylus(p)
             TriangleGesture.ASSEMBLY -> rotateAssembly(d, p)
@@ -1593,22 +1610,33 @@ class ApparatusEngine {
                 val g = classifyTriangleGesture(p - d.startPointer, radialDir)
                 if (g == TriangleGesture.UNDECIDED) return
                 d.gesture = g        // locked until release (§9)
+                changeOfMind?.begin(p); evenClicks?.begin(triAngle.target); reachMatch?.clear()
                 moveTriangle(d, p)
             }
             TriangleGesture.RADIAL -> {
                 val along = (p - d.startPointer).dot(Vec2.fromAngle(d.startTriAngle))
                 val max = maxTriangleExt(pivot.target, triAngle.target)
                 triExt.target = settleOpening((d.startTriExt + along).coerceIn(0f, max), max)
+                if (settledOn == null) matchReach(max)
             }
             TriangleGesture.ROTATIONAL -> rotateTriangleDetented(d, p)
             null -> {}
         }
     }
 
+    /** The arrow clicks where its circle is as large as another, half of it or double. */
+    private fun matchReach(most: Float) {
+        val m = reachMatch ?: return
+        val pose = targetPose()
+        val r = kin.tipDistance(pose)
+        val to = m.settle(r, this, kin.tipDistance(pose.copy(triExt = Cfg.TRIANGLE_OUT)), kin.tipDistance(pose.copy(triExt = most))) ?: return
+        triExt.target = (triExt.target + (to - r) / pose.size).coerceIn(0f, most)
+    }
+
     /** Touch/mouse rotation with detents. In B the bars swing with it (compass). */
     private fun rotateTriangleDetented(d: DragSession, p: Vec2) {
         if ((p - pivot.target).length() < 1f) return
-        val snapped = if (snapping) snapToDetent((p - pivot.target).angle(), Cfg.detentCount(triExt.target))
+        val snapped = if (snapping) (p - pivot.target).angle().let { evenClicks?.settle(it) ?: snapToDetent(it, Cfg.detentCount(triExt.target)) }
             // no steps: it turns by as much as the finger does
             else normalizeAngle(d.startTriAngle + angleDelta((d.startPointer - d.startPivot).angle(), (p - pivot.target).angle()))
         var pose = targetPose().copy(triAngle = snapped)

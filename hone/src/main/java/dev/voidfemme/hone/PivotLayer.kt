@@ -93,6 +93,9 @@ class PivotLayer(context: Context) : View(context) {
     /** A tap on a linked pivot's number: type its speed. */
     var onNumberTap: ((ChainPivot) -> Unit)? = null
 
+    /** Drawn over the pieces, in dp: where experiments show themselves. Null: nothing. */
+    var over: ((Canvas) -> Unit)? = null
+
     /** A finished stroke, this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
     /** A finished line of gears or a string: the parts of it on the page (one drawing, one undo). */
@@ -313,6 +316,7 @@ class PivotLayer(context: Context) : View(context) {
             if (!cancel && r.points.size >= 2) onRide?.invoke(r.path.toList())
         }
         drag = null; ride = null; fresh = null; parting = null
+        chain.reachMatch?.clear()
         wet.clear()
         wake()
         onChanged?.invoke()
@@ -395,6 +399,7 @@ class PivotLayer(context: Context) : View(context) {
             for (p in chain.pivots) if (!chain.linked(p)) drawPiece(canvas, p)
             drawMeetings(canvas)
         }
+        over?.invoke(canvas)
         canvas.restoreToCount(save)
     }
 

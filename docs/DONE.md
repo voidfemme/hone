@@ -153,6 +153,11 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | What | How | Test |
 |---|---|---|
 | Read any line of construction, keep it without ink, or ink it exactly | tools, width, experiments: read construction; then tap a line | `ReadTest`, `ReadLargeTest`, `LocusTest` |
+| A pulled arrow clicks where its circle equals another, half of it or double | click at matching reaches | `TrialsTest.reachesMatch`, `FeelsTest` |
+| A tap folds the apparatus where it is | fold where it stands | `TrialsTest.foldsWhereItStands` |
+| A sign beside the red dot: a box when a tap folds it, a cursor when a tap makes it one | show what a tap does | `TrialsTest.theSignSaysWhatATapDoes` |
+| Pulling the arrow turns into turning it, or back, without letting go | pull and turn in one drag | `TrialsTest.pullThenTurnInOneDrag`, `FeelsTest` |
+| Clicks every 15 degrees at every reach, stronger at 30, 45, 60 and 90 | the same clicks at every reach | `TrialsTest.theSameClicksAtEveryReach`, `FeelsTest` |
 
 ## Not checked
 - Anything on the real tablet: how it feels, how smooth it is, and whether a finger can hold a key while the pen is down.

@@ -133,6 +133,10 @@ class PivotChain {
     /** The gray speed ring clicks into the simple ratios; off with the rest of the snapping. */
     var ringClicks = true
 
+    // Where experiments connect: null until their switch is on, and then all is as it was.
+    /** A pulled arrow clicks at other circles' reaches (see [ReachMatch]). */
+    var reachMatch: ReachMatch? = null
+
     /**
      * The apparatus's rail, or null while it isn't one (folded, the cursor, or plain B). The host
      * sets it every frame; pieces joined to it follow it, and when it goes they stay put, free.
@@ -647,7 +651,7 @@ class PivotChain {
             return best.with
         }
         p.arm.angle = (want - cp).let { if (it.length() < 1e-3f) Vec2.fromAngle(p.arm.angle) else it }.angle()
-        if (p.parent == null) p.freeLength = max(MIN_RADIUS, want.distanceTo(cp))
+        if (p.parent == null) p.freeLength = max(MIN_RADIUS, want.distanceTo(cp)).let { reachMatch?.settle(it, p.id) ?: it }
         turnThrough()
         return null
     }

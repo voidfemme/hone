@@ -42,7 +42,7 @@ class MapTest : Drawers() {
         tap(spot(plants)); idle(300)
         assertEquals(plants, map.middle); assertEquals("still here", root, page.document.id)
         assertEquals("the same way round", way, map.spot(plants)!!.first - map.spot(root)!!.first, 1f)
-        assertNotNull(find("links here: Index")); assertNotNull(find("leads to: moss"))
+        wait("what links here") { find("links here: Index") != null && find("leads to: moss") != null }
         picture("map-walked")
         pressIn("leads to: moss"); assertEquals(moss, map.middle)
         tap(spot(moss)); ready(moss); idle(300); assertNull(drawer)

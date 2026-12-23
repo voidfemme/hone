@@ -167,7 +167,7 @@ object Settings {
             { it.wordRecognizer },
             { p, v -> v.lowercase().takeIf { it in dev.voidfemme.hone.core.WordRecognizers.names }?.let { p.wordRecognizer = it; OK } ?: "elastic, direction or dtw" },
             Effect.NONE, ValueSpec.Choice(dev.voidfemme.hone.core.WordRecognizers.names.map { ValueSpec.Option(it) })),
-    )
+    ) + Trial.entries.map { t -> boolSetting(t.key, t.does, { it.tries(t) }, { p, v -> p.sp.edit().putBoolean(t.key, v).apply() }, Effect.NONE) }
 
     private val byKey = all.associateBy { it.key }
 

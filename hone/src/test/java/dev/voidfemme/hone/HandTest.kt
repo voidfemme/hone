@@ -78,7 +78,7 @@ class HandTest : Drawers() {
         press("words"); idle(300); wait("the words") { names("words: minimum").isNotEmpty() }; idle(200); picture("hand-words")
         val nw = work { page.library.wordSamplesOf("minimum").size }
         pressIn(names("sample 1 of minimum")[0]); pressIn("delete what is picked"); wait("one fewer") { work { page.library.wordSamplesOf("minimum").size } == nw - 1 }; idle(300)
-        press("put back what was deleted"); wait("it back") { work { page.library.wordSamplesOf("minimum").size } == nw }; idle(300)
+        wait("the key to put it back") { find("put back what was deleted") != null }; press("put back what was deleted"); wait("it back") { work { page.library.wordSamplesOf("minimum").size } == nw }; idle(300)
         pressIn(names("sample 1 of minimum")[0]); pressIn("move what is picked"); put("really is", "minimal"); wait("it moved") { work { page.library.wordSamplesOf("minimal").size } == 1 }; idle(300)
         put("a word for the list", "honing"); wait("it listed") { names("take out of the word list: honing").isNotEmpty() }; pressIn("take out of the word list: honing"); idle(300)
         assertTrue(names("take out of the word list: honing").isEmpty())

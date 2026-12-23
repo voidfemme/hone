@@ -1037,6 +1037,9 @@ class ApparatusLayer(context: Context) : View(context) {
         return Vec2(v.getXVelocity(pointerId) / density, v.getYVelocity(pointerId) / density)
     }
 
+    /** Drawn over the apparatus, in dp: where experiments show themselves. Null: nothing. */
+    var over: ((Canvas) -> Unit)? = null
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) velocity?.clear()
         (velocity ?: android.view.VelocityTracker.obtain().also { velocity = it }).addMovement(e)
@@ -1358,6 +1361,7 @@ class ApparatusLayer(context: Context) : View(context) {
             if (layer >= 0) canvas.restoreToCount(layer)
         }
         if (guideXh != null) drawGuides(canvas, guideXh, under = false)
+        over?.invoke(canvas)
         canvas.restoreToCount(save)
         for ((p, s) in labels) canvas.drawText(s, p.x * density, p.y * density, label)
         shownReading?.let { r ->

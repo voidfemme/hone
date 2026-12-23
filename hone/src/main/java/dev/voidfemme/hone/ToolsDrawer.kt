@@ -53,7 +53,8 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
     private fun experiments(): List<View> = listOf(head("experiments"),
         setting("read-construction", "read construction"),
         setting("show-construction", "show the lines kept"),
-        Parts.keys(c, listOf(Sure(c, "take all kept lines away", "take all kept lines away") { page.removeAllKept(); changed() })))
+        Parts.keys(c, listOf(Sure(c, "take all kept lines away", "take all kept lines away") { page.removeAllKept(); changed() }))) +
+        Trial.entries.map { setting(it.key, it.label) }
 
     private fun pen(): List<View> = listOf(
         head("colour"), Parts.note(c, "For new drawings, and the instruments' lines."),
