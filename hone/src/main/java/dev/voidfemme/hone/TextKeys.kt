@@ -53,7 +53,8 @@ class TextKeys(private val page: HonePage, private val changed: () -> Unit) {
     private fun list(kind: Lists.Kind): Boolean { val ps = page.document.paragraphsOf(page.target()); return ps.isNotEmpty() && ps.all { Lists.markerOf(it)?.second?.kind == kind } }
     fun lists(): List<View> = listOf(
         key("bullets", "bulleted list", { list(Lists.Kind.BULLET) }) { act { page.setList(it, Lists.Kind.BULLET) } },
-        key("numbers", "numbered list", { list(Lists.Kind.NUMBER) }) { act { page.setList(it, Lists.Kind.NUMBER) } })
+        key("numbers", "numbered list", { list(Lists.Kind.NUMBER) }) { act { page.setList(it, Lists.Kind.NUMBER) } },
+        key("check boxes", "check box items", { page.hasChecks(page.target()) }) { page.setChecks(page.target()); changed() })
     fun paragraph(): List<View> = listOf(
         key("quote", lit = { all { it.quote } }) { act { page.quote(it) } },
         key("further in", "indent more") { act { page.indent(it, 1) } },

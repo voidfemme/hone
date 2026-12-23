@@ -30,6 +30,9 @@ class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(conte
     var openPart: String? = null
         private set
     private var about: Any? = null
+    /** What went in just now, and its open part: out again at once for the same, it is as it was. */
+    private var left: Pair<Any, String?>? = null
+    private var leftAt = 0L
     private var keys: List<BladeKey> = emptyList()
     private val row = LinearLayout(context)
     private val rowScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(row) }
@@ -64,7 +67,7 @@ class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(conte
     fun show(kind: Any, about: Any?, above: Boolean, keys: () -> List<BladeKey>) {
         this.above = above
         if (kind != this.kind) {
-            this.kind = kind; this.about = about; openPart = null
+            this.kind = kind; this.about = about; openPart = left?.takeIf { it.first == kind && android.os.SystemClock.uptimeMillis() - leftAt < 300 }?.second
             this.keys = keys(); row.removeAllViews(); rowScroll.scrollTo(0, 0)
             for (k in this.keys) row.addView(k.view?.invoke() ?: WordKey(context, k.word, k.word, { openPart == k.word }) { open(if (openPart == k.word) null else k.word) })
             fill(); slide(1f)
@@ -73,7 +76,7 @@ class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(conte
         follow()
     }
 
-    fun hide() { if (kind != null) { kind = null; openPart = null; slide(0f) } }
+    fun hide() { if (kind != null) { left = kind!! to openPart; leftAt = android.os.SystemClock.uptimeMillis(); kind = null; openPart = null; slide(0f) } }
 
     fun open(p: String?) { openPart = p; fill(); follow(); changed() }
     /** The open part made again. */

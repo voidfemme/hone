@@ -196,7 +196,7 @@ class SwitchRow(context: Context, name: String, about: String, private val get: 
 
 /** Something typed: a heavy underline and no box. It goes in with the keyboard's done, or when the field is left. */
 @SuppressLint("ViewConstructor", "AppCompatCustomView")
-class FieldRow(context: Context, name: String, private val get: () -> String, private val set: (String) -> String?, numbers: Boolean = false) : EditText(context), Follows {
+open class FieldRow(context: Context, name: String, private val get: () -> String, private val set: (String) -> String?, numbers: Boolean = false) : EditText(context), Follows {
     private val p = Paint()
 
     init {

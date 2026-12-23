@@ -438,6 +438,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun pageControls() = ControlLayer(activity).apply {
         onSet = { s, v, done -> setControl(s.control, v, done) }
         onUnbound = { s -> host.unboundTapped(s.id) }
+        onHold = { s -> selectedControl = s.id }
     }
 
     /** What a setting's value can be. */
@@ -568,6 +569,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** The control under ([x], [y]) on the page, or null. */
     fun controlAt(x: Float, y: Float): Long? = controlLayer.at(x, y)?.id
+    /** Where control [id] is on the page, px, and the control itself; null while it isn't shown. */
+    fun controlRect(id: Long): RectF? = controlLayer.controls.firstOrNull { it.id == id }?.rect
+    fun control(id: Long): DocControl? = doc.control(id)
 
     /** Names a control can be bound to on this page (values already there), and a fresh one. */
     fun pageValueNames(): List<String> = (doc.meta.values.keys + doc.controls.mapNotNull { (it.bind as? Binding.PageValue)?.name }).distinct().sorted()
@@ -772,6 +776,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         apparatus.penIsPivots = { at -> leadsUnder(at) || marksWord(at) }
         onLines = { parts -> apparatusLines(parts) }
         onNumberTap = { p -> host.speedTapped(p) }
+        onRide = { path -> practice?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.Ride(path)); followChapter() }
+        onChanged = { followChapter() }
         feel = Feel(activity, this).also { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         onCue = { c -> feel?.cue(c) }
         onRing = { n -> feel?.hum(n) }
@@ -955,6 +961,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun startChapter(id: String): Construction? {
         if (loading != null) return null
         val lesson = Construction.all.firstOrNull { it.id == id } ?: return null
+        practice = null
         chapter = Construction(this, prefs, lesson, doc.id)
         followChapter()
         host.chapterChanged()
@@ -968,9 +975,25 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private fun followChapter() {
+        practice?.let { if (it.poll(apparatus.engine, pivots.chain)) host.chapterChanged() }
         val c = chapter ?: return
         if (loading == null && c.poll(apparatus.engine, pivots.chain)) host.chapterChanged()
     }
+
+    /** The practice lesson with the instruments that is on ([startPractice]), or null. */
+    var practice: LessonRun? = null
+        private set
+
+    /** Begins practice lesson [id] (one of [LessonRun.all]) at its first step not done yet. */
+    fun startPractice(id: String): LessonRun? {
+        val lesson = LessonRun.all.firstOrNull { it.id == id } ?: return null
+        chapter = null
+        practice = LessonRun(this, prefs, lesson)
+        host.chapterChanged()
+        return practice
+    }
+
+    fun endPractice() { if (practice != null) { practice = null; host.chapterChanged() } }
 
     /** The lines drawn on the page, by id; null while it is being laid out. */
     internal fun drawnIds(): Set<Long>? = pageLines()?.ink?.mapTo(HashSet()) { it.id }
@@ -1064,13 +1087,26 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun setCaliperWidth(text: String): Boolean {
         val l = Calipers.parse(text, caliperUnit) ?: return false
         caliperUnit = l.unit
+        if (apparatus.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.CURSOR) {
+            // it is the cursor just now, here or in a field: it is put away first, and opens once it is
+            removeCaret(); apparatus.foldAway()
+            widthTries = 60; handler.post(object : Runnable { override fun run() {
+                if (apparatus.engine.mode != dev.voidfemme.hone.core.apparatus.Mode.CURSOR) { openCalipers(l); host.changed() }
+                else if (widthTries-- > 0) handler.postDelayed(this, 32)
+            } })
+        } else openCalipers(l)
+        return true
+    }
+    private var widthTries = 0
+
+    private fun openCalipers(l: Calipers.Length) {
         val want = Calipers.toPx(l, mmPerPx()).toFloat()
         val got = apparatus.setCaliperWidth(want)
         when {
             got < want - 1f && got > 0f -> say("Only " + Calipers.format(got.toDouble(), l.unit, mmPerPx()) + " fits here")
             got > want + 1f -> say("The calipers are " + Calipers.format(got.toDouble(), l.unit, mmPerPx()) + " wide closed")
         }
-        return true
+        practice?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.WidthTyped(got / activity.resources.displayMetrics.density))
     }
 
     /** Whether the calipers are open with nothing on a wall, so a picture can go under them. */
@@ -1208,6 +1244,31 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
     }
 
+    /** The box that begins paragraph [p], in all its pieces; empty when it isn't a check box item. */
+    private fun checkOf(p: Paragraph): List<DocItem> = doc.todos().firstOrNull { t -> p.items.any { it.id == t.box.id } }
+        ?.let { t -> p.items.take(p.items.indexOfFirst { it.id == t.box.id } + 1) }.orEmpty()
+    fun hasChecks(ids: Set<Long>): Boolean { val ps = doc.paragraphsOf(ids); return ps.isNotEmpty() && ps.all { checkOf(it).isNotEmpty() } }
+
+    /** The paragraphs of [ids] begin with a box to tick, or, when all of them do, no longer do. With none, an item begins at the cursor. */
+    fun setChecks(ids: Set<Long>) {
+        if (ids.isEmpty()) { typeIn("[]", null, quiet = true); return }
+        val ps = doc.paragraphsOf(ids)
+        if (hasChecks(ids)) { val drop = ps.flatMap { checkOf(it) }.mapTo(HashSet()) { it.id }; return edit { doc = doc.remove(drop) } }
+        val plan = ps.filter { checkOf(it).isEmpty() && it.items.isNotEmpty() }.map { it.items.first().id to Lists.markerOf(it)?.first?.id }
+        val (xh, slant, color, width) = typeStyle()
+        engine.run({ plan.map { engine.type("[]", xh, slant, color, width) } }, name = "engine.check_boxes") { r ->
+            val made = r.getOrNull() ?: return@run
+            made.firstOrNull { it.missing.isNotEmpty() }?.let { return@run host.lettersMissing(it.missing) }
+            edit {
+                plan.forEachIndexed { k, (first, marker) ->
+                    val size = (doc.find(first) as? DocWord)?.size ?: 1.0
+                    val box = made[k].words.map { it.copy(size = size) }
+                    doc = if (marker != null) doc.replace(setOf(marker), box) else doc.insert(Where.Before(first), box)
+                }
+            }
+        }
+    }
+
     private fun makeCanvas(index: Int) {
         canvas?.release()
         penFrame.removeAllViews()
@@ -1216,7 +1277,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         c.color = penColour(mode)
         c.strokeWidth = Ui.dp(activity, prefs.strokeWidthDp)
         c.drawWithFinger = false
-        c.listener = InkListener { s -> onStroke(s); host.strokeDone() }
+        c.listener = InkListener { s -> onStroke(s); practice?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.PageStroke); followChapter(); host.strokeDone() }
         penFrame.addView(c.view, FrameLayout.LayoutParams(-1, -1))
         canvas = c
         c.view.post { display() }
@@ -1235,6 +1296,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** One letter (x-height) of the document on screen, px: your letter size, or on paper, the paper's scale. */
+    /** One letter of the page's writing on screen, px. */
+    val letterPx: Float get() = docXf()
     private fun docXf(): Float = pageScale()?.toFloat() ?: Ui.dp(activity, prefs.docXhDp)
 
     /** Page layout: px a letter, so the paper fits the screen's width with a strip of desk either side; null when it flows. */
@@ -1543,7 +1606,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val shown = HashMap(rawStrokes(doc))
         val frames = HashMap(doc.rawFrames())
         if (useClean) {
-            for (s in r!!.strokes) if (shown.containsKey(s.id) && Tags.FONT !in s.tags) shown[s.id] = s
+            // a drawing is never tidied, and may have been turned or coloured since
+            val drawn = doc.allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } }
+            for (s in r!!.strokes) if (shown.containsKey(s.id) && Tags.FONT !in s.tags && s.id !in drawn) shown[s.id] = s
             frames.putAll(r.frames)
         }
         // on paper: centred on the screen, a strip of desk above the first page
@@ -1767,7 +1832,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val hold = prefs.holdWords
         val xh = writtenXh()
         val piece = ArrayList(pending)
-        val special = hold <= 0 || tableEdit != null ||
+        val special = hold <= 0 || tableEdit != null || tableAdding != null ||
             piece.any { it.tags[Tags.KIND] == Tags.DOODLE || Tables.lineLike(it, xh) } ||
             (1..minOf(3, piece.size)).any { n -> Gestures.isReturn(piece.takeLast(n), xh, engine.learnedReturns) } ||
             (piece.size <= 3 && Gestures.lineArrow(piece, xh) != 0) ||
@@ -2092,7 +2157,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** One piece of writing joins the document. A drawn mark ([InkMark]) in it goes to the host first. */
     private fun commitNow(ink: List<InkStroke>) {
         // lines added to a table being edited: kept with it, not written into the text
-        if (tableEdit != null) {
+        if (tableEdit != null || tableAdding != null) {
             tableExtra.addAll(shiftedInk(ink, scroll))
             display()
             return
@@ -2100,6 +2165,20 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         awaiting = awaiting + ink
         awaitingUntil = Int.MAX_VALUE
         val xh = sourceXHeight()
+        // lines drawn one at a time, all the rows and then the columns say: the loose ones it makes a table with join it
+        if (practice == null && chapter == null && ink.all { it.tags[Tags.KIND] == Tags.DOODLE && Tables.lineLike(it, xh) }) {
+            val loose = looseLines(xh)
+            val found = if (loose.isEmpty()) null else Tables.detect(ink + loose.flatMap { it.second }, xh)
+            if (found != null) {
+                val ids = found.lines.mapTo(HashSet()) { it.id }
+                val whole = loose.filter { (_, st) -> st.all { it.id in ids } }
+                val mine = ink.mapTo(HashSet()) { it.id }; for ((_, st) in whole) st.mapTo(mine) { it.id }
+                if (whole.isNotEmpty() && ink.all { it.id in ids } && found.lines.all { it.id in mine }) {
+                    placeDrawing(found.lines, whole.mapTo(HashSet()) { it.first })
+                    return
+                }
+            }
+        }
         // a table drawn with the pen: its lines become a drawing (see [tableCands]), whatever was written with them goes in as usual
         if (ink.count { Tables.lineLike(it, xh) } >= 2) {
             val found = Perf.part("table") { Tables.detect(ink, xh) }
@@ -3210,7 +3289,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         for ((id, parts) in r.splits) if (d.find(id) != null && sameInk(id)) d = d.replace(setOf(id), parts)
         // list items read into one paragraph ("1. this 2. that") each start their own
         doc = d.splitLists()
-        say("Read ${r.read} word(s)" + (if (r.unsure > 0) ", ${r.unsure} unsure (marked ?)" else "") + ", ${r.handsOff} left alone, learned ${r.learned} sample(s)" +
+        // nothing new to read is nothing to say
+        if (r.read + r.unsure + r.learned + r.splits.size > 0) say("Read ${r.read} word(s)" + (if (r.unsure > 0) ", ${r.unsure} unsure (marked ?)" else "") + ", ${r.handsOff} left alone, learned ${r.learned} sample(s)" +
             (if (r.splits.isNotEmpty()) ", split ${r.splits.size} joined word(s)" else ""))
         refreshLibrary()
         changed()
@@ -3488,7 +3568,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     fun rubStart(): Boolean {
         val l = laid ?: return false
-        if (loading != null || rewriting != null || tableEdit != null) return false
+        if (loading != null || rewriting != null || tableEdit != null || tableAdding != null) return false
         handler.removeCallbacks(commitTask); handler.removeCallbacks(settleTask)
         val own = HashSet<Long>(); val letters = HashMap<Long, List<Long>>()
         for (item in doc.items) when (item) {
@@ -3603,9 +3683,18 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The size of a drawing against how it was drawn (0.2 to 5). */
     fun scaleFigure(fig: DocFigure, scale: Double) = edit { doc = doc.update(fig.id) { (it as DocFigure).copy(scale = scale.coerceIn(0.2, 5.0)) } }
 
+    /** A drawing [by] times as large, growing up and to the right of its lower left corner; its block grows with it. */
+    fun growFigure(fig: DocFigure, by: Double) = edit {
+        val to = (fig.scale * by).coerceIn(0.2, 5.0)
+        doc = doc.update(fig.id) { (it as DocFigure).copy(scale = to) }
+        doc.boxOf(fig.id)?.takeIf { it.items.size == 1 }?.let { b -> doc = doc.update(b.id) { (it as DocBox).copy(width = (b.width - 1.0) * to / fig.scale + 1.0) } }
+    }
+
     /** Every stroke of a drawing in one colour, or (null) the theme's. A picture's frame is left alone. */
-    fun colourFigure(fig: DocFigure, c: Int?) = edit {
-        doc = doc.update(fig.id) { f ->
+    fun colourFigure(fig: DocFigure, c: Int?) = colourFigures(listOf(fig), c)
+    /** The same for several, undone in one step. */
+    fun colourFigures(figs: List<DocFigure>, c: Int?) = edit {
+        for (fig in figs) doc = doc.update(fig.id) { f ->
             (f as DocFigure).copy(strokes = f.strokes.map { st ->
                 if (st.tags[Tags.KIND] == Tags.PICTURE) st
                 else st.withPoints(st.points, if (c == null) st.tags - Tags.INK else st.tags + (Tags.INK to c.toString()))
@@ -3647,12 +3736,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     // ======================================================================
 
     /** Choose a picture (any app that offers images: files, a gallery); it goes in at the cursor, or at the end. */
-    private fun pickPicture() {
+    fun pickPicture() {
         commitPending()
         runCatching {
             pickPictureFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"))
         }.onFailure { say("No app here offers pictures") }
     }
+
+    /** The clipboard's picture, at the cursor or at the end. */
+    fun pastePicture() { clipboardPicture()?.let { addPicture(it) } ?: say("There's no picture to paste") }
 
     // Registered as the page is made, always in this order: that is how a result finds its way back if Android remade the activity meanwhile.
     private val pickPictureFile = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -4316,26 +4408,27 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** A table's lines (in the coordinates of the page as written) as a drawing where you drew it (see [tableCands]). */
-    private fun placeDrawing(lines: List<InkStroke>) {
+    private fun placeDrawing(lines: List<InkStroke>, instead: Set<Long> = emptySet()) {
+        fun put(f: () -> Unit) = edit { if (instead.isNotEmpty()) doc = doc.remove(instead); f() }
         val box = Box.of(lines.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return
         val X = docXf().toDouble()
         val fig = DocFigure(Doc.newId(), shiftedInk(lines, scroll).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }, Wrap.BLOCK)
         // on paper, away from any box of text: a box of its own, where it was drawn
         val pg = laid?.pages
-        // Text locked or hidden: the table's lines stay a drawing of their own, where they were drawn
-        if (!doc.textWritable()) {
+        // drawn while drawing, or with the text locked or hidden: the lines stay a drawing of their own, where they were drawn
+        if (!doc.textWritable() || lines.any { it.tags[Tags.KIND] == Tags.DOODLE }) {
             val s = flowSettings(0.0)
             val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), s.margin * X, s.top, X)
             if (pg != null && doc.meta.page != null) {
                 val (p, x, _) = pg.onPage(box.minX, box.minY + scroll)
                 val y = (box.maxY + scroll - pg.breaks.pageTop(p)) / X - 2.0
-                edit { doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, box.width / X + 1.0, layer = newBlockLayer()); doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y) }
-            } else edit { doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer()) }
+                put { doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, box.width / X + 1.0, layer = newBlockLayer()); doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y) }
+            } else put { doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer()) }
             return
         }
         if (pg != null && doc.meta.page != null && pg.frameAt(box.minX, box.minY + scroll, 2.0 * X) == null) {
             val (p, x, y) = pg.onPage(box.minX, box.minY + scroll)
-            edit { doc = doc.addFrame(DocFrame(Doc.newId(), p, x, maxOf(0.0, y), maxOf(8.0, box.width / X + 1.0)), listOf(fig)) }
+            put { doc = doc.addFrame(DocFrame(Doc.newId(), p, x, maxOf(0.0, y), maxOf(8.0, box.width / X + 1.0)), listOf(fig)) }
             return
         }
         val (key, before) = DocWrite.where(touchFlow?.placed.orEmpty(), box, prefs.docLineSpacing * X)
@@ -4346,7 +4439,18 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             before -> Where.Before(anchor)
             else -> Where.After(anchor)
         }
-        edit { doc = doc.insert(where, listOf(fig)).let { d -> if (anchor != null && !before) d.breakBefore(fig.id) else d } }
+        put { doc = doc.insert(where, listOf(fig)).let { d -> if (anchor != null && !before) d.breakBefore(fig.id) else d } }
+    }
+
+    /** Drawings on the page that are nothing but straight level or upright lines, and their ink where it is on screen. */
+    private fun looseLines(xh: Double): List<Pair<Long, List<InkStroke>>> {
+        val l = laid ?: return emptyList()
+        if (l.doc !== doc) return emptyList()
+        val byId = l.strokes.associateBy { it.id }
+        return doc.boxes.flatMap { it.items }.filterIsInstance<DocFigure>().filter { it.imageFile == null && doc.isEditable(it.id) }.mapNotNull { f ->
+            val st = f.strokes.mapNotNull { byId[it.id] }.map { q -> q.withPoints(q.points.map { it.copy(y = it.y - scroll) }) }
+            if (st.size == f.strokes.size && st.all { Tables.lineLike(it, xh) }) f.id to st else null
+        }
     }
 
     /** A line of a table being drawn: it waits with the other lines instead of going in alone. */
@@ -4368,6 +4472,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val X = docXf().toDouble()
         return tableCands.firstOrNull { it.grid.box.expand(0.5 * X).contains(dev.voidfemme.hone.core.Vec(x.toDouble(), y.toDouble() + scroll)) }
     }
+    /** Where drawing [c], which looks like a table, is on the page, px. */
+    fun candidateRect(c: TableCand): RectF = rectOf(c.grid.box, -scroll)
+    /** The made table the cursor is in, and its cell. */
+    fun caretTable(): Pair<Long, Int>? = doc.tables.firstNotNullOfOrNull { t -> caretCell(t.id)?.let { t.id to it } }
     /** A made table's box on screen (the page's px). */
     fun tableRect(id: Long): RectF? = laid?.flow?.tables?.get(id)?.box?.let { rectOf(it, -scroll) }
 

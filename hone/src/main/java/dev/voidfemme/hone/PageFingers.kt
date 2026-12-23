@@ -29,6 +29,8 @@ import kotlin.math.hypot
  */
 @Suppress("ViewConstructor")
 class PageFingers(context: Context, private val page: HonePage) : View(context) {
+    /** The page stays where it is, whatever the setting says: a figure is being built on it. */
+    var still = false
     /** The pen selects instead of writing. */
     var penSelects = false
     /** The pen rubs out instead of writing. Its own button does that whatever this says. */
@@ -151,13 +153,13 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     private fun moved(e: MotionEvent) {
         if (doing == Doing.MAYBE && hypot(e.x - x0, e.y - y0) > slop) {
             removeCallbacks(hold)
-            doing = if (onSelected) Doing.CARRY else if (page.settings.holdPage) Doing.SPENT else Doing.SCROLL
+            doing = if (onSelected) Doing.CARRY else if (page.settings.holdPage || still) Doing.SPENT else Doing.SCROLL
         }
         when (doing) {
             Doing.SCROLL -> page.scrollBy(lastY - e.y)
             Doing.CARRY -> page.dragSelection(e.x - x0, e.y - y0, false)
             Doing.EXTEND -> page.wordAt(e.x, e.y)?.let { w -> from?.let { page.selectBetween(it.key, w.key) } }
-            Doing.TWO, Doing.ZOOM -> if (e.pointerCount >= 2) {
+            Doing.TWO, Doing.ZOOM -> if (e.pointerCount >= 2 && !still) {
                 val now = spreadOf(e); val my = (e.getY(0) + e.getY(1)) / 2
                 if (doing == Doing.TWO && abs(now - spread0) > 2 * slop && page.document.meta.page == null) { doing = Doing.ZOOM; spread = now }
                 if (doing == Doing.ZOOM) page.zoomBy(now / spread, mid0.x, mid0.y)
@@ -192,6 +194,10 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
             if (page.toggleTodo(w.key)) return
             page.linkAt(w.key)?.let { page.openLink(it); return }
         }
+        if (page.selectedControl != null) { page.selectedControl = null; return }
+        // lines that look like a table: a tap on them asks whether to make it one; beside them, not
+        if (page.tableEdit != null || page.tableAdding != null) { page.endTableEdit(); return }
+        if (w == null || page.document.figureByKey(w.key) != null) page.candidateAt(x, y)?.let { c -> page.selection = emptySet(); page.openTable(c); return }
         if (page.selection.isNotEmpty()) page.selection = emptySet()
         page.apparatus.pageTookCaret()
         page.dropCaret(x, y, true)

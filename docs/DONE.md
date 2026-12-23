@@ -63,6 +63,36 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Cursor position: move by a word, or by a character in typed text | the cursor's blade: back, on; arrow keys; tap | `TextTest.theBladeForTheCursor` |
 | Add an empty line above or below a line of writing, or take one away | the cursor's blade, lines | `TextTest.theBladeForTheCursor` |
 | Type with a keyboard | the cursor's blade, or text: type; a real keyboard just types | `TextTest.typing` |
+| Apparatus: a caliper reading in px, mm, cm or in, and a typed exact width | tap the reading; tools, **width** | `ToolsTest.aWidthIsTyped` |
+| Apparatus: arcs, circles, ruled lines, resizing, parking and folding away | the instrument itself; tools, **fold away** | `ToolsTest.foldAwayAndSnapping` |
+| Pivots: chained curves, gears with typed speeds, string ellipse | the instrument itself; tap a number to type its speed | `ToolsTest.aPivotsSpeedIsTyped` |
+| Practice lessons for the apparatus and pivots | tools, **lessons** | `ToolsTest.practiceWithTheInstruments` |
+| Euclid's constructions | tools, **lessons**; a card over the page's edge says each step | `ToolsTest.euclidsThreeEqualSides` |
+| Euclid's words, fading in on the figure | beside the figure while a construction is on | `ToolsTest.euclidsThreeEqualSides` |
+| Settling and turning in steps, all on or all off | tools, **snapping** (one pull) | `ToolsTest.foldAwayAndSnapping` |
+| Settle calipers on lines and edges: how near | tools, width | `ToolsTest.aWidthIsTyped` |
+| Cursor blinking and smallest height | tools, line, at the bottom | `ToolsTest.colourAndLine` |
+| Colour of new drawings | tools, **colour** | `ToolsTest.colourAndLine` |
+| Pen line width | tools, **line** | `ToolsTest.colourAndLine` |
+| Add and rename drawing layers | tools, **layers** | `ToolsTest.layersAreMadeNamedMovedHiddenLockedMergedAndDeleted` |
+| Hide, lock, reorder, merge or delete a drawing layer | tools, **layers** | `ToolsTest.layersAreMadeNamedMovedHiddenLockedMergedAndDeleted` |
+| Change a drawing's colour | the drawing's blade, colour | `ToolsTest.colourPlaceAndLayerOfADrawing` |
+| Turn or resize a drawing | two round handles on it; its blade, turn | `ToolsTest.turningAndSizing` |
+| Move a drawing to the front, to the back, or to another layer | its blade: place, layer | `ToolsTest.frontAndBack` |
+| Join drawings into one, or split them again | its blade, more | `ToolsTest.joinedAndSplit` |
+| Keep a picture or drawing where it was put, or in the line of text | its blade, place | `ToolsTest.colourPlaceAndLayerOfADrawing` |
+| Insert a picture, from a file or the clipboard, freely or under the calipers | insert, **picture** | `InsertTest.aCopiedPictureGoesInAndUnderTheCalipers`, `aPictureFromAFile` |
+| Create a table from lines you drew | insert, **table**, or just draw the lines and tap them | `InsertTest.drawnLinesBecomeATable`, `linesDrawnSlowlyInAnyOrderStillMakeOneTable` |
+| Add a missing line to a table | with the cursor in a cell: table, add a missing line | `InsertTest.drawnLinesBecomeATable` |
+| Rows and columns of a table: add or remove | with the cursor in a cell: table | `InsertTest.drawnLinesBecomeATable` |
+| Align a table column left, centre or right, or let it choose | with the cursor in a cell: table | `InsertTest.drawnLinesBecomeATable` |
+| A table beside the text or in it, wider or narrower, or back to a drawing | with the cursor in a cell: table | `InsertTest.drawnLinesBecomeATable` |
+| Link words or a drawing to a document, a heading, a file or a web address; edit, open or remove the link | insert, **link**; the blade, link | `InsertTest.wordsAreLinkedOpenedAndUnlinked`, `toAnAddressAHeadingAndAFile` |
+| Create a document from a link to it | link, a new page | `InsertTest.wordsAreLinkedOpenedAndUnlinked` |
+| Control on a page: slider, switch, check box, choice or readout, tied to a setting or a named value | insert, **control** | `InsertTest.aControlIsPlacedNamedSetMovedAndDeleted` |
+| Control on a page: rename, set its range, move, stretch, change layer or delete | hold it with a finger, then its blade; drag it, or the round handle at its end | `InsertTest.aControlIsPlacedNamedSetMovedAndDeleted` |
+| Check box items you can tick and untick | insert, **check box** (one pull), or text, list; tap the box | `InsertTest.checkBoxesAreMadeTickedAndTakenOff` |
+| Write a few words larger than the page shows them, then place them | insert, **write large** | `InsertTest.aFewWordsWrittenLarge` |
 
 Left- or right-handed: settings, **right hand / left hand** (`SettingsDrawerTest.theHandMovesTheRail`).
 
@@ -76,3 +106,10 @@ The apparatus and the pivots come off the rail and go back to it (`RailTest.theI
 ## Fixed: late dots and crosses
 - A dot put over a word already on the page joins it from as high as an i's dot goes (1.4 letters; it was 0.4, so most became items of their own). Tested by pen in `LateMarksTest`: heights, writing sizes, a whole line marked afterwards, and between two lines.
 - While the text cursor stands by a word, the pen over that word writes on it; a finger still moves and taps the cursor. Done through the layer's own `penIsPivots` question, so `ApparatusLayer.kt` is as it was. Drag the cursor with a finger there: a pen that starts over a word writes.
+
+## Fixed: a turned drawing
+- A drawing that was turned kept showing as it was until the page was next tidied. Drawings are now always shown from their own ink (`ToolsTest.turningAndSizing`).
+
+## Fixed: tables drawn row by row
+- Rows drawn first and columns after went in as separate drawings, and the lines jumped to the end of the text. Lines drawn with **draw** now stay where they were drawn, and a line that makes a table with loose ones already there gathers them, however long the pause (`InsertTest.linesDrawnSlowlyInAnyOrderStillMakeOneTable`).
+- A caliper width typed while the apparatus was a text cursor did nothing. It is put away first, then opens (`ToolsTest.aWidthIsTyped`).

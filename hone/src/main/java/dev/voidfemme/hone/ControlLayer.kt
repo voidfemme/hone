@@ -54,6 +54,14 @@ class ControlLayer(context: Context) : View(context) {
     /** A control that isn't bound to anything yet was tapped. */
     var onUnbound: ((Shown) -> Unit)? = null
 
+    /** A finger held still on a control: it is to be worked on. */
+    var onHold: ((Shown) -> Unit)? = null
+    private val held = Runnable {
+        val s = target ?: return@Runnable
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        finish(); onHold?.invoke(s)
+    }
+
     private val d = resources.displayMetrics.density
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
@@ -213,16 +221,17 @@ class ControlLayer(context: Context) : View(context) {
                     else -> Act.TAP
                 }
                 parent?.requestDisallowInterceptTouchEvent(true)
+                if (e.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS) postDelayed(held, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val s = target ?: return false
-                if (!moved && hypot(e.x - downX, e.y - downY) > slop) moved = true
+                val s = target ?: return true
+                if (!moved && hypot(e.x - downX, e.y - downY) > slop) { moved = true; removeCallbacks(held) }
                 if (moved && act == Act.SLIDE) slideTo(s, e.x, done = false)
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                val s = target ?: return false
+                val s = target ?: return true
                 when (act) {
                     // a tap on a slider jumps it there
                     Act.SLIDE -> slideTo(s, e.x, done = true)
@@ -242,6 +251,7 @@ class ControlLayer(context: Context) : View(context) {
     }
 
     private fun finish() {
+        removeCallbacks(held)
         target = null; act = Act.NONE; sliding = null
         invalidate()
     }

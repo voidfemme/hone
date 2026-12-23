@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
     private var feel: Feel? = null
     private val keys by lazy { TextKeys(page, ::refresh) }
     private val back = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else page.selection = emptySet() }
+        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (large.isOpen) large.close() else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else page.selection = emptySet() }
     }
 
     /** What the pen does. */
@@ -49,6 +49,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var blade: Blade
     private lateinit var blades: Blades
     private lateinit var typist: Typist
+    private lateinit var guide: Guide
+    private lateinit var words: FigureWords
+    private lateinit var handles: Handles
+    private lateinit var frame: ControlFrame
+    private lateinit var large: WriteLarge
+    private var wordsAt = Float.NaN
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +64,10 @@ class MainActivity : ComponentActivity() {
         feel = Feel(this, shell)
         fingers = PageFingers(this, page)
         page.surface.addView(fingers, FrameLayout.LayoutParams(-1, -1))
+        handles = Handles(this, page) { shell.strip.say(it) }
+        page.surface.addView(handles, FrameLayout.LayoutParams(-1, -1))
+        frame = ControlFrame(this, page)
+        page.surface.addView(frame, FrameLayout.LayoutParams(-1, -1))
 
         write = ModeKey(this, Sign.WRITE, "write", { use(Pen.WRITE) }, ::useBefore)
         draw = ModeKey(this, Sign.DRAW, "draw", { use(Pen.DRAW) }, ::useBefore, again = { once = true; shell.strip.say("Draws once, then writes again."); refresh() })
@@ -72,11 +82,16 @@ class MainActivity : ComponentActivity() {
         typist = Typist(this, page) { blades.cursorAsked = false; keepInView(); refresh() }
         blade = Blade(this, ::refresh)
         blades = Blades(page, blade, fingers, { drawer.shows != null }, ::type, ::tick, ::refresh)
-        fingers.settled = { blades.update() }
+        guide = Guide(this, page, ::refresh)
+        words = FigureWords(this, page).apply { area = ::pageArea; covered = ::overPage }
+        large = WriteLarge(this, page, ::refresh)
+        val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { large.open() }, ::refresh).pulls
+        val tools = ToolsDrawer(page, { drawer }, ::refresh).pulls
+        fingers.settled = { blades.askedNoMore(); blades.update(); moved() }
         fingers.cursorPut = { blades.cursorAsked = true; blades.update() }
         text = TextDrawer(page, ::type, ::refresh).pulls
-        val names = listOf(null, text, null, null, map, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
-        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist)
+        val names = listOf(tools, text, insert, null, map, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
+        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, large)
         // Android's back: the drawer goes in, then the selection goes, then the app
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -137,10 +152,32 @@ class MainActivity : ComponentActivity() {
             val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             c.setSystemBarsAppearance(if (light) bars else 0, bars)
         }
-        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null
+        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || large.isOpen || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null
         shell.refresh()
         blades.update()
+        fingers.still = page.chapter != null
+        guide.update(); large.follow()
         moved()
+    }
+
+    private fun pageArea() = page.surface.let { s -> android.graphics.RectF(s.left.toFloat(), s.top.toFloat(), s.right.toFloat(), s.bottom.toFloat()) }
+
+    /** What lies over the page now: the lesson's card, and the instruments. */
+    private fun overPage(): List<android.graphics.RectF> {
+        val d = resources.displayMetrics.density; val out = ArrayList<android.graphics.RectF>()
+        guide.covers.takeIf { !it.isEmpty }?.let { out.add(it.apply { offset(guide.left.toFloat(), guide.top.toFloat()) }) }
+        fun round(v: List<dev.voidfemme.hone.core.apparatus.Vec2>) = android.graphics.RectF(v.minOf { it.x } * d, v.minOf { it.y } * d, v.maxOf { it.x } * d, v.maxOf { it.y } * d)
+        val e = page.apparatus.engine
+        for (i in 0..1) out.add(round(e.barPolygon(i)))
+        out.add(round(listOf(e.pivot.value, e.kin.tip(e.currentPose()))).apply { inset(-12 * d, -12 * d) })
+        for (p in page.pivots.chain.pivots) out.add(round(listOf(p.centre.value, page.pivots.chain.tip(p))).apply { inset(-12 * d, -12 * d) })
+        return out
+    }
+
+    /** The one drawing that is selected has its handles, while nothing else is going on. */
+    private fun handle() {
+        val f = page.selection.singleOrNull()?.takeIf { drawer.shows == null && !fingers.choosing }?.let { page.document.figureByKey(it) }
+        handles.put(f, f?.let { g -> page.shownWords.firstOrNull { it.key in page.selection }?.box })
     }
 
     /** The page was drawn again: the few things that follow it, each redrawn only when it changed. */
@@ -148,7 +185,8 @@ class MainActivity : ComponentActivity() {
         if (!::drawer.isInitialized) return
         undo.quiet = !page.canUndo; redo.quiet = !page.canRedo
         if (titled !== page.document) { titled = page.document; shell.strip.title.text = page.title() }
-        blades.moved()
+        blades.moved(); handle(); frame.put(page.selectedControl?.takeIf { drawer.shows == null })
+        if (page.chapter != null && wordsAt != page.scrolled) { wordsAt = page.scrolled; words.update() }
         shell.invalidate()
     }
 
@@ -164,7 +202,12 @@ class MainActivity : ComponentActivity() {
         override fun shown() = moved()
         override fun busy(label: String?) { say(label ?: "") }
         override fun cursorHeld(at: android.graphics.PointF) { blades.cursorAsked = true; blades.update() }
-        override fun strokeDone() { blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
+        override fun chapterChanged() { if (::words.isInitialized) { refresh(); words.update() } }
+        override fun readingTapped() { drawer.close(); blades.askWidth() }
+        override fun speedTapped(p: dev.voidfemme.hone.core.apparatus.ChainPivot) { drawer.close(); blades.askSpeed(p) }
+        override fun unboundTapped(control: Long) { page.selectedControl = control; blade.open("sets") }
+        override fun foldedTapped() { say("Drag the apparatus onto the page.") }
+        override fun strokeDone() { page.selectedControl?.let { page.selectedControl = null }; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {

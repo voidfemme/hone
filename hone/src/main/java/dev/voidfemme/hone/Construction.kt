@@ -62,6 +62,9 @@ class Construction internal constructor(private val page: HonePage, private val 
         val at = page.apparatus.engine.bounds ?: return emptyList()
         return Passages.on(lesson.id, page.drawnShapes(without) ?: return emptyList(), at)
     }
+    /** The circles and lines that count here, where they are on the screen now, in the apparatus's dp. */
+    internal val drawn: Drawing? get() = aside?.let { page.drawnShapes(it) }
+
     private var passagesTold: List<String> = emptyList()
     private var passagesFor: Drawing? = null
 

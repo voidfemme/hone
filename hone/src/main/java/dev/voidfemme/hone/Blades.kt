@@ -3,15 +3,38 @@ package dev.voidfemme.hone
 import android.content.ClipboardManager
 import android.graphics.RectF
 import android.view.View
+import android.widget.LinearLayout
+import dev.voidfemme.hone.core.apparatus.Calipers
 import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.DocWord
+import dev.voidfemme.hone.core.HexColor
+import dev.voidfemme.hone.core.apparatus.LengthUnit
+import dev.voidfemme.hone.core.Tags
+import dev.voidfemme.hone.core.apparatus.ChainPivot
+import dev.voidfemme.hone.core.layerOf
+import dev.voidfemme.hone.core.layers
 
 /** Which blade is out, where, and what is on it. */
 class Blades(private val page: HonePage, private val blade: Blade, private val fingers: PageFingers, private val covered: () -> Boolean,
              private val type: () -> Unit, private val tick: () -> Unit, private val changed: () -> Unit) {
     private val c = page.activity
     private val text = TextKeys(page, changed)
-    enum class Kind { WORDS, DRAWINGS, BOTH, CURSOR, REWRITE }
+    private val tables = TableKeys(page, changed)
+    private fun link() = LinkKeys(page, page.selectedItems().mapTo(LinkedHashSet()) { it.id }) { blade.open(null); changed() }.views()
+    enum class Kind { WORDS, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, LINES, CONTROL }
+
+    /** Something is to be typed for the instrument: the calipers' width, or a pivot's speed. */
+    private var asked: Kind? = null
+    private var pivot: ChainPivot? = null
+    fun askWidth() { asked = Kind.WIDTH; ask() }
+    fun askSpeed(p: ChainPivot) { asked = Kind.SPEED; pivot = p; ask() }
+    private fun ask() {
+        update()
+        // ready to type at once
+        field?.let { f -> f.post { f.requestFocus(); f.selectAll(); c.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0) } }
+    }
+    /** Nothing more is to be typed. */
+    fun askedNoMore() { asked = null; pivot = null; field = null }
 
     /** The cursor was just put somewhere by a finger: its keys are wanted until writing goes on. */
     var cursorAsked = false
@@ -29,17 +52,26 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
         val kind = when {
             covered() || fingers.choosing -> null
             page.rewriting != null -> Kind.REWRITE
+            asked == Kind.WIDTH && page.caliperWidth().isEmpty() || asked == Kind.SPEED && page.pivots.chain.pivots.none { it === pivot } -> { askedNoMore(); null }
+            asked != null -> asked
+            page.tableEdit != null || page.tableAdding != null -> Kind.LINES
+            page.selectedControl != null -> Kind.CONTROL
             page.selection.isNotEmpty() -> { val w = words.isNotEmpty(); val f = figures.isNotEmpty(); if (w && f) Kind.BOTH else if (w) Kind.WORDS else if (f) Kind.DRAWINGS else null }
-            cursorAsked && page.cursor != null -> Kind.CURSOR
+            cursorAsked && page.cursor != null -> if (page.caretTable() != null) Kind.CELL else Kind.CURSOR
             else -> null
         }
         if (page.selection.isNotEmpty() || !page.hasCaret) cursorAsked = false
         if (kind == null) return blade.hide()
-        blade.show(kind, page.selection, above = kind == Kind.CURSOR || kind == Kind.REWRITE) { when (kind) {
+        blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
             Kind.WORDS, Kind.BOTH -> wordKeys()
             Kind.DRAWINGS -> drawingKeys()
             Kind.CURSOR -> cursorKeys()
+            Kind.CELL -> listOf(BladeKey("table", part = tables::part)) + cursorKeys()
+            Kind.LINES -> tables.lineKeys()
+            Kind.CONTROL -> ControlKeys(page, changed).keys()
             Kind.REWRITE -> rewriteKeys()
+            Kind.WIDTH -> widthKeys()
+            Kind.SPEED -> speedKeys()
         } }
         moved()
     }
@@ -48,12 +80,23 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     fun moved() {
         when (blade.kind) {
             null -> if (cursorAsked && page.cursor != null) update()   // the cursor is laid out now
-            Kind.CURSOR -> page.cursor?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
+            Kind.LINES -> (page.tableEdit?.let { page.candidateRect(it) } ?: page.tableAdding?.let { page.tableRect(it) })?.let { blade.at(it) }
+            Kind.CONTROL -> page.selectedControl?.let { page.controlRect(it) }?.let { blade.at(it) }
+            Kind.CURSOR, Kind.CELL -> page.cursor?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
+            Kind.WIDTH, Kind.SPEED -> {
+                val a = page.apparatus; val d = c.resources.displayMetrics.density
+                val on = if (asked == Kind.WIDTH) a.engine.currentPose().let { listOf(a.engine.readingSpot(it, 30f, 8f)?.at ?: it.pivot) }
+                    else pivot?.let { p -> page.pivots.chain.let { listOf(it.numberAt(p), p.centre.value, it.tip(p)) } } ?: return
+                val r = Ui.dp(c, 20f)
+                blade.at(RectF(on.minOf { it.x } * d - r, on.minOf { it.y } * d - r, on.maxOf { it.x } * d + r, on.maxOf { it.y } * d + r).apply { offset(-page.surface.left.toFloat(), -page.surface.top.toFloat()) })
+            }
             Kind.REWRITE -> blade.at(RectF(rewriteAt).apply { offset(0f, -page.scrolled) })
             else -> {
                 val r = RectF()
                 for (w in page.shownWords) if (w.key in page.selection) { if (r.isEmpty) r.set(w.box) else r.union(w.box) }
                 if (r.isEmpty) return
+                // room for a drawing's two handles
+                if (blade.kind == Kind.DRAWINGS) r.inset(0f, -Ui.dp(c, 44f))
                 blade.at(r); rewriteAt = RectF(r).apply { offset(0f, page.scrolled) }
             }
         }
@@ -67,7 +110,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
 
     private fun wordKeys(): List<BladeKey> = listOf(copy(), cut(), delete()) + text.marks().map { v -> BladeKey("", view = { v }) } + listOf(
         BladeKey("ink", part = { listOf(keysOf(text.inks())) }), BladeKey("mark", part = { listOf(keysOf(text.highlights())) }),
-        BladeKey("word", part = ::word), BladeKey("more", part = ::more))
+        BladeKey("link", part = ::link), BladeKey("word", part = ::word), BladeKey("more", part = ::more))
 
     private fun said(ws: List<DocWord>) = ws.joinToString(" ") { it.text?.text ?: "" }.trim()
 
@@ -117,7 +160,70 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
 
     // ---------------------------------------------------------------- drawings
 
-    private fun drawingKeys(): List<BladeKey> = listOf(copy(), cut(), delete(), BladeKey("more", part = { listOf(keysOf(size() + text.key("select all") { page.selectAll(); changed() })) }))
+    private fun drawingKeys(): List<BladeKey> = listOf(copy(), cut(), delete(),
+        BladeKey("colour", part = ::colour), BladeKey("turn", part = ::turn), BladeKey("place", part = ::place), BladeKey("layer", part = ::layer), BladeKey("link", part = ::link),
+        BladeKey("more", part = { listOf(keysOf(size() + text.key("select all") { page.selectAll(); changed() }),
+            keysOf(listOf(text.key("join into one", "join the drawings into one") { if (figures.size < 2) page.host.say("Select two or more drawings to join them.") else page.joinDrawings(figures); changed() },
+                text.key("split", "split into its drawings") { figures.singleOrNull()?.let { page.splitDrawing(it) } ?: page.host.say("Select one drawing to split it."); changed() }))) }))
+
+    private fun inkOf(f: DocFigure): Set<Int?> = f.strokes.filter { it.tags[Tags.KIND] != Tags.PICTURE }.mapTo(HashSet()) { it.tags[Tags.INK]?.toIntOrNull() }
+    private fun colour(): List<View> {
+        fun lit(v: Int?) = figures.isNotEmpty() && figures.all { inkOf(it) == setOf(v) }
+        return listOf(keysOf(HonePage.INKS.map { (v, name) -> InkKey(c, name.lowercase(), "drawing: ${name.lowercase()}", { v ?: Ui.theme.doodleInk }, { lit(v) }) { page.colourFigures(figures, v); changed() } }),
+            ColourRow(c, "another", { figures.firstOrNull()?.let { inkOf(it).firstOrNull() } ?: Ui.theme.doodleInk }) { page.colourFigures(figures, HexColor.withAlpha(it, 0xff)); changed() })
+    }
+
+    /** Turning and sizing by keys and by figures; the two handles on the drawing do the same by hand. */
+    private fun turn(): List<View> {
+        if (figures.size != 1) return listOf(Parts.note(c, "Select one drawing to turn it."))
+        fun by(a: Double) { figures.singleOrNull()?.let { page.rotateFigure(it, a) }; changed() }
+        fun typed(name: String, get: () -> String, set: (Double) -> String?) = LinearLayout(c).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(Parts.words(c, name.shown()), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(FieldRow(c, name, get, { v -> val n = v.trimEnd('%', '°', ' ').toDoubleOrNull(); (if (n == null) "a number" else set(n)).also { if (it != null) page.host.say("That wants $it.") } }, numbers = true), LinearLayout.LayoutParams(Parts.px(c, 88f), -2))
+        }
+        return listOf(
+            keysOf(listOf(text.key("quarter left", "turn a quarter left") { by(-90.0) }, text.key("quarter right", "turn a quarter right") { by(90.0) },
+                text.key("15° left", "turn 15 degrees left") { by(-15.0) }, text.key("15° right", "turn 15 degrees right") { by(15.0) })),
+            typed("turn by, degrees", { "0" }) { by(it); null },
+            typed("size, percent", { figures.firstOrNull()?.let { Math.round(it.scale * 100).toString() } ?: "" }) { n ->
+                if (n !in 20.0..500.0) "a number from 20 to 500" else { figures.singleOrNull()?.let { page.growFigure(it, n / 100 / it.scale) }; changed(); null } })
+    }
+
+    private fun boxes() = figures.mapNotNull { page.document.boxOf(it.id) }
+    private fun place(): List<View> {
+        val held = { page.document.let { d -> figures.mapNotNull { f -> d.boxOf(f.id)?.id } } }
+        return listOf(
+            keysOf(listOf(text.key("to the front", "in front of the others") { page.toFront(held()); changed() }, text.key("to the back", "behind the others") { page.toBack(held()); changed() })),
+            keysOf(listOf(text.key("stays where it is", lit = { figures.isNotEmpty() && figures.all { page.document.boxOf(it.id) != null } }) { inLine(false) },
+                text.key("in the line of text", lit = { figures.isNotEmpty() && figures.all { page.document.boxOf(it.id) == null } }) { inLine(true) })),
+            SwitchRow(c, "text goes round it", "off: the text runs under it", { boxes().let { b -> b.isNotEmpty() && b.all { it.wrapText } } }) { on ->
+                if (boxes().isEmpty()) page.host.say("A drawing in the line of text has the text round it already.") else boxes().forEach { page.wrapText(it, on) }; changed() })
+    }
+    /** What is selected stays selected, wherever it goes. */
+    private fun inLine(on: Boolean) { val keep = page.selection; figures.forEach { page.inLine(it, on) }; page.selection = keep; changed() }
+
+    private fun layer(): List<View> {
+        val d = page.document
+        return listOf(Parts.note(c, "Move it to").apply { setPadding(0, Parts.px(c, 8f), 0, 0) }, keysOf(d.layers.reversed().map { l ->
+            text.key(l.name, "to layer: ${l.name}", { figures.isNotEmpty() && figures.all { page.document.layerOf(it.id) == l.id } }) { val keep = page.selection; page.moveSelectionToLayer(figures, l.id); page.selection = keep; changed() } }))
+    }
+
+    // ---------------------------------------------------------------- the instrument's figures
+
+    private var field: FieldRow? = null
+    private fun typed(name: String, get: () -> String, set: (String) -> String?) = BladeKey("", view = {
+        FieldRow(c, name, get, { v -> set(v).also { if (it != null) page.host.say(it) } }).also { ApparatusLayer.keepOwnCursor(it); it.minWidth = Parts.px(c, 104f); it.setPadding(Parts.px(c, 12f), 0, 0, 0); field = it } })
+    private fun close() = key("done") { askedNoMore() }
+    private fun widthKeys(): List<BladeKey> = listOf(typed("calipers' width", { page.caliperWidth() }, ::setWidth)) +
+        LengthUnit.entries.map { u -> val n = u.label; key(n, "read in $n", { page.caliperUnit == u }) { page.caliperUnit = u } } + close()
+    private fun setWidth(v: String) = if (page.setCaliperWidth(v)) null else "A width is a number, with px, mm, cm or in after it."
+
+    private fun speedKeys(): List<BladeKey> {
+        fun put(v: String) = pivot?.let { if (page.setSpeed(it, v)) null else "A speed is a number or a fraction from 1/100 to 100, with a minus to turn the other way." }
+        return listOf(typed("this pivot's speed", { pivot?.let { (if (it.reverse) "-" else "+") + it.speed.label }.orEmpty() }, ::put)) +
+            listOf("1", "2", "3", "1/2", "2/3").map { v -> key(v, "speed $v") { put(v) } } + key("other way", "turn the other way") { pivot?.let { put((if (it.reverse) "+" else "-") + it.speed.label) } } + close()
+    }
 
     // ---------------------------------------------------------------- the cursor
 

@@ -295,6 +295,13 @@ class Prefs(context: Context) {
 
     /** How far a construction chapter has got, as [Construction] keeps it. */
     fun chapter(id: String): String? = sp.getString("chapter.$id", null)
+    /** The practice lessons' steps done, and how close the closest try came. */
+    var lessonsDone: String?
+        get() = sp.getString("lessons.done", null)
+        set(v) = sp.edit().putString("lessons.done", v).apply()
+    var lessonsBest: String?
+        get() = sp.getString("lessons.best", null)
+        set(v) = sp.edit().putString("lessons.best", v).apply()
     fun setChapter(id: String, v: String) = sp.edit().putString("chapter.$id", v).apply()
 
     /** How near, dp, the calipers' red tips settle on lines and guides; 0 is off. */
