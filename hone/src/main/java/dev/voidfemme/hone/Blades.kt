@@ -8,6 +8,7 @@ import dev.voidfemme.hone.core.apparatus.Calipers
 import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.DocWord
 import dev.voidfemme.hone.core.HexColor
+import dev.voidfemme.hone.core.frameOf
 import dev.voidfemme.hone.core.apparatus.LengthUnit
 import dev.voidfemme.hone.core.Tags
 import dev.voidfemme.hone.core.apparatus.ChainPivot
@@ -153,6 +154,10 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
         return listOf(
             keysOf(size() + text.key("select all") { page.selectAll(); changed() }),
             keysOf(text.rest() + text.paragraph()),
+            if (page.document.meta.page == null) keysOf(emptyList()) else keysOf(listOf(
+                text.key("the whole box", "select the whole box of text") { first()?.let { page.document.frameOf(it) }?.let { page.selectFrame(it.id) }; changed() },
+                text.key("box wider") { first()?.let { page.widenFrame(it, 2.0) }; changed() }, text.key("box narrower") { first()?.let { page.widenFrame(it, -2.0) }; changed() },
+                text.key("margin to margin", "box from margin to margin") { first()?.let { page.frameToMargins(it) }; changed() })),
             keysOf(listOf(text.key("new paragraph here", "start a new paragraph here") { first()?.let { page.startParagraph(it) }; changed() },
                 text.key("join the paragraph above", "join to the paragraph above") { first()?.let { page.joinParagraph(it) }; changed() })),
             keysOf(HonePage.WRAPS.map { (a, b) -> text.key("$a $b", "wrap in $a $b") { page.wrapSelection(words, a, b) } } + text.key("unwrap", "take the brackets off") { page.unwrapSelection(words); changed() }))

@@ -198,6 +198,8 @@ class SwitchRow(context: Context, name: String, about: String, private val get: 
 @SuppressLint("ViewConstructor", "AppCompatCustomView")
 open class FieldRow(context: Context, name: String, private val get: () -> String, private val set: (String) -> String?, numbers: Boolean = false) : EditText(context), Follows {
     private val p = Paint()
+    /** What is typed stays when the field is left; whoever made it reads it. */
+    var keeps = false
 
     init {
         contentDescription = name
@@ -219,7 +221,7 @@ open class FieldRow(context: Context, name: String, private val get: () -> Strin
     }
 
     /** What is typed goes in; something that can't be is put back as it was (the reason is said). */
-    private fun putIn() { if (text.toString() != get()) set(text.toString().trim()); setText(get()) }
+    private fun putIn() { if (keeps) return; if (text.toString() != get()) set(text.toString().trim()); setText(get()) }
 
     private fun finish() {
         putIn()
@@ -234,7 +236,7 @@ open class FieldRow(context: Context, name: String, private val get: () -> Strin
 
     override fun follow() {
         typeface = Ui.sans; setTextColor(Ui.theme.text)
-        if (!isFocused && text.toString() != get()) setText(get())
+        if (!keeps && !isFocused && text.toString() != get()) setText(get())
     }
 
     override fun onDraw(c: Canvas) {

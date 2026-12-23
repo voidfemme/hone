@@ -3841,6 +3841,31 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         return f
     }
 
+    /** A copy handed to another app. */
+    fun share(how: Export) {
+        val f = export(how)
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, activity.packageName + ".files", f)
+        val mime = mimeOf(how)
+        activity.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TITLE, f.name)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = android.content.ClipData.newRawUri(null, uri) }, doc.title()))
+    }
+    private fun mimeOf(how: Export) = when (how) { Export.MARKDOWN -> "text/markdown"; Export.TEXT -> "text/plain"; Export.SVG -> "image/svg+xml" }
+
+    private var copyToSave: java.io.File? = null
+    private val saveCopyFile = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val f = copyToSave; copyToSave = null
+        val uri = chosen(r)
+        if (f != null && uri != null) runCatching { activity.contentResolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: error("no stream") }
+            .onSuccess { say("Saved ${f.name}") }.onFailure { say("Couldn't write it there") }
+    }
+
+    /** A copy saved in a place you choose. */
+    fun saveCopy(how: Export) {
+        val f = export(how); copyToSave = f
+        // with nowhere to choose, the copy in the app's own folder is what there is, and where that is has been said
+        runCatching { saveCopyFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mimeOf(how)).putExtra(Intent.EXTRA_TITLE, f.name)) }
+    }
+
     /** The pages at their size as a PDF, to a place you choose. Only for a document on paper. */
     fun exportPdf() {
         val d = forExport()

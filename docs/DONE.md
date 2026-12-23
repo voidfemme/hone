@@ -93,6 +93,23 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Control on a page: rename, set its range, move, stretch, change layer or delete | hold it with a finger, then its blade; drag it, or the round handle at its end | `InsertTest.aControlIsPlacedNamedSetMovedAndDeleted` |
 | Check box items you can tick and untick | insert, **check box** (one pull), or text, list; tap the box | `InsertTest.checkBoxesAreMadeTickedAndTakenOff` |
 | Write a few words larger than the page shows them, then place them | insert, **write large** | `InsertTest.aFewWordsWrittenLarge` |
+| Find a word in this document, with or without matching capitals, and step through matches | page, **find** (one pull); Ctrl+F | `PageDrawerTest.findsStepsAndReplaces` |
+| Replace a found word with typed text or copied handwriting, once or everywhere | page, **find** | `PageDrawerTest.findsStepsAndReplaces`, `replacesWithCopiedHandwriting` |
+| Go to a heading in this document | page, **headings** | `PageDrawerTest.goesToAHeading` |
+| Change the title of a document | page, **title, tags** | `PageDrawerTest.titleTagsAndNotes` |
+| Tags on a document: write them or type them, change or remove them | page, **title, tags** | `PageDrawerTest.titleTagsAndNotes` |
+| Notes about a document | page, **title, tags** | `PageDrawerTest.titleTagsAndNotes` |
+| See handwriting as written or tidied, or as written for a moment | page, **as written** (one pull); history, hold as written | `PageDrawerTest.asWrittenHistoryAndCare` |
+| Document history: save a checkpoint, open a copy of one, restore one | page, **history** | `PageDrawerTest.asWrittenHistoryAndCare` |
+| Replay the writing of a page | page, history | `PageDrawerTest.asWrittenHistoryAndCare` |
+| Tidy stray dots and marks | page, history | `PageDrawerTest.asWrittenHistoryAndCare` |
+| Paper mode with a size, orientation, margin and letter size, or a page that flows without end | page, **paper** | `PageDrawerTest.onPaperAndMeasured` |
+| Add your own paper sizes | page, paper | `PageDrawerTest.onPaperAndMeasured` |
+| Box of text on paper: select it whole, set its width, or fit it to the margins | on paper: the blade, more | `PageDrawerTest.onPaperAndMeasured` |
+| Text width, margins, line spacing, paragraph gap, first line indent | page, paper | `PageDrawerTest.onPaperAndMeasured` |
+| Ruled lines, and a grid that words and sums line up on, with or without its squares | page, paper | `PageDrawerTest.onPaperAndMeasured` |
+| Export a document as Markdown, plain text, SVG or PDF | page, **export** | `PageDrawerTest.copiesToTakeElsewhere` |
+| Share or save an exported document | page, export | `PageDrawerTest.copiesToTakeElsewhere` |
 
 Left- or right-handed: settings, **right hand / left hand** (`SettingsDrawerTest.theHandMovesTheRail`).
 

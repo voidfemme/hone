@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
     private var feel: Feel? = null
     private val keys by lazy { TextKeys(page, ::refresh) }
     private val back = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (large.isOpen) large.close() else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else page.selection = emptySet() }
+        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else page.selection = emptySet() }
     }
 
     /** What the pen does. */
@@ -54,6 +54,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var handles: Handles
     private lateinit var frame: ControlFrame
     private lateinit var large: WriteLarge
+    private lateinit var finder: FindBar
+    private val lows get() = listOf(large, finder)
     private var wordsAt = Float.NaN
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,13 +87,15 @@ class MainActivity : ComponentActivity() {
         guide = Guide(this, page, ::refresh)
         words = FigureWords(this, page).apply { area = ::pageArea; covered = ::overPage }
         large = WriteLarge(this, page, ::refresh)
-        val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { large.open() }, ::refresh).pulls
+        finder = FindBar(this, page, ::refresh)
+        val about = PageDrawer(page, { drawer }, ::find, ::refresh).pulls
+        val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { finder.close(); large.open() }, ::refresh).pulls
         val tools = ToolsDrawer(page, { drawer }, ::refresh).pulls
         fingers.settled = { blades.askedNoMore(); blades.update(); moved() }
         fingers.cursorPut = { blades.cursorAsked = true; blades.update() }
         text = TextDrawer(page, ::type, ::refresh).pulls
-        val names = listOf(tools, text, insert, null, map, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
-        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, large)
+        val names = listOf(tools, text, insert, about, map, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
+        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, lows)
         // Android's back: the drawer goes in, then the selection goes, then the app
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -115,6 +119,8 @@ class MainActivity : ComponentActivity() {
         val m = if (p == Pen.DRAW) HonePage.Mode.DOODLE else HonePage.Mode.PEN
         if (page.mode != m) page.setMode(m) else refresh()
     }
+
+    private fun find() { drawer.close(); large.close(); finder.open() }
 
     private fun useBefore() = use(before)
 
@@ -152,11 +158,11 @@ class MainActivity : ComponentActivity() {
             val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             c.setSystemBarsAppearance(if (light) bars else 0, bars)
         }
-        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || large.isOpen || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null
+        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null
         shell.refresh()
         blades.update()
         fingers.still = page.chapter != null
-        guide.update(); large.follow()
+        guide.update(); lows.forEach { it.follow() }
         moved()
     }
 
@@ -221,6 +227,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_B -> { keys.setBold(); return true }
             KeyEvent.KEYCODE_I -> { keys.setItalic(); return true }
             KeyEvent.KEYCODE_U -> { keys.setUnderline(); return true }
+            KeyEvent.KEYCODE_F -> { find(); return true }
             KeyEvent.KEYCODE_O -> { drawer.show(map, 2); return true }
             KeyEvent.KEYCODE_PAGE_UP -> { page.stepDoc(-1); return true }
             KeyEvent.KEYCODE_PAGE_DOWN -> { page.stepDoc(1); return true }

@@ -31,7 +31,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     private lateinit var blade: Blade
     private lateinit var typist: View
     private lateinit var guide: Guide
-    private lateinit var large: View
+    private var lows: List<Low> = emptyList()
     private lateinit var words: FigureWords
 
     /**
@@ -58,15 +58,15 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     init { setWillNotDraw(false); clipChildren = false }
 
     /** Puts everything on, back to front. */
-    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View, guide: Guide, words: FigureWords, large: View) {
-        this.blade = blade; this.typist = typist; this.guide = guide; this.words = words; this.large = large
+    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View, guide: Guide, words: FigureWords, lows: List<Low>) {
+        this.blade = blade; this.typist = typist; this.guide = guide; this.words = words; this.lows = lows
         addView(typist)
         addView(page.surface)
         addView(strip)
         addView(home); addView(supply)
         for (k in rail) { slots.add(k); if (k != null) { keys.add(k); addView(k) } }
         for (n in names) { nameSlots.add(n); if (n != null) { this.names.add(n); addView(n) } }
-        addView(guide); addView(large); addView(words)
+        addView(guide); for (x in lows) addView(x); addView(words)
         addView(page.pivots); addView(page.apparatus)
         addView(blade)
         this.drawer = drawer; addView(drawer)
@@ -123,7 +123,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         if (mirrored) put(drawer, pageR - rule - wide, top, pageR - rule, low) else put(drawer, pageL + rule, top, pageL + rule + wide, low)
         blade.mirrored = mirrored; blade.covered = drawer.covered
         put(blade, pageL + rule, top, pageR - rule, low); put(typist, pageL + rule, top, pageL + rule + 1, top + 1)
-        put(guide, pageL + rule, top, pageR - rule, low); put(large, pageL + rule, top, pageR - rule, low)
+        put(guide, pageL + rule, top, pageR - rule, low); for (x in lows) { x.covered = drawer.covered; put(x, pageL + rule, top, pageR - rule, low) }
         put(words, 0, 0, w, h)
         put(page.pivots, 0, 0, w, h); put(page.apparatus, 0, 0, w, h)
     }

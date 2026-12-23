@@ -9,7 +9,6 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import dev.voidfemme.hone.core.Binding
@@ -228,7 +227,7 @@ class ControlFrame(context: Context, private val page: HonePage) : View(context)
 
 /** A place to write in with the pen, larger than the page: the ink, over the two lines that letters stand between. */
 @SuppressLint("ViewConstructor")
-class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private val changed: () -> Unit = {}) : FrameLayout(context) {
+class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private val changed: () -> Unit = {}) : FrameLayout(context), Follows {
     private val ink = InkCanvas.backends[prefs.backend.coerceIn(0, InkCanvas.backends.lastIndex)].second(context)
     private val p = Paint()
     /** One letter's height here, px, and the line they stand on. */
@@ -243,10 +242,17 @@ class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private v
         addView(ink.view, LayoutParams(-1, -1))
     }
     fun width(px: Float) { ink.strokeWidth = px }
-    fun follow() { ink.color = Ui.theme.ink; invalidate() }
+    override fun follow() { ink.color = Ui.theme.ink; invalidate() }
+    /** With a height of its own, [dp], wherever it is put. */
+    fun tall(dp: Float): View = LinearLayout(context).also { it.addView(this, LinearLayout.LayoutParams(-1, Parts.px(context, dp))) }
     fun back() { ink.setStrokes(ink.strokes.dropLast(1)); changed() }
     fun clear() { ink.setStrokes(emptyList()); changed() }
-    fun release() = ink.release()
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); ink.release() }
+    /** What holds it doesn't scroll while the pen writes. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) parent.requestDisallowInterceptTouchEvent(true)
+        return super.dispatchTouchEvent(e)
+    }
 
     override fun onDraw(c: Canvas) {
         c.drawColor(HexColor.withAlpha(Ui.theme.page, 0xff))
@@ -258,25 +264,14 @@ class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private v
 
 /** **write large**: a few words in a large hand at the foot of the page, which then go in at the cursor in the page's own size. */
 @SuppressLint("ViewConstructor")
-class WriteLarge(context: Context, private val page: HonePage, private val changed: () -> Unit) : ViewGroup(context) {
-    private var card: LinearLayout? = null
+class WriteLarge(context: Context, private val page: HonePage, changed: () -> Unit) : Low(context, changed) {
     private var pad: Pad? = null
-    val isOpen get() = card != null
 
-    fun open() {
-        if (isOpen) return
-        val pad = Pad(context, page.settings, LETTER)
-        this.pad = pad
-        card = object : LinearLayout(context) {
-            private val p = Paint()
-            override fun dispatchDraw(c: Canvas) { super.dispatchDraw(c); p.color = Ui.theme.text; c.drawRect(0f, 0f, width.toFloat(), Ui.heavy(context).toFloat(), p) }
-        }.apply {
-            orientation = LinearLayout.VERTICAL; isClickable = true; setPadding(0, Ui.heavy(context), 0, 0)
-            addView(Parts.keys(context, listOf(WordKey(context, "put it in", "put it in the page") { putIn() }, WordKey(context, "take back", "take the last stroke back") { pad.back() },
-                WordKey(context, "clear", "clear what is written") { pad.clear() }, WordKey(context, "done", "done writing large") { putIn(); close() })))
-            addView(pad, LinearLayout.LayoutParams(-1, Parts.px(context, 208f)))
-        }
-        addView(card); follow(); changed()
+    override fun make(card: LinearLayout) {
+        val pad = Pad(context, page.settings, LETTER); this.pad = pad
+        card.addView(Parts.keys(context, listOf(WordKey(context, "put it in", "put it in the page") { putIn() }, WordKey(context, "take back", "take the last stroke back") { pad.back() },
+            WordKey(context, "clear", "clear what is written") { pad.clear() }, WordKey(context, "done", "done writing large") { putIn(); close() })))
+        card.addView(pad, LinearLayout.LayoutParams(-1, Parts.px(context, 208f)))
     }
 
     private fun scale() = page.letterPx / (pad?.letter ?: 1f)
@@ -292,19 +287,7 @@ class WriteLarge(context: Context, private val page: HonePage, private val chang
         pad.clear(); changed()
     }
 
-    fun close() { val c = card ?: return; card = null; pad?.release(); pad = null; removeView(c); changed() }
-
-    fun follow() {
-        val c = card ?: return
-        c.setBackgroundColor(HexColor.withAlpha(Ui.theme.surface, 0xff)); pad?.follow(); pad?.width(Ui.dp(context, page.settings.strokeWidthDp) / scale())
-        fun walk(v: View) { if (v is Follows) v.follow(); if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
-        walk(c)
-    }
-
-    override fun onMeasure(w: Int, h: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
-        card?.measure(MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.AT_MOST))
-    }
-    override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) { card?.let { it.layout(0, b - t - it.measuredHeight, r - l, b - t) } }
+    override fun close() { super.close(); pad = null }
+    override fun follow() { super.follow(); pad?.width(Ui.dp(context, page.settings.strokeWidthDp) / scale()) }
     private companion object { const val LETTER = 48f }
 }
