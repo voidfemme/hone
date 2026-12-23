@@ -21,14 +21,17 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private val c = page.activity
     private val text = TextKeys(page, changed)
     private val tables = TableKeys(page, changed)
+    private val machine = MachineKeys(page, tick, { askedNoMore() }, changed)
     private fun link() = LinkKeys(page, page.selectedItems().mapTo(LinkedHashSet()) { it.id }) { blade.open(null); changed() }.views()
-    enum class Kind { WORDS, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, LINES, CONTROL, READ, KEPT }
+    enum class Kind { WORDS, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, MACHINE, SHELF, LINES, CONTROL, READ, KEPT }
 
     /** Something is to be typed for the instrument: the calipers' width, or a pivot's speed. */
     private var asked: Kind? = null
     private var pivot: ChainPivot? = null
     fun askWidth() { asked = Kind.WIDTH; ask() }
     fun askSpeed(p: ChainPivot) { asked = Kind.SPEED; pivot = p; ask() }
+    /** The keys of a folded chain on the page, or (null) of the ones on the rail. */
+    fun askMachine(p: ChainPivot?) { if (asked == Kind.MACHINE && pivot !== p) blade.hide(); asked = if (p == null) Kind.SHELF else Kind.MACHINE; pivot = p; update() }
     private fun ask() {
         update()
         // ready to type at once
@@ -53,7 +56,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
         val kind = when {
             covered() || fingers.choosing -> null
             page.rewriting != null -> Kind.REWRITE
-            asked == Kind.WIDTH && page.caliperWidth().isEmpty() || asked == Kind.SPEED && page.pivots.chain.pivots.none { it === pivot } -> { askedNoMore(); null }
+            asked == Kind.WIDTH && page.caliperWidth().isEmpty() || (asked == Kind.SPEED || asked == Kind.MACHINE) && page.pivots.chain.pivots.none { it === pivot } || asked == Kind.MACHINE && pivot?.machine == null || asked == Kind.SHELF && !page.trials.shelfShown -> { askedNoMore(); null }
             asked != null -> asked
             page.tableEdit != null || page.tableAdding != null -> Kind.LINES
             page.selectedControl != null -> Kind.CONTROL
@@ -75,6 +78,8 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.READ, Kind.KEPT -> ReadKeys(page, changed).keys()
             Kind.WIDTH -> widthKeys()
             Kind.SPEED -> speedKeys()
+            Kind.MACHINE -> pivot?.let { machine.placed(it) }.orEmpty()
+            Kind.SHELF -> machine.shelf()
         } }
         moved()
     }
@@ -87,10 +92,11 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.CONTROL -> page.selectedControl?.let { page.controlRect(it) }?.let { blade.at(it) }
             Kind.READ, Kind.KEPT -> page.read()?.let { r -> blade.at(readBox(page, r.locus).apply { if (r.key == "legs") inset(0f, -Ui.dp(this@Blades.c, 64f)) }) }
             Kind.CURSOR, Kind.CELL -> page.cursor?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
-            Kind.WIDTH, Kind.SPEED -> {
+            Kind.SHELF -> page.shelfRect()?.let { blade.at(RectF(0f, it.top - page.surface.top, 1f, it.bottom - page.surface.top)) }
+            Kind.WIDTH, Kind.SPEED, Kind.MACHINE -> {
                 val a = page.apparatus; val d = c.resources.displayMetrics.density
                 val on = if (asked == Kind.WIDTH) a.engine.currentPose().let { listOf(a.engine.readingSpot(it, 30f, 8f)?.at ?: it.pivot) }
-                    else pivot?.let { p -> page.pivots.chain.let { listOf(it.numberAt(p), p.centre.value, it.tip(p)) } } ?: return
+                    else pivot?.let { p -> page.pivots.chain.let { listOf(it.numberAt(p), p.centre.value, it.tip(p)) } + (if (asked == Kind.MACHINE) page.trials.machines.reach(p) else emptyList()) } ?: return
                 val r = Ui.dp(c, 20f)
                 blade.at(RectF(on.minOf { it.x } * d - r, on.minOf { it.y } * d - r, on.maxOf { it.x } * d + r, on.maxOf { it.y } * d + r).apply { offset(-page.surface.left.toFloat(), -page.surface.top.toFloat()) })
             }
@@ -168,7 +174,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
 
     // ---------------------------------------------------------------- drawings
 
-    private fun drawingKeys(): List<BladeKey> = listOf(copy(), cut(), delete(),
+    private fun drawingKeys(): List<BladeKey> = (if (page.settings.tries(Trial.INK)) listOf(key("make pivots", "make pivots that draw this") { if (!page.trials.machines.ofInk(page.selectedLines())) page.host.say("Select one line whose ends meet, such as a loop or an outline.") }) else emptyList()) + listOf(copy(), cut(), delete(),
         BladeKey("colour", part = ::colour), BladeKey("turn", part = ::turn), BladeKey("place", part = ::place), BladeKey("layer", part = ::layer), BladeKey("link", part = ::link),
         BladeKey("more", part = { listOf(keysOf(size() + text.key("select all") { page.selectAll(); changed() }),
             keysOf(listOf(text.key("join into one", "join the drawings into one") { if (figures.size < 2) page.host.say("Select two or more drawings to join them.") else page.joinDrawings(figures); changed() },

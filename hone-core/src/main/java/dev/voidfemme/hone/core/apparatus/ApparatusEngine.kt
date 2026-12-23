@@ -699,6 +699,27 @@ class ApparatusEngine {
         }
     }
 
+    /** To [p] from wherever it is, gliding, for the instruments' undo. As the cursor it swings back as it does when it was lent. */
+    fun glideTo(p: Place) {
+        if (bounds == null || p.kind == Place.Kind.CURSOR) return
+        if (mode == Mode.CURSOR) { returnTo(p); return }
+        drag = null
+        if (p.kind == Place.Kind.STORED) { goHome(); return }
+        for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
+        val pose = lengthsNow(p)
+        for ((i, bar) in bars.withIndex()) bar.ext.target = pose.ext(i)
+        triExt.target = pose.triExt; angle.target = pose.angle; triAngle.target = pose.triAngle
+        scale.target = p.scale
+        if (p.kind == Place.Kind.PARKED) {
+            mode = Mode.A; unfold.target = 0f
+            pivot.target = clampInside(pose.pivot, restPose(pose.pivot))
+        } else {
+            unfold.target = 1f
+            pivot.target = returnPivot(p)
+            settleAt(p)
+        }
+    }
+
     /** The saved pose's lengths, rescaled if the apparatus has been resized since (storage changed size). */
     private fun lengthsNow(p: Place): Pose {
         val r = kin.dims.scale / p.dimsScale

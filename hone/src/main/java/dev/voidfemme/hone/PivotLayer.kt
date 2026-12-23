@@ -95,6 +95,24 @@ class PivotLayer(context: Context) : View(context) {
 
     /** Drawn over the pieces, in dp: where experiments show themselves. Null: nothing. */
     var over: ((Canvas) -> Unit)? = null
+    /** Follows what a hand does with a piece, for experiments. */
+    interface Hand {
+        fun began(d: PivotChain.Drag?)
+        fun moved(d: PivotChain.Drag, at: Vec2)
+        fun lifted()
+    }
+    var hand: Hand? = null
+    /** What an experiment has at a place (dp) for a tap to open, or null. */
+    var tapOn: ((at: Vec2) -> (() -> Unit)?)? = null
+    private var tapped: (() -> Unit)? = null
+    /** Where else pieces are pulled out of (this view's px): makes the piece there. */
+    var shelf: ((x: Float, y: Float, at: Vec2) -> ChainPivot?)? = null
+    /** The shelf was tapped, not pulled. */
+    var onShelfTap: (() -> Unit)? = null
+    private var shelved = false
+
+    /** Lets go of the piece in hand, where it is, without the finger lifting. */
+    fun letGo() { if (pointerId >= 0) { drag = null; movedFar = true; finish(cancel = true) } }
 
     /** A finished stroke, this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
@@ -180,11 +198,12 @@ class PivotLayer(context: Context) : View(context) {
                 val at = dp(e.x, e.y)
                 val page = pageRect()
                 readHost()
-                drag = null; ride = null; fresh = null; parting = null; numbered = null; unlinking = null; loosening = null
+                drag = null; ride = null; fresh = null; parting = null; numbered = null; unlinking = null; loosening = null; tapped = null; shelved = false
                 val onPage = page?.contains(e.x, e.y) == true
                 // a turned arm can end up off the page: only the page's part of a chain can be held
                 val hit = chain.hit(at)?.takeIf { onPage || !chain.linked(it.piece) }
                 when {
+                    shelf?.invoke(e.x, e.y, at)?.also { fresh = it; shelved = true; drag = chain.beginDrag(at); onCue?.invoke(Cue(CueKind.LIFT)) } != null -> {}
                     // from the supply: a new piece under the finger, its triangle pointing up
                     supplyRect()?.contains(e.x, e.y) == true -> {
                         val p = chain.add(at, angle = -HALF_PI_F)
@@ -200,6 +219,7 @@ class PivotLayer(context: Context) : View(context) {
                     pen && onPage && chain.railAt(at) != null -> ride = chain.startRide(at)
                     hit?.part == PivotChain.Part.TRIANGLE -> drag = chain.beginDrag(at)
                     onPage && numberUnder(at) != null -> numbered = numberUnder(at)
+                    onPage && tapOn?.invoke(at)?.also { tapped = it } != null -> {}
                     !pen && onPage && chain.linkAt(at) != null -> unlinking = chain.linkAt(at)
                     // a finger on a meeting's red line (not the pen, which draws through it)
                     !pen && chain.meetingAt(at) != null -> parting = chain.meetingAt(at)
@@ -209,7 +229,8 @@ class PivotLayer(context: Context) : View(context) {
                     pen && onPage && chain.startLinkedRide(at, anywhere = true).also { ride = it } != null -> {}
                     else -> return false
                 }
-                if (drag == null && ride == null && parting == null && numbered == null && unlinking == null && loosening == null) return false
+                if (drag == null && ride == null && parting == null && numbered == null && unlinking == null && loosening == null && tapped == null) return false
+                hand?.began(drag)
                 movedFar = false
                 pointerId = e.getPointerId(0)
                 downAt = PointF(e.x, e.y); lastAt = at
@@ -256,6 +277,7 @@ class PivotLayer(context: Context) : View(context) {
             if (d.part == PivotChain.Part.RING && !movedFar) return
             val was = d.piece.speed
             d.move(at)
+            hand?.moved(d, at)
             if (d.part == PivotChain.Part.RING && movedFar && d.piece.speed != was) onRing?.invoke(d.piece.speed.value)
         }
         ride?.move(at)
@@ -263,6 +285,9 @@ class PivotLayer(context: Context) : View(context) {
 
     private fun finish(cancel: Boolean) {
         pointerId = -1
+        hand?.lifted()
+        val tap = tapped?.takeIf { !cancel && !movedFar } ?: onShelfTap?.takeIf { shelved && !cancel && !movedFar }
+        tapped = null
         parting?.let { p ->
             // a tap on a meeting's red line: the two pieces part
             if (!cancel && !movedFar) { chain.part(p); onSay?.invoke("Meeting undone") }
@@ -316,10 +341,12 @@ class PivotLayer(context: Context) : View(context) {
             if (!cancel && r.points.size >= 2) onRide?.invoke(r.path.toList())
         }
         drag = null; ride = null; fresh = null; parting = null
+        shelved = false
         chain.reachMatch?.clear()
         wet.clear()
         wake()
         onChanged?.invoke()
+        tap?.invoke()
     }
 
     /** [p]'s speed typed in. */
@@ -490,7 +517,7 @@ class PivotLayer(context: Context) : View(context) {
             hair.alpha = 0x50
             canvas.drawLines(preview(lead, gears), hair)
             val turning = (ride as? PivotChain.GearRide)?.lead === lead
-            if (lead.id != chain.hostNext || !hostShowsRail()) chain.leadCircle(lead)?.let {
+            if (lead.machine != null && lead.id != chain.hostNext || chain.racked(lead)) {} else if (lead.id != chain.hostNext || !hostShowsRail()) chain.leadCircle(lead)?.let {
                 hair.pathEffect = dashes
                 hair.alpha = if (turning) 0x80 else 0x48
                 canvas.drawCircle(it.c.x, it.c.y, it.r, hair)
@@ -512,7 +539,8 @@ class PivotLayer(context: Context) : View(context) {
         if (had != null && (ride as? PivotChain.GearRide)?.lead === lead) return had.lines
         val key = ArrayList<Float>()
         chain.leadCircle(lead)?.let { key += it.c.x; key += it.c.y; key += it.r; key += it.mark?.x ?: 0f; key += it.mark?.y ?: 0f }
-        for (p in chain.from(lead)) { key += chain.angle(p); key += chain.radius(p); key += p.speed.num.toFloat(); key += if (p.reverse) -p.speed.den.toFloat() else p.speed.den.toFloat() }
+        chain.host?.takeIf { chain.racked(lead) }?.let { h -> (h as? PivotChain.Rail.Line)?.let { key += it.a.x; key += it.a.y; key += it.b.x; key += it.b.y; key += it.mark?.x ?: 0f; key += it.mark?.y ?: 0f } }
+        for (p in chain.from(lead)) { p.machine?.let { key += it.hashCode().toFloat() }; key += chain.angle(p); key += chain.radius(p); key += p.speed.num.toFloat(); key += if (p.reverse) -p.speed.den.toFloat() else p.speed.den.toFloat() }
         if (had?.key == key) return had.lines
         val c = gears.curve()
         val n = c.size / 2 - 1

@@ -164,6 +164,8 @@ class MainActivity : ComponentActivity() {
         draw.label = if (once) "once" else "draw"
         draw.contentDescription = if (once) "draw, once" else "draw"
         shell.mirrored = page.settings.leftHanded
+        shell.made = page.trials.shelfShown
+        shell.shelf.contentDescription = page.trials.machines.shelf.firstOrNull()?.let { "folded pivots: ${it.name}" }
         feel?.let { it.volume = page.settings.soundVolume / 100f; it.haptics = page.settings.haptics }
         val light = !Ui.theme.dark
         if (light != lightBars) window.decorView.windowInsetsController?.let { c ->
@@ -204,7 +206,7 @@ class MainActivity : ComponentActivity() {
         if (!::drawer.isInitialized) return
         undo.quiet = !page.canUndo; redo.quiet = !page.canRedo
         if (titled !== page.document) { titled = page.document; shell.strip.title.text = page.title() }
-        reading.update(); blades.moved(); handle(); frame.put(page.selectedControl?.takeIf { drawer.shows == null })
+        page.trials.note(); reading.update(); blades.moved(); handle(); frame.put(page.selectedControl?.takeIf { drawer.shows == null })
         if (page.chapter != null && wordsAt != page.scrolled) { wordsAt = page.scrolled; words.update() }
         shell.invalidate()
     }
@@ -214,6 +216,8 @@ class MainActivity : ComponentActivity() {
         override fun storage(): View? = if (::shell.isInitialized) shell.home else null
         override fun supply(): View? = if (::shell.isInitialized) shell.supply else null
         override fun pivotReturn(): View? = supply()
+        override fun shelf(): View? = if (::shell.isInitialized) shell.shelf else null
+        override fun machineTapped(p: dev.voidfemme.hone.core.apparatus.ChainPivot?) { drawer.close(); blades.askMachine(p) }
         override fun changed() {
             if (opened && page.document.id.isNotEmpty() && page.document.id != last) { last = page.document.id; page.settings.lastDoc = last }
             refresh()

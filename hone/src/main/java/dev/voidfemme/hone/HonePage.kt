@@ -171,6 +171,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         fun say(text: String) {}
         /** The view in whose bounds the folded apparatus is kept; null while there is none. */
         fun storage(): View? = null
+        /** The view that folded chains kept on the rail are taken from; null while there is none. */
+        fun shelf(): View? = null
+        /** A folded chain's name tapped: its keys are wanted. Null: the ones on the rail. */
+        fun machineTapped(p: ChainPivot?) {}
         /** The view that new pivots are taken from; null while there is none. */
         fun supply(): View? = null
         /** The view a pivot is put away over; null while there is none. */
@@ -780,13 +784,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         onLines = { parts -> apparatusLines(parts) }
         onNumberTap = { p -> host.speedTapped(p) }
         onRide = { path -> practice?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.Ride(path)); followChapter() }
-        onChanged = { followChapter() }
+        onChanged = { trials.note(); followChapter() }
         feel = Feel(activity, this).also { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         onCue = { c -> feel?.cue(c) }
         onRing = { n -> feel?.hum(n) }
         apparatus.onCue = { c -> feel?.cue(c) }
         hostShowsRail = { apparatus.engine.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && apparatus.engine.compass }
-        apparatus.onFrame = { apparatusMoved(); followChapter() }
+        apparatus.onFrame = { apparatusMoved(); trials.frame(); followChapter() }
         chain.ringClicks = prefs.snapping
         inkColour = penColour(Mode.DOODLE)
         inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
@@ -795,6 +799,16 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The apparatus's and the pivots' sounds and vibration. */
     var feel: Feel? = null
         private set
+
+    /** Where the folded chains are kept on the rail, the instruments' px. */
+    fun shelfRect(): RectF? = host.shelf()?.takeIf { it.width > 0 && it.visibility == View.VISIBLE }?.let { rectIn(it) }
+
+    /** The selected drawings' lines, where they are on the screen now, in the instruments' dp. */
+    fun selectedLines(): List<List<Vec2>> {
+        val l = laid ?: return emptyList(); val ids = selectedStrokeIds()
+        val o = rectIn(docInk); val d = activity.resources.displayMetrics.density
+        return l.strokes.filter { it.id in ids && it.points.size >= 2 }.map { s -> s.points.map { Vec2((it.x + o.left) / d, (it.y + o.top - scroll) / d) } }
+    }
 
     /** The experiments with the instruments that are turned on, connected to them. */
     val trials by lazy { Trials(this) }
@@ -1164,10 +1178,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** A line of linked pivots, in the parts of it that are on the page: they go in as one drawing, one undo. */
     private fun apparatusLines(parts: List<List<android.graphics.PointF>>) {
         if (parts.isNotEmpty()) onStroke(apparatusInk(parts[0]), forceDoodle = true, more = parts.drop(1).map { apparatusInk(it) })
+        trials.drew = true
     }
 
     /** A line drawn with the apparatus: it joins the document as a drawing. */
-    private fun apparatusStroke(pts: List<android.graphics.PointF>) = onStroke(apparatusInk(pts), forceDoodle = true)
+    private fun apparatusStroke(pts: List<android.graphics.PointF>) { onStroke(apparatusInk(pts), forceDoodle = true); trials.drew = true }
 
     private fun apparatusInk(pts: List<android.graphics.PointF>): InkStroke {
         val r = rectIn(penFrame)
@@ -3275,26 +3290,35 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         redo.clear()
         undo.addLast(doc)
         while (undo.size > 100) undo.removeFirst()
+        trials.moves?.changed()
     }
 
     fun undoLast() {
         // words still held on screen go in first, so undo takes back the last of them
         putInWriting()
-        val back = undo.removeLastOrNull() ?: return say("Nothing to undo")
+        if (!trials.undo(::undoDoc)) say("Nothing to undo")
+    }
+    private fun undoDoc(): Boolean {
+        val back = undo.removeLastOrNull() ?: return false
         redo.addLast(doc)
         doc = back
         changed()
         display()
+        return true
     }
 
     /** What [undoLast] took back, put back. Writing still waiting is a new change, so then there is nothing to put back. */
     fun redoLast() {
         putInWriting()
-        val on = redo.removeLastOrNull() ?: return say("Nothing to redo")
+        if (!trials.redo(::redoDoc)) say("Nothing to redo")
+    }
+    private fun redoDoc(): Boolean {
+        val on = redo.removeLastOrNull() ?: return false
         undo.addLast(doc)
         doc = on
         changed()
         display()
+        return true
     }
 
     fun setMode(m: Mode) {
@@ -3633,8 +3657,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun wordAt(x: Float, y: Float): ShownWord? = wordLayer.wordAt(x, y)
     fun selectedText(): String = wordLayer.selectedText()
     val canPaste: Boolean get() = inkClip != null
-    val canUndo: Boolean get() = undo.isNotEmpty() || waiting
-    val canRedo: Boolean get() = redo.isNotEmpty() && !waiting
+    val canUndo: Boolean get() = undo.isNotEmpty() || waiting || trials.moves?.any == true
+    val canRedo: Boolean get() = (redo.isNotEmpty() || trials.moves?.canRedo == true) && !waiting
+    /** The latest change undo and redo would go over, as something only itself while it is the latest. */
+    internal val undoTop: Any? get() = undo.lastOrNull()
+    internal val redoTop: Any? get() = redo.lastOrNull()
 
     /** Everything from [a] to [b] (keys), in reading order. */
     fun selectBetween(a: String, b: String) {

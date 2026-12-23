@@ -25,7 +25,7 @@ object Loci {
         for (l in chain.leads()) {
             if (chain.isString(l)) { chain.string(l)?.let { out += Found("string ${l.id}", "the string's curve", of(it)) }; continue }
             chain(chain, l)?.let { out += Found("curve ${l.id}", "what the chain draws", it) }
-            if (l.id != chain.hostNext) of(chain.leadCircle(l))?.let { out += Found("pivot ${l.id}", "the first circle", it) }
+            if (l.id != chain.hostNext && l.machine == null && !chain.racked(l)) of(chain.leadCircle(l))?.let { out += Found("pivot ${l.id}", "the first circle", it) }
         }
         return out
     }
@@ -40,11 +40,8 @@ object Loci {
     /** What [lead]'s chain draws, or null when it isn't one that turns. */
     fun chain(chain: PivotChain, lead: ChainPivot): Locus.Chain? {
         val g = chain.gearsOf(lead) ?: return null
-        val circle = chain.leadCircle(lead) ?: return null
-        val first = (if (lead.id == chain.hostNext) circle.mark else chain.tip(lead)) ?: circle.c
-        val arms = arrayListOf(Locus.Arm(first.distanceTo(circle.c), (first - circle.c).angle(), 1.0))
-        for (p in if (lead.id == chain.hostNext) chain.from(lead) else chain.from(lead).drop(1))
-            arms += Locus.Arm(chain.radius(p), chain.angle(p), if (p.reverse) -p.speed.value else p.speed.value)
-        return Locus.Chain(circle.c, arms, (g.turns ?: PivotChain.MOST_TURNS).toInt(), g.turns != null)
+        if (g.rack != null) return null
+        val arms = g.arms.map { Locus.Arm(it.reach.toFloat(), it.angle.toFloat(), it.turns) }
+        return Locus.Chain(g.middle, arms, (g.turns ?: PivotChain.MOST_TURNS).toInt(), g.turns != null)
     }
 }

@@ -11,10 +11,13 @@ import dev.voidfemme.hone.core.apparatus.Cue
 import dev.voidfemme.hone.core.apparatus.CueKind
 import dev.voidfemme.hone.core.apparatus.EvenClicks
 import dev.voidfemme.hone.core.apparatus.Mode
+import dev.voidfemme.hone.core.apparatus.Moves
 import dev.voidfemme.hone.core.apparatus.PivotChain
 import dev.voidfemme.hone.core.apparatus.ReachMatch
 import dev.voidfemme.hone.core.apparatus.Vec2
 import dev.voidfemme.hone.core.apparatus.angleDelta
+import dev.voidfemme.hone.core.apparatus.restore
+import dev.voidfemme.hone.core.apparatus.state
 import kotlin.math.PI
 import kotlin.math.abs
 
@@ -25,6 +28,9 @@ enum class Trial(val key: String, val label: String, val does: String) {
     TAP_SIGN("tap-sign", "show what a tap does", "a small sign beside the red dot: a box when a tap folds it, a cursor when a tap makes it the cursor"),
     CHANGE("change-mid-drag", "pull and turn in one drag", "a clear change of direction changes pulling the arrow to turning it, or back, without letting go"),
     EVEN("even-clicks", "the same clicks at every reach", "turning the arrow clicks every 15 degrees however far out it is, stronger at 30, 45, 60 and 90; needs snapping"),
+    FOLD("fold-chains", "fold a chain into one pivot", "hold a chain's last tip on its first dot: it folds into one pivot that draws the whole curve, and is kept on the rail to pull out again; tap its name for its keys"),
+    INK("ink-machine", "make pivots that draw your ink", "select a closed line you drew and press make pivots: one folded pivot whose arms draw it, more of them closer"),
+    UNDO("undo-instruments", "undo the instruments too", "undo and redo also take back what your hands did with the apparatus and the pivots, in the order it all happened"),
 }
 
 fun Prefs.tries(t: Trial) = sp.getBoolean(t.key, false)
@@ -48,9 +54,57 @@ class Trials(private val page: HonePage) {
         val match = if (on(Trial.MATCH) && prefs.snapping) chain.reachMatch ?: ReachMatch(::circles) { page.feel?.cue(Cue(CueKind.RATIO, listOf(it))) } else null
         chain.reachMatch = match; engine.reachMatch = match
         page.apparatus.over = if (on(Trial.TAP_SIGN)) ::drawTapSign else null
-        page.pivots.over = if (match != null) ::drawMatch else null
+        val folds = on(Trial.FOLD) || on(Trial.INK)
+        page.pivots.over = if (match != null || folds) { c -> if (match != null) drawMatch(c); if (folds) machines.draw(c) } else null
+        page.pivots.hand = if (on(Trial.FOLD)) machines else null
+        page.pivots.tapOn = if (folds) { at -> machines.named(at)?.let { p -> { page.host.machineTapped(p) } } } else null
+        page.pivots.shelf = if (on(Trial.FOLD)) { x, y, at -> if (page.shelfRect()?.contains(x, y) == true) machines.shelf.firstOrNull()?.let { dev.voidfemme.hone.core.apparatus.Folding.place(chain, it, at) } else null } else null
+        page.pivots.onShelfTap = { page.host.machineTapped(null) }
+        if (!on(Trial.UNDO)) moves = null else if (moves == null) moves = Moves({ page.undoTop }, { page.redoTop }).also { note() }
         page.apparatus.invalidate(); page.pivots.invalidate()
     }
+
+    /** Chains folded into one pivot. */
+    val machines = Machines(page)
+    /** The rail has a place for them. */
+    val shelfShown get() = prefs.tries(Trial.FOLD) && machines.shelf.isNotEmpty()
+
+    // ---------- undo ----------
+
+    /** The instruments' own moves, while they can be undone. */
+    var moves: Moves? = null
+        private set
+    /** A line was drawn since the last [note]. */
+    var drew = false
+    private var resting = true
+
+    private fun now() = Moves.State(engine.place(), chain.state())
+
+    /** The hands are off: where everything stands is where undo comes back to. */
+    fun note() {
+        val m = moves ?: return
+        if (engine.isHeld || page.pivots.inHand || engine.mode == Mode.CURSOR || engine.bounds == null) return
+        // the apparatus's own line comes a moment after the pen lifts, and belongs to the same move
+        if (!engine.atRest() && !resting) return
+        resting = true
+        val s = now()
+        // what was written before the move goes in before it
+        if (!drew && page.waiting && m.moved(s)) page.putInWriting()
+        m.note(s, drew); drew = false
+    }
+
+    /** A frame of the apparatus moving. */
+    fun frame() {
+        if (moves == null) return
+        if (engine.isHeld) resting = false else if (engine.atRest()) note()
+    }
+
+    private fun go(s: Moves.State) {
+        engine.glideTo(s.place); page.pivots.apparatusMoved(); chain.restore(s.chain)
+        page.apparatus.wake(); page.pivots.wake()
+    }
+    fun undo(doc: () -> Boolean) = moves?.undo(::go, doc) ?: doc()
+    fun redo(doc: () -> Boolean) = moves?.redo(::go, doc) ?: doc()
 
     private fun click(strong: Boolean) {
         page.feel?.cue(Cue(CueKind.RATIO, if (strong) listOf(1.0, 2.0) else listOf(1.0)))

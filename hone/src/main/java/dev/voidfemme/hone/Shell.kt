@@ -19,6 +19,10 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     /** Where the folded apparatus lives, and where pivots come from: empty places on the rail that they draw in themselves. */
     val home = View(context).apply { contentDescription = "apparatus" }
     val supply = View(context).apply { contentDescription = "pivot supply" }
+    /** Beside it, the chains folded into one pivot, once there is one ([made]). */
+    val shelf = View(context).apply { visibility = GONE }
+    var made = false
+        set(v) { if (v != field) { field = v; shelf.visibility = if (v) VISIBLE else GONE; requestLayout() } }
     val strip = Strip(context)
     private val keys = ArrayList<Key>()
     /** The keys' places, two to a row; null is a place with nothing in it. */
@@ -63,7 +67,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         addView(typist)
         addView(page.surface)
         addView(strip)
-        addView(home); addView(supply)
+        addView(home); addView(supply); addView(shelf)
         for (k in rail) { slots.add(k); if (k != null) { keys.add(k); addView(k) } }
         for (n in names) { nameSlots.add(n); if (n != null) { this.names.add(n); addView(n) } }
         addView(guide); for (x in lows) addView(x); addView(words)
@@ -106,7 +110,9 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         var y = insetT + px(8f)
         put(home, cx - s / 2, y, cx + s / 2, y + s); y += s
         val sup = minOf(s, px(72f))
-        put(supply, cx - sup / 2, y, cx + sup / 2, y + sup); y += sup + px(8f)
+        if (made) { put(supply, railL, y, cx, y + sup); put(shelf, cx, y, railL + col, y + sup) }
+        else put(supply, cx - sup / 2, y, cx + sup / 2, y + sup)
+        y += sup + px(8f)
         val half = col / 2; val kh = px(56f)
         slots.forEachIndexed { i, k ->
             if (k == null) return@forEachIndexed

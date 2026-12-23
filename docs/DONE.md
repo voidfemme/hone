@@ -157,6 +157,9 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | A tap folds the apparatus where it is | fold where it stands | `TrialsTest.foldsWhereItStands` |
 | A sign beside the red dot: a box when a tap folds it, a cursor when a tap makes it one | show what a tap does | `TrialsTest.theSignSaysWhatATapDoes` |
 | Pulling the arrow turns into turning it, or back, without letting go | pull and turn in one drag | `TrialsTest.pullThenTurnInOneDrag`, `FeelsTest` |
+| Undo and redo go over the instruments' moves too, in the order it all happened | undo the instruments too | `UndoTest` |
+| A chain folds into one pivot, is kept on the rail, named, pulled out again, linked like any pivot, and opened | fold a chain into one pivot; hold its last tip on its first dot | `FoldTest`, `FoldLargeTest`, `MachineTest` |
+| A closed line you drew becomes the pivots that draw it, with fewer or more arms | make pivots that draw your ink; select the line, make pivots | `FoldTest.inkIntoPivots`, `MachineTest` |
 | Clicks every 15 degrees at every reach, stronger at 30, 45, 60 and 90 | the same clicks at every reach | `TrialsTest.theSameClicksAtEveryReach`, `FeelsTest` |
 
 ## Not checked
