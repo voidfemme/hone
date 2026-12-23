@@ -11,6 +11,19 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Select words and drawings, one or many | hold a word, then drag; or **select** and the pen round them, across them, or on one | `PageTouchTest.aFingerPutsTheCursorSelectsAndMoves`, `thePenSelects` |
 | Move the selection | drag it with a finger | `PageTouchTest.aFingerPutsTheCursorSelectsAndMoves` |
 | Letter size | two fingers apart or together | `PageTouchTest.twoFingersTapToUndoAndSpreadForLetterSize` |
+| Hold the page still, or let touch move it | settings, **hold page** | `SettingsDrawerTest.palmAndHoldingThePage`, `PageTouchTest.aFingerScrollsUnlessThePageIsHeld` |
+| Day or night colours | settings, **day / night** | `DrawerTest.aPullLandsOnAKey` |
+| Theme: every colour, paper texture, grain, line weight, typeface and lowercase words | settings, theme | `SettingsDrawerTest.everyPartOfTheThemeCanBeSet` |
+| Words glide into place when the page changes (on or off) | settings, fit to you | `SettingsDrawerTest.switchesRangesAndFigures` |
+| Sound volume and vibration of the apparatus and pivots | settings, fit to you | `SettingsDrawerTest.switchesRangesAndFigures` |
+| Palm rejection, and how large a touch counts as a palm | settings, palm | `SettingsDrawerTest.palmAndHoldingThePage` |
+| Choose how ink is rendered | settings, machine | `SettingsDrawerTest.theMachine` |
+| Cache size in memory and on storage, and whether to keep a cache | settings, machine | `SettingsDrawerTest.theMachine` |
+| Compress stored files (on or off) | settings, machine | `SettingsDrawerTest.theMachine` |
+| Thin out old checkpoints (on or off) | settings, machine | `SettingsDrawerTest.theMachine` |
+| Mark a moment as slow, and keep or delete timing logs | settings, machine | `SettingsDrawerTest.theMachine` |
+
+Left- or right-handed: settings, **right hand / left hand** (`SettingsDrawerTest.theHandMovesTheRail`).
 
 The apparatus and the pivots come off the rail and go back to it (`RailTest.theInstrumentComesOffTheRailAndGoesBack`).
 

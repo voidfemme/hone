@@ -7,6 +7,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import dev.voidfemme.hone.core.apparatus.Cue
 import dev.voidfemme.hone.core.apparatus.CueKind
 
@@ -15,7 +16,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var page: HonePage
     private lateinit var shell: Shell
     private lateinit var fingers: PageFingers
+    private lateinit var drawer: Drawer
     private var feel: Feel? = null
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else page.selection = emptySet() }
+    }
 
     /** What the pen does. */
     private enum class Pen { WRITE, DRAW, SELECT }
@@ -53,11 +58,17 @@ class MainActivity : ComponentActivity() {
         val out = { if (shell.mirrored) -1 else 1 }
         undo = StepKey(this, Sign.UNDO, "undo", out, ::step, ::tick)
         redo = StepKey(this, Sign.REDO, "redo", out, { on -> step(!on) }, ::tick)
-        shell.assemble(listOf(write, draw, select, null, undo, redo))
+        drawer = Drawer(this, ::tick, ::refresh)
+        // tools, text, insert, page, map and hand have the rows above settings
+        val names = listOf(null, null, null, null, null, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
+        shell.assemble(listOf(write, draw, select, null, undo, redo), names, drawer)
+        // Android's back: the drawer goes in, then the selection goes, then the app
+        onBackPressedDispatcher.addCallback(this, back)
 
         shell.setOnApplyWindowInsetsListener { _, insets ->
             val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             shell.setInsets(i.left, i.top, i.right, i.bottom)
+            shell.keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
             WindowInsets.CONSUMED
         }
         setContentView(shell)
@@ -87,7 +98,7 @@ class MainActivity : ComponentActivity() {
 
     /** Everything around the page says what is so now. */
     private fun refresh() {
-        if (!::redo.isInitialized) return
+        if (!::drawer.isInitialized) return
         write.on = pen == Pen.WRITE; draw.on = pen == Pen.DRAW; select.on = pen == Pen.SELECT
         draw.label = if (once) "once" else "draw"
         draw.contentDescription = if (once) "draw, once" else "draw"
@@ -99,13 +110,14 @@ class MainActivity : ComponentActivity() {
             val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             c.setSystemBarsAppearance(if (light) bars else 0, bars)
         }
+        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty()
         shell.refresh()
         moved()
     }
 
     /** The page was drawn again: the few things that follow it, each redrawn only when it changed. */
     private fun moved() {
-        if (!::redo.isInitialized) return
+        if (!::drawer.isInitialized) return
         undo.quiet = !page.canUndo; redo.quiet = !page.canRedo
         if (titled !== page.document) { titled = page.document; shell.strip.title.text = page.title() }
         shell.invalidate()

@@ -1,6 +1,6 @@
 # Design
 
-**Status: waiting for one thing, the choice of direction** (rail, calipers or compass). No interface has been built. The rest of this file is worked out for the rail, the recommended one. The groups and the rules of feel hold for all three.
+**Status: the rail was chosen on 22 December 2026 and is being built.** `DONE.md` says what works. Built so far without the draggable carriage: a grip on the page's edge would take touches from the names beside it and from the pen, so an open drawer is shown by its red name instead.
 
 Pictures, to the tablet's scale: `design/1-rail.png`, `design/1-rail-moves.png`, `design/2-calipers.png`, `design/3-compass.png`, `design/4-drafting-map-screens.png` (drawn by `design/draw.py`).
 
