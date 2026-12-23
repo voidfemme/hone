@@ -30,9 +30,11 @@ enum class Trial(val key: String, val label: String, val does: String) {
     EVEN("even-clicks", "the same clicks at every reach", "turning the arrow clicks every 15 degrees however far out it is, stronger at 30, 45, 60 and 90; needs snapping"),
     FOLD("fold-chains", "fold a chain into one pivot", "hold a chain's last tip on its first dot: it folds into one pivot that draws the whole curve, and is kept on the rail to pull out again; tap its name for its keys"),
     INK("ink-machine", "make pivots that draw your ink", "select a closed line you drew and press make pivots: one folded pivot whose arms draw it, more of them closer"),
+    CURVES("curve-rails", "every line is a rail", "a pivot's tip clicks onto ink, a construction line or what a chain draws, where its circle touches it, and the pen goes on from one to the other"),
     RACK("racks", "straight tracks turn pivots", "the apparatus's tip between two walls rolls the pivot it touches: cycloids and waves; a pivot's tip on the apparatus's red dot is drawn out into a spiral"),
     BRANCH("branches", "several arms from one dot", "carry a pivot's dot onto a dot that has a tip on it: one lead drives both, and every free tip draws at once"),
     LINK("linkages", "two tips on one dot", "the arms round that dot become rods of fixed length, as in a four-bar linkage: pull any moving dot or tip with the pen; tap a dot to fix or free its arrow"),
+    CURSOR("own-cursor", "a cursor of its own", "the apparatus stays an instrument; the place in the writing has its own cursor: under handwriting, hanging in typed text, long and thin by a drawing. Drag it to carry it, tap it for its keys"),
     UNDO("undo-instruments", "undo the instruments too", "undo and redo also take back what your hands did with the apparatus and the pivots, in the order it all happened"),
 }
 
@@ -57,6 +59,8 @@ class Trials(private val page: HonePage) {
         val match = if (on(Trial.MATCH) && prefs.snapping) chain.reachMatch ?: ReachMatch(::circles) { page.feel?.cue(Cue(CueKind.RATIO, listOf(it))) } else null
         chain.reachMatch = match; engine.reachMatch = match
         page.apparatus.over = if (on(Trial.TAP_SIGN)) ::drawTapSign else null
+        page.looseCursor = on(Trial.CURSOR); page.host.cursorIsLoose(on(Trial.CURSOR))
+        chain.tracks = if (on(Trial.CURVES)) chain.tracks ?: Curves(page) else null
         chain.racks = on(Trial.RACK); chain.branches = on(Trial.BRANCH); chain.linkages = on(Trial.LINK)
         val folds = on(Trial.FOLD) || on(Trial.INK)
         page.pivots.over = if (match != null || folds || on(Trial.LINK)) { c -> drawBraces(c); if (match != null) drawMatch(c); if (folds) machines.draw(c) } else null

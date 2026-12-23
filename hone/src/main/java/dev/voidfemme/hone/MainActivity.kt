@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var trying: TryCard
     private val lows get() = listOf(large, finder, practice, graphs, trying)
     private var wordsAt = Float.NaN
+    private lateinit var cursor: LooseCursor
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,7 +73,9 @@ class MainActivity : ComponentActivity() {
         reading = ReadLayer(this, page) { if (::blades.isInitialized) { blades.moved(); blade.follow() } }
         page.surface.addView(reading, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(fingers, FrameLayout.LayoutParams(-1, -1))
+        cursor = LooseCursor(this, page).apply { use(page.looseCursor) }
         handles = Handles(this, page) { shell.strip.say(it) }
+        page.surface.addView(cursor, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(handles, FrameLayout.LayoutParams(-1, -1))
         frame = ControlFrame(this, page)
         page.surface.addView(frame, FrameLayout.LayoutParams(-1, -1))
@@ -100,6 +103,7 @@ class MainActivity : ComponentActivity() {
         val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { alone(large) }, ::refresh).pulls
         val tools = ToolsDrawer(page, { drawer }, ::refresh).pulls
         fingers.settled = { blades.askedNoMore(); blades.update(); moved() }
+        cursor.onOpen = { blades.cursorAsked = true; blades.update() }
         fingers.cursorPut = { blades.cursorAsked = true; blades.update() }
         text = TextDrawer(page, ::type, ::refresh).pulls
         val names = listOf(tools, text, insert, about, map, hand, SettingsDrawer(page, { drawer.close(); alone(trying) }, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
@@ -224,6 +228,7 @@ class MainActivity : ComponentActivity() {
         }
         override fun shown() = moved()
         override fun busy(label: String?) { say(label ?: "") }
+        override fun cursorIsLoose(on: Boolean) { if (::cursor.isInitialized) cursor.use(on) }
         override fun cursorHeld(at: android.graphics.PointF) { blades.cursorAsked = true; blades.update() }
         override fun chapterChanged() { if (::words.isInitialized) { refresh(); words.update() } }
         override fun readingTapped() { drawer.close(); blades.askWidth() }

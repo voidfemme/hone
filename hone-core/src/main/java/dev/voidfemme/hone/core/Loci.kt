@@ -33,7 +33,7 @@ object Loci {
     private fun of(r: PivotChain.Rail?): Locus? = when (r) {
         is PivotChain.Rail.Circle -> if (r.r > 1f) Locus.Circle(r.c, r.r) else null
         is PivotChain.Rail.Line -> if (r.a.distanceTo(r.b) > 1f) Locus.Line(r.a, r.b) else null
-        null -> null
+        is dev.voidfemme.hone.core.apparatus.Track, null -> null
     }
     private fun of(s: StringLoop) = Locus.Loop(s.pins, s.length)
 

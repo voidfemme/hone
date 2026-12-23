@@ -51,6 +51,19 @@ class TrialsTest : WithInstruments() {
         assertNull(chain.reachMatch); assertNull(engine.evenClicks); assertNull(page.apparatus.over)
     }
 
+    @Test fun everythingOnTogether() {
+        turnOn(*Trial.entries.toTypedArray())
+        val a = pivot(Vec2(250f, 450f)); val b = pivot(Vec2(400f, 470f)); drag(chain.tip(b), b.centre.value + Vec2(30f, 25f)); drag(chain.tip(a), b.centre.value); assertEquals(b.id, a.next)
+        // the pen draws with it, and undo takes the line and the turn back
+        val g = chain.gearsOf(a)!!; val e = pen().down(px(g.pen(0.0))); for (i in 1..60) e.move(0 to px(g.pen(i * 0.05))); e.up(); penAway(); wait("the ink") { figures.size == 1 }; idle(800)
+        val turned = chain.angle(a); press("undo"); idle(800); assertEquals(0, figures.size); assertTrue(abs(angleDelta(turned, chain.angle(a))) > 0.5f)
+        // folded, and a pivot's tip on the curve it draws
+        drag(chain.tip(b), a.centre.value, hold = 900); val m = chain.pivots.single(); assertTrue(m.machine != null)
+        val low = chain.gearsOf(m)!!.let { q -> (0 until 400).map { q.pen(it * 2 * PI / 400) } }.maxByOrNull { it.y }!!
+        val p = pivot(Vec2(low.x, 900f)); drag(chain.tip(p), low + Vec2(1f, 2f)); assertTrue(p.parent != null); picture("all-on")
+        press("undo"); idle(800); press("undo"); idle(800); assertEquals(1, chain.pivots.size)
+    }
+
     @Test fun reachesMatch() {
         turnOn(Trial.MATCH)
         val a = pivot(Vec2(250f, 400f)); val b = pivot(Vec2(550f, 750f))

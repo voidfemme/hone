@@ -79,6 +79,9 @@ class PivotLayer(context: Context) : View(context) {
         if (had != chain.host || dot != chain.hostDot) wake()
     }
 
+    /** The page moved or changed under pieces whose tips are on its lines. */
+    fun tracksMoved() { if (chain.pivots.any { p -> p.parent.let { it != null && it < PivotChain.HOST } }) { chain.tracksMoved(); wake() } }
+
     private fun readHost() { chain.host = hostRail(); chain.hostDot = hostDot() }
 
     /** The apparatus's red dot (this view's dp) while it is out on the page: it can be a string's last pin. */
@@ -476,6 +479,8 @@ class PivotLayer(context: Context) : View(context) {
     private fun drawRail(canvas: Canvas, r: PivotChain.Rail) = when (r) {
         is PivotChain.Rail.Circle -> canvas.drawCircle(r.c.x, r.c.y, r.r, hair)
         is PivotChain.Rail.Line -> canvas.drawLine(r.a.x, r.a.y, r.b.x, r.b.y, hair)
+        // its own line is on the page already
+        is dev.voidfemme.hone.core.apparatus.Track -> {}
     }
 
     /** Over the triangles that meet there, so it shows. */

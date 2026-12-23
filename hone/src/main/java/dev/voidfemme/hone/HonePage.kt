@@ -205,6 +205,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         fun readingTapped() {}
         /** The cursor held still at [at] (the page's px). */
         fun cursorHeld(at: PointF) {}
+        /** The cursor is its own, or the apparatus again. */
+        fun cursorIsLoose(on: Boolean) {}
         /** The number of a linked pivot tapped ([HonePage.setSpeed] sets it). */
         fun speedTapped(p: ChainPivot) {}
         /** The cursor in a text field held or pulled taller: the field's new text size, px. */
@@ -657,7 +659,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** The apparatus follows the caret: when there is one it's the cursor, when it goes the apparatus goes home. */
     private fun syncCursor() {
-        if (::apparatus.isInitialized) apparatus.caretChanged(caret != null)
+        if (::apparatus.isInitialized) apparatus.caretChanged(caret != null && !looseCursor)
     }
 
     /** Where [v] is inside the apparatus layer, px. */
@@ -714,6 +716,23 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (next != wordLayer.selected) wordLayer.selected = next
     }
 
+    // ---------- a cursor of its own (an experiment: [Trial.CURSOR]) ----------
+
+    /** The apparatus stays an instrument, and [LooseCursor] marks the place instead. */
+    internal var looseCursor = false
+        set(on) { if (field == on) return; field = on; syncCursor() }
+    internal fun lineHeight() = 2.2f * docXf()
+    /** Where the cursor goes, the page's px, never shorter than a line. */
+    internal fun looseCaret(): RectF? = if (!looseCursor || !host.cursorAllowed()) null else wordLayer.caret?.let { c -> val h = maxOf(c.height(), lineHeight()); RectF(c.left, c.centerY() - h / 2, c.left, c.centerY() + h / 2) }
+    internal fun caretTyped() = textSpot() != null
+    /** The two ends of the selected text, the page's px. */
+    internal fun looseEnds(): Pair<RectF?, RectF?>? {
+        val e = (if (looseCursor) selectionEnds() else null) ?: return null; val r = rectIn(wordLayer)
+        fun own(q: RectF?) = q?.let { RectF(it).apply { offset(-r.left, -r.top) } }
+        return own(e.start) to own(e.end)
+    }
+    internal fun pullSelection(start: Boolean, at: android.graphics.PointF, done: Boolean) = dragSelectionEnd(start, at, done)
+
     /** From the apparatus layer's px to the page's (the word layer's). */
     private fun toPage(p: android.graphics.PointF): android.graphics.PointF {
         val r = rectIn(wordLayer)
@@ -724,7 +743,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
         storageRect = { host.storage()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
         caretRect = {
-            if (!host.cursorAllowed()) null else wordLayer.caret?.let { c ->
+            if (!host.cursorAllowed() || looseCursor) null else wordLayer.caret?.let { c ->
                 val r = rectIn(wordLayer)
                 // never shorter than a line of the page's writing
                 val min = 2.2f * docXf()
@@ -747,7 +766,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         onCursorStretch = { ratio, done -> stretchCursor(ratio, done) }
         pageSelection = { selectionEnds() }
         onSelectionDrag = { start, at, done -> dragSelectionEnd(start, toPage(at), done) }
-        hostCursor = { host.cursorAllowed() }
+        hostCursor = { host.cursorAllowed() && !looseCursor }
         onFieldTextSize = { f, px -> host.fieldTextSize(f, px) }
         onInk = { pts -> apparatusStroke(pts) }
         snapLines = { at, r -> compassSnap(at, r) }
@@ -973,6 +992,28 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     var snapping: Boolean
         get() = prefs.snapping
         set(on) { set("snapping", if (on) "on" else "off"); host.changed() }
+
+    // ---------- drawn lines as rails (an experiment: [Trial.CURVES]) ----------
+
+    internal val density get() = activity.resources.displayMetrics.density
+    /** Where the ink's own (0, 0) is, in the instruments' dp. */
+    internal fun inkCorner(): Vec2 { val o = rectIn(docInk); return Vec2(o.left, o.top - scroll) / density }
+    private var strokesOf: PageLines? = null
+    private var strokesById: Map<Long, InkStroke> = emptyMap()
+    /** The drawings' and tables' lines, by id, in the ink's px. */
+    internal fun drawnStrokes(): Map<Long, InkStroke> {
+        val l = pageLines() ?: return emptyMap()
+        if (l !== strokesOf) { strokesOf = l; strokesById = l.ink.associateBy { it.id } }
+        return strokesById
+    }
+    private var keptAs: Pair<List<KeptLine>, Laid>? = null
+    private var keptById: Map<Long, Locus> = emptyMap()
+    /** The construction lines shown, by id, in dp from the ink's corner. */
+    internal fun keptLines(): Map<Long, Locus> {
+        val l = laid ?: return emptyMap(); val k = keptShown
+        if (keptAs?.first !== k || keptAs?.second !== l) { keptAs = k to l; keptById = k.associate { it.id to onPaper(it, l).placed(Vec2.Zero, 1 / density) } }
+        return keptById
+    }
 
     // ---------- reading and keeping construction (an experiment: the setting "read-construction") ----------
 
@@ -1591,6 +1632,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun displayNow(span: Perf.Span?) {
         // the page holds still under the eraser
         if (rub != null) return
+        if (pivots.chain.tracks != null) pivots.tracksMoved()
         val c = canvas ?: return
         val width = c.view.width.takeIf { it > 0 }?.toDouble() ?: return
         val r = cleaned
@@ -1702,7 +1744,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         wordLayer.words = Perf.part("overlay") { if (dy == 0f) l.words else l.words.map { it.shifted(dy) } }
         wordLayer.caret = lastFlow?.let { caretRect(it) }
         if (::apparatus.isInitialized) {
-            apparatus.caretChanged(caret != null)   // however the caret came or went
+            apparatus.caretChanged(caret != null && !looseCursor)   // however the caret came or went
             // the calipers' guides lie on the selected ink, so they go where it goes
             if (wordLayer.selected.isNotEmpty() && (scroll != apparatusScroll || prevLaid !== l)) apparatus.invalidate()
             if (scroll != apparatusScroll) { apparatusScroll = scroll; apparatus.pageScrolled() }

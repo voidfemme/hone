@@ -18,5 +18,11 @@ object Changes {
         "Dots and crosses written late find their word, and your letters keep them.",
     ), listOf(
         "An experiment, off until you turn it on in tools, width: read construction. Tap a circle, track or curve the instruments show, and its measures come out. Keep it as a thin dashed line that is never ink, or ink it exactly.",
+    ), listOf(
+        "More experiments, each off until you turn it on in tools, width.",
+        "Chains: hold a chain's last tip on its first dot and it folds into one pivot, kept on the rail to pull out again. Carry a dot onto a linked dot for a second arm. Put two tips on one dot and the arms become rods.",
+        "Lines: a pivot's tip can click onto ink or a chain's curve. The apparatus between two walls rolls a pivot, or winds a spiral. Select a closed line you drew and make the pivots that draw it.",
+        "Hands: clicks at matching reaches and every 15 degrees, folding in place, a sign for what a tap does, pull and turn in one drag, and undo for the instruments too.",
+        "Writing: a cursor of its own, so the apparatus can stay out while you write.",
     ))
 }

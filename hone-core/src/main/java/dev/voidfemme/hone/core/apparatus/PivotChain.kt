@@ -105,6 +105,8 @@ class PivotChain {
         /** The point of the rail nearest [q]. */
         abstract fun project(q: Vec2): Vec2?
         abstract fun distance(q: Vec2): Float
+        /** Where a pen that was at [from], on the rail, is when it goes to [q]. */
+        open fun follow(from: Vec2, q: Vec2): Vec2? = project(q)
         /** Whether [q] (on the rail) is on the same part of the rail as [at]: a circle's line through its centre crosses it twice. */
         abstract fun near(q: Vec2, at: Vec2): Boolean
         /** Which side of the rail [q] is on: outside a circle or in it, one side of a line or the other. */
@@ -150,6 +152,11 @@ class PivotChain {
     var racks = false
     /** Several dots may sit on one place, so one tip drives several arms. */
     var branches = false
+    /** The lines on the page, as rails a tip can meet and the pen can ride; null: they are only lines. */
+    var tracks: Tracks? = null
+        set(value) { if (value == null) for (p in list) if (p.parent.let { it != null && it < HOST }) unhang(p); field = value }
+    /** The page moved under the pieces, or a line on it changed. */
+    fun tracksMoved() { if (tracks != null) turnThrough() }
     /** Several tips may sit on one dot, and the arms round it are then rods ([Linkage]). */
     var linkages = false
 
@@ -256,6 +263,7 @@ class PivotChain {
      */
     private fun turnThrough() {
         for (p in list) {
+            (p.parent?.takeIf { it < HOST }?.let { tracks?.track(it) })?.let { t -> p.side = t.sideNow(c(p, true), p.side); p.freeLength = max(MIN_RADIUS, radius(p, true)) }
             // from the far crossing the dots are always on the same side of it
             val rail = p.parent?.let { railOf(it, true) }
             val now = rail?.takeIf { p.side == 1 }?.beyond(c(p, true))
@@ -291,6 +299,7 @@ class PivotChain {
 
     private fun railOf(id: Int, target: Boolean, depth: Int): Rail? {
         if (id == HOST) return host
+        if (id < HOST) return tracks?.track(id)
         val p = byId(id) ?: return null
         return Rail.Circle(c(p, target), radius(p, target, depth))
     }
@@ -658,7 +667,8 @@ class PivotChain {
     /** The rail nearest [at] within [reach] (a piece's id, or [HOST] for the apparatus once a piece hangs off it), or null. */
     fun railAt(at: Vec2, reach: Float = RAIL_REACH): Int? {
         // linked pieces have their own ways to draw (startRide), and a pin has no circle
-        val ids = list.filter { !it.folded && !linked(it) }.map { it.id } + (if (hostJoined) listOf(HOST) else emptyList())
+        val ids = list.filter { !it.folded && !linked(it) }.map { it.id } + (if (hostJoined) listOf(HOST) else emptyList()) +
+            (tracks?.let { t -> t.near(at, reach).filter { l -> l.open || list.any { it.parent == l.id } }.map { it.id } } ?: emptyList())
         return ids.mapNotNull { id -> railOf(id)?.let { id to it.distance(at) } }
             .filter { it.second <= reach }
             .minByOrNull { it.second }?.first
@@ -830,6 +840,11 @@ class PivotChain {
             if (d <= JOIN_REACH) sideFor(h, p.centre.target, mark)?.let { s ->
                 found += Meeting(HOST, d, true) { p.parent = HOST; p.side = s }
             }
+        }
+        if (p.parent == null) tracks?.near(want, JOIN_REACH)?.forEach { t ->
+            val (side, at) = t.touching(p.centre.target, want) ?: return@forEach
+            val d = at.distanceTo(want)
+            if (d <= JOIN_REACH && at.distanceTo(p.centre.target) >= MIN_RADIUS * 0.5f) found += Meeting(t.id, d, true) { p.parent = t.id; p.side = side }
         }
         return found.minByOrNull { it.distance }
     }
@@ -1317,13 +1332,14 @@ class PivotChain {
                 val n = max(1, ceil(abs(d) * rail.r / ARC_STEP).toInt())
                 for (k in 1 until n) points += rail.c + Vec2.fromAngle(a0 + d * k / n) * rail.r
             }
+            (rail as? Track)?.let { points += it.along(a, b, ARC_STEP) }
             points += b
         }
 
         override fun move(pen: Vec2) {
             open?.let { choose(it, pen); return }
             val cur = railOf(on) ?: return
-            val q = cur.project(pen) ?: return
+            val q = cur.follow(last, pen) ?: return
             // a meeting on this rail whose line (through the piece's dot and the meeting) the pen just crossed, near the meeting
             for (j in joints()) {
                 val other = when (on) { j.from -> j.to; j.to -> j.from; else -> continue }
@@ -1338,7 +1354,7 @@ class PivotChain {
                     on = other
                     path += other
                     last = j.at
-                    val q2 = next.project(pen) ?: return
+                    val q2 = next.follow(last, pen) ?: return
                     along(next, last, q2)
                     last = q2
                     nib()

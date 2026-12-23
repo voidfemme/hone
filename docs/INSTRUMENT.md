@@ -1,6 +1,6 @@
 # The apparatus and pivots: a review, and experiments
 
-From reading the code and running its tests, not from holding it. Nothing in the instrument's own files has been changed for an experiment. Built so far: reading and keeping construction (below), off until it is turned on.
+From reading the code and running its tests, not from holding it. The review was written before the experiments were built. All of them are built now, each off until it is turned on in **tools, width**.
 
 ## What is strong
 - **One rule of the hand.** Finger moves, pen draws. It needs no tool switching and should stay untouched.
@@ -39,8 +39,19 @@ Same shapes, same look. Each has its own switch in **tools, experiments**, all o
 6. **Ink into a machine.** Select a closed curve you drew by hand, and Hone builds the gear chain that draws it. More arms, closer match. The app already works out the Fourier makeup of ink, so this joins two things you have.
 7. **Matching reaches.** While you pull a triangle it clicks when its reach equals another circle's, or half or double it. Small, and probably the most useful for daily drafting.
 
+## How each one came out
+- **Folding.** Hold the last tip on the first dot for 0.6 seconds, while a ring fills. Let go sooner and the arrow goes back. A folded pivot has a ring round its dot and a name; tap the name for its keys. It links like any other pivot, so machines of machines work, up to a limit on arms. A chain with branches, rods, a string or the apparatus in it can't be folded.
+- **Every curve is a rail.** A pivot's tip clicks on where its circle *touches* the line. The pen then goes from the circle onto the line. Ink and chain curves can only be ridden while a tip is on them, or writing beside a drawing would be caught; construction lines can always be ridden. The apparatus's own tip does not meet curves.
+- **Branches.** Carry a dot onto a dot that has a tip on it. Pulled, the one put there last comes off. Undo brings both lines back as one.
+- **Rods.** Dots no tip reaches stay put. An arrow that ends nowhere is fixed to a rod and draws; push it in and its dot draws. Tapping a dot fixes or frees its arrow, shown by a brace. The apparatus can't be one of the rods.
+- **Straight tracks.** Slide the apparatus so its tip lands on a pivot's dot, and it rolls. Put a pivot's tip on the red dot, and the arrow is drawn out as it turns: a spiral.
+- **Ink into a machine.** As few arms as keep within 3 dp of the line, with keys for fewer or more.
+- **The cursor.** `Hone cursor studies.md` has only names, so the shapes are a reading of them. *Under*: all of it beneath the line. *Plumb*: hanging, the triangle its weight. *Long and thin*: as tall as the drawing, no wider. *Circle leads*: the circle goes first. *One stroke*: it moves as one. Text fields still use the apparatus, and stretching the cursor to change the letter size works only with the apparatus as cursor.
+
+Found on the way, in the original and left alone: taking hold of the apparatus while it flies home from being the cursor leaves it opened but with its parts folded in.
+
 ## Looking at construction without making ink
-**Built. Turn it on in tools, width, experiments: "read construction".** `Loci.kt` reads the lines out of the instruments and only looks, so no file of theirs changed. `Locus.kt` holds the geometry, `Reading.kt` the layer and the keys.
+**Built. Turn it on in tools, width, experiments: "read construction".** `Loci.kt` reads the lines out of the instruments and only looks. `Locus.kt` holds the geometry, `Reading.kt` the layer and the keys.
 - A tap on a line within 14 dp reads it: a pivot's circle, the apparatus's circle or track, the line between the calipers' legs, the curve a chain or a string draws, or a kept line. A word right under the finger, and the instruments' own parts, come first.
 - What is read is red, with a cross where it meets other construction. Its measures follow the part as it moves. A tap elsewhere, or a pen stroke, ends the reading.
 - **measures**: everything about it, in px, mm, cm or in. **keep**, **ink it**; on a kept line also **change** (a circle's radius, a line's length), **hide all** and **take away**.
@@ -54,4 +65,4 @@ As first planned:
 - They are stored as what they are (a circle with a centre and radius), not as a trail of points, so they stay exact and can be adjusted later.
 
 ## How the switch keeps the original safe
-The classes involved are closed to extension, and the originals must not be edited. So the experiments are a **separate copy** in new files. The page uses the original unless an experiment is on. With every experiment off, the copy must pass the same recorded touches and pictures as the original. If you like an experiment, you decide whether it ever moves into the original.
+Experiments live in new files. Since 22 December 2026 the instrument's own files have small places for them to connect: a value that is empty, or a switch that is false, unless an experiment is on. Three needed more: gears, rides and what a drag may join now run through code that also knows tracks, folded chains and branches. With everything off, the recorded touches and pictures of the original, and its own tests, pass unchanged.

@@ -91,7 +91,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.LINES -> (page.tableEdit?.let { page.candidateRect(it) } ?: page.tableAdding?.let { page.tableRect(it) })?.let { blade.at(it) }
             Kind.CONTROL -> page.selectedControl?.let { page.controlRect(it) }?.let { blade.at(it) }
             Kind.READ, Kind.KEPT -> page.read()?.let { r -> blade.at(readBox(page, r.locus).apply { if (r.key == "legs") inset(0f, -Ui.dp(this@Blades.c, 64f)) }) }
-            Kind.CURSOR, Kind.CELL -> page.cursor?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
+            Kind.CURSOR, Kind.CELL -> (page.looseCaret()?.apply { top -= Ui.dp(this@Blades.c, 10f); bottom += Ui.dp(this@Blades.c, 24f) } ?: page.cursor)?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
             Kind.SHELF -> page.shelfRect()?.let { blade.at(RectF(0f, it.top - page.surface.top, 1f, it.bottom - page.surface.top)) }
             Kind.WIDTH, Kind.SPEED, Kind.MACHINE -> {
                 val a = page.apparatus; val d = c.resources.displayMetrics.density
@@ -107,6 +107,8 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
                 if (r.isEmpty) return
                 // room for a drawing's two handles
                 if (blade.kind == Kind.DRAWINGS) r.inset(0f, -Ui.dp(c, 44f))
+                // and for the ends of what is selected, which hang above and below it
+                else if (page.looseEnds() != null) r.inset(0f, -Ui.dp(c, 16f))
                 blade.at(r); rewriteAt = RectF(r).apply { offset(0f, page.scrolled) }
             }
         }

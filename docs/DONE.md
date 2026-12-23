@@ -163,6 +163,9 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | The apparatus's tip between two walls rolls a pivot (cycloids, waves); a pivot's tip on its red dot is drawn out into a spiral | straight tracks turn pivots | `BranchTest`, `MachineTest` |
 | Several arms from one dot, all drawing at once; the upper one comes off when it is pulled | several arms from one dot; carry a dot onto a linked dot | `BranchTest`, `LinkageTest` |
 | Two tips on one dot: rods that keep their lengths and stop where they can go no further | two tips on one dot; pull a moving dot or tip with the pen, tap a dot to fix or free its arrow | `BranchTest.rods`, `LinkageTest` (four-bar, Peaucellier's straight line) |
+| A pivot's tip clicks onto ink, a construction line or a chain's curve, and the pen goes on along it | every line is a rail; pull the tip to where its circle touches the line | `CurvesTest`, `TrackTest` |
+| The cursor is its own and the apparatus stays out: under handwriting, hanging in typed text, long and thin by a drawing | a cursor of its own; drag it, tap it for its keys | `CursorTest`, `CursorHandTest` |
+| All of them on at once | every switch | `TrialsTest.everythingOnTogether` |
 | Clicks every 15 degrees at every reach, stronger at 30, 45, 60 and 90 | the same clicks at every reach | `TrialsTest.theSameClicksAtEveryReach`, `FeelsTest` |
 
 ## Not checked
