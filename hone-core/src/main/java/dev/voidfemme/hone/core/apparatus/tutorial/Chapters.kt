@@ -106,18 +106,30 @@ object Chapters {
         miss = { o -> if (o.drawing.lines.isNotEmpty()) "Longer: most of the way across the page. Carry on from where you stopped." else null },
         demo = { deploy(); wall(1); wall(0); val y = pivot.y; rule(Vec2(bounds.left + 60f, y), Vec2(bounds.right - 60f, y)) })
 
-    private fun openArrow(id: String) = Step(id, emptySet(), "Make it a compass",
+    /**
+     * [up]: how many openings the figure rises over its line. Its top point stays clear of the
+     * page's edge, or there would be no room for a leg there when it comes to ruling from it.
+     */
+    private fun openArrow(id: String, up: Float) = Step(id, emptySet(), "Make it a compass",
         "Tap the red dot with a finger: the legs go in. Drag the dot a little and the apparatus opens. Then pull the arrow straight out, a finger's length from the dot.",
-        goal = { o, _ -> o.whole.isNotEmpty() || (!o.engine.isHeld && o.circleReady && o.tipDistance >= NARROWEST && o.tipDistance <= WIDEST * o.pageShort) },
+        goal = { o, _ -> o.whole.isNotEmpty() || (!o.engine.isHeld && o.circleReady && o.tipDistance >= NARROWEST && o.tipDistance <= widest(o.engine.bounds, o.drawing, up)) },
         miss = { o ->
             when {
                 !o.circleReady -> null
                 o.tipDistance < NARROWEST -> "A little further out."
-                o.tipDistance > WIDEST * o.pageShort -> "Too far: the circles need room. Push the arrow back in a little."
+                o.tipDistance > widest(o.engine.bounds, o.drawing, up) -> "Too far: the circles need room. Push the arrow back in a little."
                 else -> null
             }
         },
-        demo = { compass(min(150f, WIDEST * min(bounds.width, bounds.height) - 4f)) })
+        demo = { compass(min(150f, widest(bounds, lines(), up) - 4f)) })
+
+    private const val LEG_ROOM = 60f
+
+    private fun widest(page: WorkspaceBounds?, d: Drawing, up: Float): Float {
+        val b = page ?: return 0f
+        val line = d.lines.maxByOrNull { it.length }?.let { (it.a.y + it.b.y) / 2f } ?: ((b.top + b.bottom) / 2f)
+        return min(WIDEST * min(b.width, b.height), (line - b.top - LEG_ROOM) / up).coerceAtLeast(NARROWEST + 12f)
+    }
 
     private fun firstCircle(id: String, where: String) = Step(id, emptySet(), "The first circle",
         "With a finger, carry the red ring onto the line, $where. It settles there. Then put the pen on the arrow and go all the way round.",
@@ -143,7 +155,7 @@ object Chapters {
 
     val triangle = Lesson("euclid1", "1. Three equal sides", Stamp.TRIANGLE, listOf(
         longLine("euclid1.line"),
-        openArrow("euclid1.arrow"),
+        openArrow("euclid1.arrow", S3),
         firstCircle("euclid1.first", "near its middle"),
         secondCircle("euclid1.second"),
         Step("euclid1.aim", emptySet(), "Line up a side",
@@ -296,7 +308,7 @@ object Chapters {
 
     val square = Lesson("euclid3", "3. A square", Stamp.SQUARE, listOf(
         longLine("euclid3.line"),
-        openArrow("euclid3.arrow"),
+        openArrow("euclid3.arrow", 2f * S3),
         firstCircle("euclid3.first", "a little left of its middle"),
         secondCircle("euclid3.second"),
         Step("euclid3.third", emptySet(), "The third circle",
