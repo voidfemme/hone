@@ -648,6 +648,8 @@ class Engine private constructor(context: Context) {
 
     /** What a word would teach: its GOOD letters, and the whole word when it reads cleanly. */
     private fun samplesFrom(ink: WordInk, a: WordAlignment, source: String, confirmed: Boolean, minor: List<InkStroke>): Pair<List<LetterSample>, WordSample?> {
+        // rubbed ink isn't the whole of its letters
+        if ((ink.strokes + minor).any { it.tags[dev.voidfemme.hone.core.Rubbing.CUT] == "1" }) return emptyList<LetterSample>() to null
         val letters = Aligner.samples(ink, a, Form.CURSIVE, source, marks = minor, confirmed = confirmed)
         // whole-word samples are for rebuilding words: letters only, no punctuation
         val clean = a.missingCount == 0 && (confirmed || a.goodFraction >= 0.8) && a.text.none { Letters.isSymbol(it) } &&

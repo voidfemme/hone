@@ -77,6 +77,8 @@ import dev.voidfemme.hone.core.apparatus.Vec2
 import dev.voidfemme.hone.core.apparatus.tutorial.Drawing
 import dev.voidfemme.hone.core.attachMarks
 import dev.voidfemme.hone.core.changesLocked
+import dev.voidfemme.hone.core.Rubbing
+import dev.voidfemme.hone.core.rubbed
 import dev.voidfemme.hone.core.control
 import dev.voidfemme.hone.core.controlMovable
 import dev.voidfemme.hone.core.corrected
@@ -1412,6 +1414,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private fun displayNow(span: Perf.Span?) {
+        // the page holds still under the eraser
+        if (rub != null) return
         val c = canvas ?: return
         val width = c.view.width.takeIf { it > 0 }?.toDouble() ?: return
         val r = cleaned
@@ -3461,6 +3465,95 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (sel.isNotEmpty()) return sel
         val p = cursorParagraph() ?: return emptySet()
         return doc.paragraphs[p].items.mapTo(LinkedHashSet()) { it.id }
+    }
+
+    // ---------- the eraser ----------
+
+    /** One rub, from touch to lift: the ink it can reach as it is on the screen, and what has gone of it. */
+    private class Rub(val ink: List<InkStroke>, val waiting: Set<Long>, val letters: Map<Long, List<Long>>) {
+        val gone = HashMap<Long, MutableList<ClosedRange<Double>>>()
+    }
+    private var rub: Rub? = null
+
+    /** The eraser's size, px. */
+    val rubRadius: Float get() = Ui.dp(activity, prefs.eraserDp) / 2f
+
+    /**
+     * The eraser touches down. Until [rubDone] nothing on the page moves: words close up only
+     * then. It reaches ink still waiting to go in as well, where you wrote it.
+     */
+    fun rubStart(): Boolean {
+        val l = laid ?: return false
+        if (loading != null || rewriting != null || tableEdit != null) return false
+        handler.removeCallbacks(commitTask); handler.removeCallbacks(settleTask)
+        val own = HashSet<Long>(); val letters = HashMap<Long, List<Long>>()
+        for (item in doc.items) when (item) {
+            is DocWord -> if (item.group.key !in untouchable) {
+                item.group.strokes.mapTo(own) { it.id }
+                // a letter set in a typeface is outlines, one inside another: it goes whole
+                val set = item.group.strokes.filter { FontInk.isFont(it) }
+                for (s in set) letters[s.id] = set.filter { o -> minOf(s.extent[2], o.extent[2]) - maxOf(s.extent[0], o.extent[0]) > 0.5f * minOf(s.extent[2] - s.extent[0], o.extent[2] - o.extent[0]) }.map { it.id }
+            }
+            is DocFigure -> if (item.imageFile == null && Flow.figureKey(item.strokes) !in untouchable) item.strokes.mapTo(own) { it.id }
+            is DocTable -> if (FlowResult.tableKey(item.id) !in untouchable) item.lines.mapTo(own) { it.id }
+            is DocBox -> Unit
+        }
+        val waits = heldInk() + pending
+        rub = Rub(shiftedInk(l.strokes.filter { it.id in own }, -scroll) + waits, waits.mapTo(HashSet()) { it.id }, letters)
+        return true
+    }
+
+    /** The eraser goes from ([ax], [ay]) to ([bx], [by]) (the page's px). True when it took something. */
+    fun rubAlong(ax: Float, ay: Float, bx: Float, by: Float): Boolean {
+        val r = rub ?: return false
+        val size = rubRadius
+        var took = false
+        for (s in r.ink) {
+            val reach = size + s.width / 2
+            if (maxOf(ax, bx) + reach < s.extent[0] || minOf(ax, bx) - reach > s.extent[2] || maxOf(ay, by) + reach < s.extent[1] || minOf(ay, by) - reach > s.extent[3]) continue
+            val hit = Rubbing.under(s.points, ax, ay, bx, by, size)
+            if (hit.isEmpty()) continue
+            took = true
+            val whole = r.letters[s.id]
+            if (whole == null) r.gone.getOrPut(s.id) { ArrayList() }.addAll(hit)
+            else for (id in whole) r.gone[id] = arrayListOf(0.0..1e9)
+        }
+        if (took) drawRub(r)
+        return took
+    }
+
+    /** The strokes it has touched are taken off the painted page, and what is left of them is drawn on top. */
+    private fun drawRub(r: Rub) {
+        docInk.setHidden(r.gone.keys - r.waiting)
+        canvas?.setStrokes(awaiting.filter { it.id !in r.gone } + rubLeft(r) + extraOnScreen())
+    }
+    private fun rubLeft(r: Rub): List<InkStroke> = r.ink.flatMap { s -> r.gone[s.id]?.let { Rubbing.left(s, it) } ?: if (s.id in r.waiting) listOf(s) else emptyList() }
+
+    /** Lifted: what it took is gone, as one change; the words close up and are read again. */
+    fun rubDone() {
+        val r = rub ?: return
+        rub = null
+        if (r.gone.isEmpty()) {
+            if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+            display(); return
+        }
+        Perf.input("rub_out", "strokes" to r.gone.size)
+        // ink that was still waiting goes in first, whole, so undo brings back all of it
+        if (r.gone.keys.any { it in r.waiting }) commitPending() else if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+        wordLayer.selected = emptySet()
+        edit { doc = doc.rubbed(r.gone) }
+        awaiting = rubLeft(r).filter { it.id !in r.waiting || waiting.not() }
+        awaitingUntil = Int.MAX_VALUE
+        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+    }
+
+    /** Called off: everything it took is back. */
+    fun rubCancel() {
+        val r = rub ?: return
+        rub = null; r.gone.clear()
+        docInk.setHidden(emptySet()); drawPending()
+        if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+        display()
     }
 
     // ---------- styles, for the words and paragraphs of [ids] ----------

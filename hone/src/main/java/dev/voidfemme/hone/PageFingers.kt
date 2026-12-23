@@ -31,8 +31,13 @@ import kotlin.math.hypot
 class PageFingers(context: Context, private val page: HonePage) : View(context) {
     /** The pen selects instead of writing. */
     var penSelects = false
+    /** The pen rubs out instead of writing. Its own button does that whatever this says. */
+    var penErases = false
 
-    private enum class Doing { NOTHING, MAYBE, SCROLL, CARRY, EXTEND, TWO, ZOOM, LASSO, SPENT }
+    /** The next touch is the pen with its button held, whatever the touch itself says. */
+    var buttonHeld = false
+
+    private enum class Doing { NOTHING, MAYBE, SCROLL, CARRY, EXTEND, TWO, ZOOM, LASSO, RUB, SPENT }
     private var doing = Doing.NOTHING
     private val slop = Ui.dp(context, 8f)
     private var x0 = 0f; private var y0 = 0f
@@ -78,6 +83,14 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         val pen = PalmGuard.isPen(e, 0)
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             stopFling()
+            val button = e.buttonState and (MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_SECONDARY) != 0 || e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || buttonHeld
+            buttonHeld = false
+            if (pen && (penErases || button)) {
+                if (!page.rubStart()) return true
+                doing = Doing.RUB; lastX = e.x; lastY = e.y
+                page.rubAlong(e.x, e.y, e.x, e.y); invalidate()
+                return true
+            }
             if (pen && !penSelects) return false
             if (!pen && page.controlAt(e.x, e.y) != null) return false
             x0 = e.x; y0 = e.y; lastX = x0; lastY = y0; downAt = e.eventTime
@@ -93,6 +106,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
             return true
         }
         if (doing == Doing.LASSO) { lassoed(e); return true }
+        if (doing == Doing.RUB) { rubbed(e); return true }
         speed?.addMovement(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && (doing == Doing.MAYBE || doing == Doing.SCROLL)) {
@@ -177,6 +191,19 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         page.dropCaret(x, y, true)
     }
 
+    // ---------------------------------------------------------------- the pen, rubbing out
+
+    private fun rubbed(e: MotionEvent) {
+        fun to(x: Float, y: Float) { page.rubAlong(lastX, lastY, x, y); lastX = x; lastY = y }
+        for (h in 0 until e.historySize) to(e.getHistoricalX(h), e.getHistoricalY(h))
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> to(e.x, e.y)
+            MotionEvent.ACTION_UP -> { to(e.x, e.y); doing = Doing.NOTHING; page.rubDone() }
+            MotionEvent.ACTION_CANCEL -> { doing = Doing.NOTHING; page.rubCancel() }
+        }
+        invalidate()
+    }
+
     // ---------------------------------------------------------------- the pen, selecting
 
     private fun lassoed(e: MotionEvent) {
@@ -220,8 +247,9 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     }
 
     override fun onDraw(c: Canvas) {
-        if (lasso.isEmpty) return
         line.color = Ui.theme.text; line.strokeWidth = Ui.rule(context).toFloat()
+        if (doing == Doing.RUB) c.drawCircle(lastX, lastY, page.rubRadius, line)
+        if (lasso.isEmpty) return
         c.drawPath(lasso, line)
     }
 

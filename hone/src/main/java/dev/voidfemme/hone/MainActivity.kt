@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** What the pen does. */
-    private enum class Pen { WRITE, DRAW, SELECT }
+    private enum class Pen { WRITE, DRAW, SELECT, ERASE }
     private var pen = Pen.WRITE
     /** What it goes back to when a held key is let go. */
     private var before = Pen.WRITE
@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var write: ModeKey
     private lateinit var draw: ModeKey
     private lateinit var select: ModeKey
+    private lateinit var erase: ModeKey
     private lateinit var undo: StepKey
     private lateinit var redo: StepKey
 
@@ -55,13 +56,14 @@ class MainActivity : ComponentActivity() {
         write = ModeKey(this, Sign.WRITE, "write", { use(Pen.WRITE) }, ::useBefore)
         draw = ModeKey(this, Sign.DRAW, "draw", { use(Pen.DRAW) }, ::useBefore, again = { once = true; shell.strip.say("Draws once, then writes again."); refresh() })
         select = ModeKey(this, Sign.SELECT, "select", { use(Pen.SELECT) }, ::useBefore)
+        erase = ModeKey(this, Sign.ERASE, "erase", { use(Pen.ERASE) }, ::useBefore)
         val out = { if (shell.mirrored) -1 else 1 }
         undo = StepKey(this, Sign.UNDO, "undo", out, ::step, ::tick)
         redo = StepKey(this, Sign.REDO, "redo", out, { on -> step(!on) }, ::tick)
         drawer = Drawer(this, ::tick, ::refresh)
         // tools, text, insert, page, map and hand have the rows above settings
         val names = listOf(null, null, null, null, null, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
-        shell.assemble(listOf(write, draw, select, null, undo, redo), names, drawer)
+        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer)
         // Android's back: the drawer goes in, then the selection goes, then the app
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -80,7 +82,7 @@ class MainActivity : ComponentActivity() {
     private fun use(p: Pen) {
         before = pen; once = false
         pen = p
-        fingers.penSelects = p == Pen.SELECT
+        fingers.penSelects = p == Pen.SELECT; fingers.penErases = p == Pen.ERASE
         val m = if (p == Pen.DRAW) HonePage.Mode.DOODLE else HonePage.Mode.PEN
         if (page.mode != m) page.setMode(m) else refresh()
     }
@@ -99,7 +101,7 @@ class MainActivity : ComponentActivity() {
     /** Everything around the page says what is so now. */
     private fun refresh() {
         if (!::drawer.isInitialized) return
-        write.on = pen == Pen.WRITE; draw.on = pen == Pen.DRAW; select.on = pen == Pen.SELECT
+        write.on = pen == Pen.WRITE; draw.on = pen == Pen.DRAW; select.on = pen == Pen.SELECT; erase.on = pen == Pen.ERASE
         draw.label = if (once) "once" else "draw"
         draw.contentDescription = if (once) "draw, once" else "draw"
         shell.mirrored = page.settings.leftHanded
@@ -144,6 +146,14 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_A -> { page.selectAll(); return true }
         }
         return page.key(code, e) || super.onKeyDown(code, e)
+    }
+
+    /** Samsung's pen gives touches made with its button held numbers of its own (211 down, 212 up, 213 move, 214 cancel). */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val plain = when (ev.actionMasked) { 211 -> MotionEvent.ACTION_DOWN; 212 -> MotionEvent.ACTION_UP; 213 -> MotionEvent.ACTION_MOVE; 214 -> MotionEvent.ACTION_CANCEL; else -> return super.dispatchTouchEvent(ev) }
+        if (plain == MotionEvent.ACTION_DOWN) fingers.buttonHeld = true
+        val e = MotionEvent.obtain(ev); e.action = plain
+        return super.dispatchTouchEvent(e).also { e.recycle() }
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean { page.hover(ev); return super.dispatchGenericMotionEvent(ev) }

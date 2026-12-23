@@ -93,12 +93,14 @@ abstract class OnScreen {
     protected inner class Touch(private vararg val tools: Int) {
         private val where = arrayOfNulls<Pair<Float, Float>>(tools.size)
         private var t0 = 0L
+        /** The pen's own button is held. */
+        var button = false
         private fun send(action: Int, which: Int = 0) {
             val on = where.indices.filter { where[it] != null }
             val props = on.map { i -> MotionEvent.PointerProperties().apply { id = i; toolType = tools[i] } }.toTypedArray()
             val xy = on.map { i -> MotionEvent.PointerCoords().apply { x = where[i]!!.first; y = where[i]!!.second; pressure = 0.5f; size = 0.05f } }.toTypedArray()
             val pen = on.any { tools[it] == PEN }
-            val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), action or (on.indexOf(which) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), on.size, props, xy, 0, 0, 1f, 1f, 0, 0,
+            val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), action or (on.indexOf(which) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), on.size, props, xy, 0, if (button) MotionEvent.BUTTON_STYLUS_PRIMARY else 0, 1f, 1f, 0, 0,
                 if (pen) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN, 0)
             root.dispatchTouchEvent(e); e.recycle(); idle(16)
         }
@@ -121,6 +123,17 @@ abstract class OnScreen {
         fun cancel() { send(MotionEvent.ACTION_CANCEL, where.indices.first { where[it] != null }); where.fill(null) }
     }
 
+    /** The pen with its button held, from [a] to [b], in Samsung's own numbers, through the activity as Android gives it. */
+    protected fun samsung(a: Pair<Float, Float>, b: Pair<Float, Float>) {
+        val (ox, oy) = IntArray(2).also { root.getLocationInWindow(it) }.let { it[0] to it[1] }; val t0 = SystemClock.uptimeMillis()
+        for (k in 0..9) {
+            val f = minOf(k, 8) / 8f
+            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = PEN })
+            val xy = arrayOf(MotionEvent.PointerCoords().apply { x = ox + a.first + (b.first - a.first) * f; y = oy + a.second + (b.second - a.second) * f; pressure = 0.5f })
+            val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), if (k == 0) 211 else if (k == 9) 212 else 213, 1, props, xy, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+            screen.get().dispatchTouchEvent(e); e.recycle(); idle(16)
+        }
+    }
     protected fun finger() = Touch(FINGER)
     protected fun pen() = Touch(PEN)
     protected fun tap(at: Pair<Float, Float>) { finger().down(at).up(); idle() }

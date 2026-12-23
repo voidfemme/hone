@@ -232,6 +232,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoClean", true)
         set(v) = sp.edit().putBoolean("autoClean", v).apply()
 
+    var eraserDp: Float
+        get() = sp.getFloat("eraserDp", 14f)
+        set(v) = sp.edit().putFloat("eraserDp", v.coerceIn(4f, 60f)).apply()
+
     var strokeWidthDp: Float
         get() = sp.getFloat("width", 3f)
         set(v) = sp.edit().putFloat("width", v).apply()
