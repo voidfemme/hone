@@ -1,5 +1,7 @@
 package dev.voidfemme.hone
 
+import dev.voidfemme.hone.core.apparatus.CursorFigure
+import dev.voidfemme.hone.core.apparatus.CursorLook
 import dev.voidfemme.hone.core.apparatus.Vec2
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,31 +24,31 @@ open class CursorTest : WithInstruments() {
     @Test fun theApparatusStaysAndTheCursorIsItsOwn() {
         turnOn(Trial.CURSOR); given("alpha beta gamma"); compass(Vec2(420f, 800f)); val at = engine.pivot.value
         put("alpha"); assertFalse(engine.mode == Shape.CURSOR); near(at, engine.pivot.value, 0.01f); val c = page.cursor!!
-        assertEquals(if (page.caretTyped()) LooseCursor.Look.PLUMB else LooseCursor.Look.UNDER, own.look); assertEquals(c.left, own.restAt, 0.5f); picture("cursor-own")
+        assertEquals(CursorLook.PLUMB, own.look); assertEquals(c.left, own.shown!!.bar0.x * d, 0.5f); picture("cursor-own")
         // carried by its circle to another word, the circle first
-        val b = page.shownWords.first { it.info?.text == "gamma" }.box; val from = own.circleAt; val f = finger().down(onPage(from.x, from.y))
-        for (i in 1..20) f.move(0 to onPage(from.x + (b.right + 4 - from.x) * i / 20, from.y)); f.up(); idle(800)
-        assertTrue(page.cursor!!.left > c.left + 40); assertTrue(own.still); assertEquals(page.cursor!!.left, own.restAt, 0.5f)
+        val b = page.shownWords.first { it.info?.text == "gamma" }.box; val from = own.shown!!.dot0.let { android.graphics.PointF(it.x * d, it.y * d) }; val f = finger().down(onPage(from.x, from.y))
+        for (i in 1..20) f.move(0 to onPage(from.x + (b.right + 4 - from.x) * i / 20, from.y)); assertEquals(CursorFigure.State.CARRIED, own.state); picture("cursor-carried"); f.up(); idle(800); assertEquals(CursorFigure.State.REST, own.state)
+        assertTrue(page.cursor!!.left > c.left + 40); assertTrue(own.still); assertEquals(page.cursor!!.left, own.shown!!.bar0.x * d, 0.5f)
         // tapped, its keys come
-        blades().hide(); idle(200); val p = own.circleAt; tap(onPage(p.x, p.y)); idle(400); assertNotNull(find("cursor back")); press("cursor back"); idle(600); assertEquals(page.cursor!!.left, own.restAt, 0.5f)
+        blades().hide(); idle(200); val p = own.shown!!.dot0.let { android.graphics.PointF(it.x * d, it.y * d) }; tap(onPage(p.x, p.y)); idle(400); assertNotNull(find("cursor back")); press("cursor back"); idle(600); assertEquals(page.cursor!!.left, own.shown!!.bar0.x * d, 0.5f)
         // selected words have a half at each end, and an end can be pulled
-        page.selection = setOf(page.shownWords.first { it.info?.text == "alpha" }.key); page.host.changed(); idle(300); picture("cursor-selection"); val e = page.looseEnds()!!.second!!
-        val g = finger().down(onPage(e.left, e.bottom + 6 * d)); for (i in 1..20) g.move(0 to onPage(e.left + (b.centerX() - e.left) * i / 20, e.bottom + 6 * d)); g.up(); idle(300); assertEquals(3, page.selection.size)
+        page.selection = setOf(page.shownWords.first { it.info?.text == "alpha" }.key); page.host.changed(); idle(600); assertEquals(CursorFigure.State.SELECTION, own.state); picture("cursor-selection"); val e = own.grip(false)!!
+        val g = finger().down(onPage(e.x, e.y)); for (i in 1..20) g.move(0 to onPage(e.x + (b.centerX() - e.x) * i / 20, e.y)); g.up(); idle(300); assertEquals(3, page.selection.size)
     }
     private fun blades() = views().filterIsInstance<Blade>().first()
 
     @Test fun byADrawingItStaysThin() {
         turnOn(Trial.CURSOR); given("alpha"); press("draw"); idle(100)
         val e = pen().down(px(Vec2(260f, 160f))); for (i in 1..40) e.move(0 to px(Vec2(260f + 3 * i, 160f + 5 * i))); e.up(); penAway(); wait("the drawing") { figures.size == 1 && !page.waiting }; idle(1200)
-page.inLine(figures.single(), true); idle(1500); put("alpha")
-        repeat(3) { if (own.look != LooseCursor.Look.LONG) { press("cursor on"); idle(700) } }; picture("cursor-drawing")
-        assertTrue("${page.cursor}", page.cursor!!.height() > page.lineHeight() * LooseCursor.TALL); assertEquals(LooseCursor.Look.LONG, own.look)
-        assertTrue("its circle can be taken hold of", own.circleAt.y >= 9 * d)
+put("alpha"); val a = own.shown!!; val t = page.looseLine()!!.tall
+        page.inLine(figures.single(), true); idle(1500); put("alpha")
+        repeat(3) { if (page.looseLine()!!.tall == 0f) { press("cursor on"); idle(700) } }; picture("cursor-drawing"); val b = own.shown!!
+        assertEquals(0f, t, 0f); assertTrue("longer", b.bar0.h > a.bar0.h * 1.5f); assertEquals("no thicker", a.bar0.w, b.bar0.w, 0.01f); assertEquals(a.dot0.w, b.dot0.w, 0.01f); assertEquals(CursorLook.PLUMB, own.look)
     }
 
     @Test fun offAgainTheApparatusIsTheCursor() {
-        turnOn(Trial.CURSOR); given("alpha beta"); put("alpha"); assertNotNull(own.look); press("tools"); idle(200); press("width"); idle(200); pressIn(Trial.CURSOR.label); press("tools"); idle(1200)
-        assertEquals(Shape.CURSOR, engine.mode); assertNull(own.look)
+        turnOn(Trial.CURSOR); given("alpha beta"); put("alpha"); assertNotNull(own.shown); press("tools"); idle(200); press("width"); idle(200); pressIn(Trial.CURSOR.label); press("tools"); idle(1200)
+        assertEquals(Shape.CURSOR, engine.mode); assertNull(own.shown)
     }
 }
 
@@ -58,6 +60,6 @@ class CursorHandTest : WithInstruments() {
         for (k in 0..2) { val x = 420f + k * 90; val e = pen().down(px(Vec2(x, 200f))); for (i in 1..30) e.move(0 to px(Vec2(x + i * 1.6f, 200f + (if (i / 5 % 2 == 0) -1 else 1) * (i % 5) * 3f))); e.up() }
         penAway(); wait("the words") { page.shownWords.isNotEmpty() && !page.waiting }; idle(1500)
         val b = page.shownWords.first().box; tap(onPage(b.right + 4, b.centerY())); idle(1200); val own = views().filterIsInstance<LooseCursor>().single(); picture("cursor-under")
-        assertEquals(LooseCursor.Look.UNDER, own.look); assertTrue("beneath the line", own.circleAt.y > page.looseCaret()!!.bottom); assertTrue(abs(own.restAt - page.cursor!!.left) < 1f)
+        assertEquals(CursorLook.UNDER, own.look); assertTrue("beneath the line", own.shown!!.let { q -> q.dot0.y * d > page.looseLine()!!.box.bottom && q.bar0.y * d > page.looseLine()!!.box.bottom }); assertTrue(abs(own.shown!!.tri0.x * d - page.cursor!!.left) < 1f)
     }
 }

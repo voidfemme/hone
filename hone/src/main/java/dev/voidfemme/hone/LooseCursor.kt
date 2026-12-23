@@ -12,154 +12,161 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
-import kotlin.math.abs
+import android.widget.Magnifier
+import dev.voidfemme.hone.core.apparatus.CursorFigure
+import dev.voidfemme.hone.core.apparatus.CursorLook
+import dev.voidfemme.hone.core.apparatus.CursorMotion
+import dev.voidfemme.hone.core.apparatus.CursorSpot
+import dev.voidfemme.hone.core.apparatus.Shapes
+import dev.voidfemme.hone.core.apparatus.Vec2
 import kotlin.math.hypot
-import kotlin.math.max
 
 /**
  * A cursor of its own (an experiment): the apparatus stays an instrument, and this marks the place in the writing.
- * Two bars, a red circle and a triangle, in one of three looks:
- *  - **under** handwriting: everything lies beneath the line, the triangle pointing up at the place, so no letter is covered;
- *  - **plumb** in typed text: the circle above the line, the bars hanging from it, the triangle its weight;
- *  - **long and thin** beside a drawing: as tall as the drawing and no wider for it.
- * Under and long and thin follow the circle; plumb goes over in one stroke.
+ * [CursorFigure] says how it looks and moves, as picked in the cursor studies: under the line in handwriting, where the
+ * circle leads; a plumb line in typed text, over in one stroke, that beside a drawing only grows longer. Round a selection it comes apart.
  */
 @SuppressLint("ViewConstructor")
 class LooseCursor(context: Context, private val page: HonePage) : View(context) {
-    enum class Look { UNDER, PLUMB, LONG }
     /** The finger tapped it, or held it. */
     var onOpen: () -> Unit = {}
     private val d = resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val red = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.MITER; strokeWidth = RIM * 2 }
     private val path = Path()
 
-    /** A place that is gone to without overshooting. */
-    private class Glide { var v = 0f; var to = 0f; var speed = 0f
-        fun step(dt: Float, w: Float) { val x = v - to; val a = -2 * w * speed - w * w * x; speed += a * dt; v += speed * dt; if (abs(v - to) < 0.2f && abs(speed) < 4f) snap() }
-        fun snap() { v = to; speed = 0f }
-        val still get() = v == to && speed == 0f }
-    /** Where the circle is, and where the rest is: across, and the line's top and bottom. */
-    private val lead = List(3) { Glide() }
-    private val rest = List(3) { Glide() }
-    private val all = lead + rest
-
-    var look: Look? = null
+    private val figure = CursorFigure()
+    var look = CursorLook.PLUMB
         private set
-    /** Where it is drawn, the page's px: the circle's, and the rest's. */
-    val circleAt get() = PointF(lead[0].v, circleY(look ?: Look.UNDER, lead[1].v, lead[2].v))
-    val restAt get() = rest[0].v
-    val still get() = all.all { it.still }
+    /** What is drawn now, dp, or null while there is no cursor. */
+    val shown: Shapes? get() = figure.shown()
+    val state: CursorFigure.State? get() = figure.state
+    val still: Boolean get() = !figure.moving
 
     // ---------- where it belongs ----------
 
     private var on = false
+    private var line: HonePage.CaretLine? = null
+    private var ends: HonePage.LooseEnds? = null
     private var corner = 0f
+    /** The page scrolled: it goes along with its text instead of setting off after it. */
+    private var along = false
     private val watch = ViewTreeObserver.OnPreDrawListener { follow(); true }
+
     /** The experiment is on, or off. */
     fun use(yes: Boolean) {
         if (yes == on) return
-        on = yes; visibility = if (yes) VISIBLE else GONE; look = null; ends = null
+        on = yes; visibility = if (yes) VISIBLE else GONE; figure.clear(); line = null; ends = null; drop()
         if (isAttachedToWindow) watching(yes)
         invalidate()
     }
     private fun watching(yes: Boolean) = viewTreeObserver.run { removeOnPreDrawListener(watch); if (yes) addOnPreDrawListener(watch) }
     init { visibility = GONE; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (on) watching(true) }
-    override fun onDetachedFromWindow() { watching(false); removeCallbacks(tick); removeCallbacks(blink); going = false; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { watching(false); drop(); removeCallbacks(tick); going = false; super.onDetachedFromWindow() }
 
-    private var ends: Pair<RectF?, RectF?>? = null
     private fun follow() {
-        val e = page.looseEnds(); if (e != ends) { ends = e; invalidate() }
-        val c = if (e == null) page.looseCaret() else null
-        if (c == null) { if (look != null) { look = null; invalidate() }; return }
-        val l = when { c.height() > page.lineHeight() * TALL -> Look.LONG; page.caretTyped() -> Look.PLUMB; else -> Look.UNDER }
-        val up = page.inkCorner().y * d
-        val fresh = look == null
-        // the page moved under it: it is where it was in the writing
-        if (!fresh && up != corner) for (g in listOf(lead, rest)) for (k in 1..2) g[k].v += up - corner
-        corner = up
-        val same = l == look && lead[0].to == c.left && lead[1].to == c.top && lead[2].to == c.bottom
-        if (same && !fresh) return
-        look = l
-        for (g in listOf(lead, rest)) { g[0].to = c.left; g[1].to = c.top; g[2].to = c.bottom }
-        if (fresh) all.forEach { it.snap() }
-        shownAt = SystemClock.uptimeMillis(); go()
+        val e = page.looseEnds(); val l = page.looseLine(); val y = page.inkCorner().y
+        if (e == ends && l == line && y == corner) return
+        if (y != corner) along = true
+        ends = e; line = l; corner = y; movedAt = SystemClock.uptimeMillis()
+        go()
     }
 
     private var going = false
-    private var last = 0L
-    private val tick = object : Runnable {
-        override fun run() {
-            val now = SystemClock.uptimeMillis(); val dt = ((now - last) / 1000f).coerceIn(0f, 0.05f); last = now
-            // the circle first and the rest after it, or all of it as one
-            val one = look == Look.PLUMB
-            repeat(4) { for (g in lead) g.step(dt / 4, if (one) TOGETHER else FIRST); for (g in rest) g.step(dt / 4, if (one) TOGETHER else AFTER) }
-            invalidate()
-            if (still && !held) { going = false; pause() } else postOnAnimation(this)
+    /** Every frame while it is on its way somewhere, and only then. */
+    private val tick = object : Runnable { override fun run() { going = false; if (!on) return; move(); invalidate(); if (figure.moving || figure.state == CursorFigure.State.GONE) go() } }
+    private fun go() { if (!going && isAttachedToWindow) { going = true; postOnAnimation(tick) } }
+
+    /** A line of text (px) as a place for the cursor (dp), no smaller than the smallest cursor. */
+    private fun spotOf(r: RectF, tall: Float = 0f): CursorSpot {
+        val text = r.height() / d; val h = maxOf(text, page.settings.cursorMinDp, 4f)
+        // grown to the least height round the middle of the line; what hangs under the line stays where the line is
+        return CursorSpot(Vec2(r.left / d, r.bottom / d + (if (look == CursorLook.UNDER) 0f else (h - text) / 2f)), h, maxOf(h, tall / d))
+    }
+
+    private var last: CursorFigure.Goal? = null
+    private var steppedAt = 0L
+    /** Tells the figure where to be, and moves it on. */
+    private fun move() {
+        val now = SystemClock.uptimeMillis(); val ms = if (steppedAt == 0L) 16f else (now - steppedAt).coerceIn(0L, 64L).toFloat()
+        val e = ends; val l = line
+        look = if (e?.typed ?: l?.typed ?: (look == CursorLook.PLUMB)) CursorLook.PLUMB else CursorLook.UNDER
+        val to = when {
+            e != null -> CursorFigure.selection(look, e.start?.let { spotOf(it) }, e.end?.let { spotOf(it) }, DOT)
+            l == null || l.box.centerY() !in 0f..height.toFloat() -> null
+            held == Hold.WHOLE && moved -> CursorFigure.carried(look, spotOf(RectF(l.box).apply { offsetTo(finger.x, finger.y - height() / 2) }))
+            else -> CursorFigure.resting(look, spotOf(l.box, l.tall))
         }
+        if (to != null) {
+            // out of nothing, and back into it
+            if (figure.state == null) figure.toward(CursorFigure.gone(to))
+            figure.toward(to, along || held == Hold.WHOLE && moved); last = to
+        } else if (figure.state != null) {
+            if (figure.state != CursorFigure.State.GONE) last?.let { figure.toward(CursorFigure.gone(it)) } else if (!figure.moving) figure.clear()
+        }
+        along = false
+        figure.step(ms)
+        steppedAt = if (figure.moving) now else 0L
+        if (figure.moving) movedAt = now
     }
-    private fun go() { if (!going) { going = true; last = SystemClock.uptimeMillis(); removeCallbacks(blink); postOnAnimation(tick) } }
-
-    // ---------- blinking ----------
-
-    private var shownAt = 0L
-    private val blink = Runnable { invalidate(); pause() }
-    /** Nothing moves: it is drawn again only when a part goes or comes. */
-    private fun pause() {
-        removeCallbacks(blink)
-        if (!page.settings.cursorBlink || look == null || !on) return
-        val t = (SystemClock.uptimeMillis() - shownAt) % PERIOD
-        postDelayed(blink, (listOf(OFF, OFF + LATER, PERIOD, PERIOD + LATER).first { it > t } - t))
-    }
-    private fun lit(late: Long): Boolean = !page.settings.cursorBlink || going || held || ((SystemClock.uptimeMillis() - shownAt - late).coerceAtLeast(0)) % PERIOD < OFF
 
     // ---------- drawing ----------
 
-    private fun circleY(l: Look, top: Float, bottom: Float) = when (l) { Look.UNDER -> bottom + 15 * d; else -> max(top - 5 * d, minOf(10 * d, bottom)) }   // on the page to take hold of, even when its line runs off the top
-    private fun bar(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float) { fill.color = Ui.theme.text or (0xff shl 24); c.drawRect(x0, y0, x1, y1, fill) }
-    private fun triangle(c: Canvas, x: Float, tip: Float, base: Float, half: Float) {
-        fill.color = Ui.theme.text or (0xff shl 24); path.rewind(); path.moveTo(x, tip); path.lineTo(x - half, base); path.lineTo(x + half, base); path.close(); c.drawPath(path, fill)
+    private var movedAt = 0L
+    /** How far into its blink it is, ms: still for a moment, then blinking, then still again once left alone for a long while (null). */
+    private fun blink(): Float? {
+        if (!page.settings.cursorBlink || held != null || figure.moving || figure.state != CursorFigure.State.REST) return null
+        val idle = SystemClock.uptimeMillis() - movedAt - BLINK_AFTER
+        if (idle >= BLINKS * CursorMotion.BLINK_MS) return null
+        if (idle < 0) { postInvalidateDelayed(-idle); return null }
+        postInvalidateOnAnimation(); return idle.toFloat()
     }
-    private fun circle(c: Canvas, x: Float, y: Float, r: Float) { fill.color = Ui.theme.signal; c.drawCircle(x, y, r, fill) }
+
+    private fun polygon(c: Canvas, p: List<Vec2>, with: Paint) { path.rewind(); p.forEachIndexed { i, q -> if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }; path.close(); c.drawPath(path, with) }
 
     override fun onDraw(c: Canvas) {
-        ends?.let { (a, b) ->
-            // what is selected: a half at each end
-            a?.let { bar(c, it.left - d, it.top, it.left + d, it.bottom); circle(c, it.left, it.top - 6 * d, 6 * d) }
-            b?.let { bar(c, it.left - d, it.top, it.left + d, it.bottom); triangle(c, it.left, it.bottom, it.bottom + 10 * d, 6 * d) }
-            return
-        }
-        val l = look ?: return
-        val x = rest[0].v; val top = rest[1].v; val bottom = rest[2].v
-        val body = lit(if (l == Look.PLUMB) 0 else LATER)
-        when (l) {
-            Look.UNDER -> if (body) {
-                triangle(c, x, bottom + 1 * d, bottom + 8 * d, 4 * d)
-                bar(c, x - 18 * d, bottom + 14 * d, x - 7 * d, bottom + 16 * d); bar(c, x + 7 * d, bottom + 14 * d, x + 18 * d, bottom + 16 * d)
-            }
-            Look.PLUMB -> if (body) {
-                val foot = bottom - 7 * d; val mid = top + (foot - top) * 0.62f
-                bar(c, x - d, top, x + d, mid - d); bar(c, x - d, mid + d, x + d, foot); triangle(c, x, bottom, foot, 3.5f * d)
-            }
-            Look.LONG -> if (body) {
-                val foot = bottom - 7 * d; val mid = (top + foot) / 2
-                bar(c, x - 0.75f * d, top, x + 0.75f * d, mid - 2 * d); bar(c, x - 0.75f * d, mid + 2 * d, x + 0.75f * d, foot); triangle(c, x, bottom, foot, 3 * d)
-            }
-        }
-        if (lit(0)) circleAt.let { circle(c, it.x, it.y, (if (l == Look.UNDER) 4.5f else 4f) * d) }
+        val s = figure.shown(blink()) ?: return
+        val black = listOf(s.bar0, s.bar1).filter { it.w > 0.05f && it.h > 0.05f }.map { Shapes.barCorners(it) } + listOf(s.tri0, s.tri1).filter { it.w > 0.05f && it.h > 0.05f }.map { Shapes.triangleCorners(it) }
+        val dots = listOf(s.dot0, s.dot1).distinct().filter { it.w > 0.05f }
+        body.color = Ui.theme.text or (0xff shl 24); red.color = Ui.theme.signal; rim.color = Ui.theme.page or (0xff shl 24)
+        c.save(); c.scale(d, d)
+        // over a thin rim of the page's colour, so it stands clear of the ink behind it
+        for (p in black) polygon(c, p, rim)
+        for (q in dots) c.drawCircle(q.x, q.y, q.w, rim)
+        for (p in black) polygon(c, p, body)
+        for (q in dots) c.drawCircle(q.x, q.y, q.w, red)
+        c.restore()
     }
 
     // ---------- a finger on it ----------
 
-    private var held = false
-    private var end = 0
+    private enum class Hold { WHOLE, START, END }
+    private var held: Hold? = null
     private var moved = false
-    private val down = PointF()
-    private var grab = 0f
-    private var grabX = 0f
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
-    private val hold = Runnable { if (held && !moved) { opened = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onOpen() } }
     private var opened = false
+    private var beside = false
+    private val down = PointF()
+    /** From the finger to the point in the text it stands for. */
+    private val grab = PointF()
+    private val finger = PointF()
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val hold = Runnable { if (held == Hold.WHOLE && !moved) { opened = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onOpen() } }
+
+    /** The middle of the circle to drag at one end of what is selected, px, or null while it is out of sight. */
+    fun grip(start: Boolean): PointF? = (if (start) ends?.start else ends?.end)?.let { r -> look.grip(spotOf(r), start, DOT).first.let { PointF(it.x * d, it.y * d) } }
+
+    private fun take(x: Float, y: Float): Hold? {
+        if (ends != null) {
+            fun far(p: PointF?) = p?.let { hypot(x - it.x, y - it.y) } ?: Float.MAX_VALUE
+            val a = far(grip(true)); val b = far(grip(false))
+            return if (minOf(a, b) > REACH * d) null else if (a <= b) Hold.START else Hold.END
+        }
+        val off = figure.shown()?.distanceTo(Vec2(x / d, y / d)) ?: return null
+        beside = off > BESIDE
+        return if (off <= NEAR) Hold.WHOLE else null
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -167,52 +174,62 @@ class LooseCursor(context: Context, private val page: HonePage) : View(context) 
             MotionEvent.ACTION_DOWN -> {
                 // the pen writes, wherever it is
                 if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) return false
-                val reach = 24 * d; end = 0
-                fun on(x: Float, y: Float) = hypot(e.x - x, e.y - y) <= reach
-                val s = ends
-                if (s != null) {
-                    val a = s.first; val b = s.second
-                    end = if (a != null && on(a.left, a.top - 6 * d)) 1 else if (b != null && on(b.left, b.bottom + 6 * d)) 2 else return false
-                    grab = if (end == 1) a!!.centerY() - e.y else b!!.centerY() - e.y; grabX = (if (end == 1) a!!.left else b!!.left) - e.x
-                } else {
-                    val l = look ?: return false; val c = circleAt
-                    if (!on(c.x, c.y) && !(l != Look.UNDER && abs(e.x - rest[0].v) <= 8 * d && e.y in rest[1].v..rest[2].v)) return false
-                    grab = (rest[1].to + rest[2].to) / 2 - e.y; grabX = rest[0].to - e.x
-                }
-                held = true; moved = false; opened = false; down.set(e.x, e.y)
+                val h = take(e.x, e.y) ?: return false
+                val r = (when (h) { Hold.WHOLE -> line?.box; Hold.START -> ends?.start; Hold.END -> ends?.end }) ?: return false
+                // the point in the text follows the finger from the middle of the line, not from the circle
+                grab.set(r.left - e.x, r.centerY() - e.y); finger.set(r.left, r.centerY())
+                held = h; moved = false; opened = false; down.set(e.x, e.y)
                 parent?.requestDisallowInterceptTouchEvent(true)
-                if (end == 0) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+                if (h == Hold.WHOLE) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!held) return false
+                if (held == null) return false
                 if (hypot(e.x - down.x, e.y - down.y) > slop) { moved = true; removeCallbacks(hold) }
                 if (moved && !opened) carry(e, false)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!held) return false
-                held = false; removeCallbacks(hold)
+                val h = held ?: return false
                 if (moved && !opened) carry(e, true)
-                else if (!opened && end == 0 && e.actionMasked == MotionEvent.ACTION_UP) { performClick(); onOpen() }
-                shownAt = SystemClock.uptimeMillis(); go()
+                else if (!opened && h == Hold.WHOLE && e.actionMasked == MotionEvent.ACTION_UP) {
+                    performClick()
+                    // a near miss is a tap in the text beside it
+                    if (beside) page.dropCaret(e.x, e.y, true)
+                    onOpen()
+                }
+                drop()
             }
         }
-        return held || e.actionMasked == MotionEvent.ACTION_UP
+        go()
+        return true
     }
     override fun performClick(): Boolean { super.performClick(); return true }
+    private fun drop() { held = null; moved = false; removeCallbacks(hold); if (lensUp) { lens.dismiss(); lensUp = false }; movedAt = SystemClock.uptimeMillis() }
+
     private fun carry(e: MotionEvent, done: Boolean) {
-        val p = PointF(e.x + grabX, max(0f, e.y + grab))
-        if (end == 0) page.dropCaret(p.x, p.y, done) else page.pullSelection(end == 1, p, done)
+        finger.set((e.x + grab.x).coerceIn(0f, width.toFloat()), (e.y + grab.y).coerceIn(0f, height.toFloat()))
+        val h = held!!
+        if (h == Hold.WHOLE) page.dropCaret(finger.x, finger.y, done) else page.pullSelection(h == Hold.START, PointF(finger.x, finger.y), done)
+        if (!done) { lens.show(finger.x, finger.y); lensUp = true }
     }
 
+    /** The loupe while it, or an end, is dragged: flat, no shadow, as the apparatus's own. */
+    private val lens by lazy {
+        Magnifier.Builder(this).setSize((110 * d).toInt(), (52 * d).toInt()).setCornerRadius(6 * d).setElevation(0f).setInitialZoom(1.4f)
+            .setDefaultSourceToMagnifierOffset(0, (-72 * d).toInt()).build()
+    }
+    private var lensUp = false
+
     companion object {
-        /** Beside something this many lines tall, it is long and thin. */
-        const val TALL = 1.8f
-        const val FIRST = 60f
-        const val AFTER = 26f
-        const val TOGETHER = 42f
-        const val PERIOD = 1100L
-        const val OFF = 650L
-        /** The rest goes, and comes, this much after the circle, ms. */
-        const val LATER = 90L
+        /** The rim's width, dp. */
+        const val RIM = 1.25f
+        /** The circle at an end of a selection, its least radius, and how near a press must be, dp. */
+        const val DOT = 9f
+        const val REACH = 24f
+        /** How near it a finger takes hold of it, and how near a tap still counts as on it, dp. */
+        const val NEAR = 20f
+        const val BESIDE = 5f
+        const val BLINK_AFTER = 600L
+        /** Whole blinks before it rests, about 20 s. */
+        const val BLINKS = 19
     }
 }

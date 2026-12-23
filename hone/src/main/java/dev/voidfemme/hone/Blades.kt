@@ -108,7 +108,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
                 // room for a drawing's two handles
                 if (blade.kind == Kind.DRAWINGS) r.inset(0f, -Ui.dp(c, 44f))
                 // and for the ends of what is selected, which hang above and below it
-                else if (page.looseEnds() != null) r.inset(0f, -Ui.dp(c, 16f))
+                else if (page.looseEnds() != null) r.inset(0f, -Ui.dp(c, 26f))
                 blade.at(r); rewriteAt = RectF(r).apply { offset(0f, page.scrolled) }
             }
         }

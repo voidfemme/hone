@@ -34,7 +34,7 @@ enum class Trial(val key: String, val label: String, val does: String) {
     RACK("racks", "straight tracks turn pivots", "the apparatus's tip between two walls rolls the pivot it touches: cycloids and waves; a pivot's tip on the apparatus's red dot is drawn out into a spiral"),
     BRANCH("branches", "several arms from one dot", "carry a pivot's dot onto a dot that has a tip on it: one lead drives both, and every free tip draws at once"),
     LINK("linkages", "two tips on one dot", "the arms round that dot become rods of fixed length, as in a four-bar linkage: pull any moving dot or tip with the pen; tap a dot to fix or free its arrow"),
-    CURSOR("own-cursor", "a cursor of its own", "the apparatus stays an instrument; the place in the writing has its own cursor: under handwriting, hanging in typed text, long and thin by a drawing. Drag it to carry it, tap it for its keys"),
+    CURSOR("own-cursor", "a cursor of its own", "the apparatus stays an instrument; the place in the writing has its own cursor: under the line in handwriting, a plumb line in typed text, longer but no thicker by a drawing. Drag it to carry it, tap it for its keys"),
     UNDO("undo-instruments", "undo the instruments too", "undo and redo also take back what your hands did with the apparatus and the pivots, in the order it all happened"),
 }
 

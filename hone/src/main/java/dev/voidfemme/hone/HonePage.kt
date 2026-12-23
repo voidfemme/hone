@@ -721,15 +721,61 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The apparatus stays an instrument, and [LooseCursor] marks the place instead. */
     internal var looseCursor = false
         set(on) { if (field == on) return; field = on; syncCursor() }
-    internal fun lineHeight() = 2.2f * docXf()
-    /** Where the cursor goes, the page's px, never shorter than a line. */
-    internal fun looseCaret(): RectF? = if (!looseCursor || !host.cursorAllowed()) null else wordLayer.caret?.let { c -> val h = maxOf(c.height(), lineHeight()); RectF(c.left, c.centerY() - h / 2, c.left, c.centerY() + h / 2) }
-    internal fun caretTyped() = textSpot() != null
-    /** The two ends of the selected text, the page's px. */
-    internal fun looseEnds(): Pair<RectF?, RectF?>? {
-        val e = (if (looseCursor) selectionEnds() else null) ?: return null; val r = rectIn(wordLayer)
-        fun own(q: RectF?) = q?.let { RectF(it).apply { offset(-r.left, -r.top) } }
-        return own(e.start) to own(e.end)
+    /** The caret's line for the cursor, the page's px: [box] as tall as the text (left = right = the caret), [tall] to the top of a drawing right beside it (0: none), [typed] or handwriting. */
+    internal class CaretLine(val box: RectF, val tall: Float, val typed: Boolean) { override fun equals(other: Any?) = other is CaretLine && other.box == box && other.tall == tall && other.typed == typed; override fun hashCode() = box.hashCode() }
+    /** The two ends of the selected text, each the height of its line; an end out of sight is null. */
+    internal data class LooseEnds(val start: RectF?, val end: RectF?, val typed: Boolean)
+
+    internal fun looseLine(): CaretLine? {
+        if (!looseCursor || !host.cursorAllowed()) return null
+        val at = wordLayer.caret ?: return null; val flow = lastFlow ?: return null
+        return caretLineAt(flow, at) ?: CaretLine(lineRound(at.bottom, docXf(), textSpot() != null).apply { left = at.left; right = at.left }, 0f, textSpot() != null)
+    }
+    /** All the room the cursor takes on its line, for what must stand clear of it. */
+    internal fun looseCaret(): RectF? = looseLine()?.let { l -> RectF(l.box).apply { top = minOf(top, bottom - l.tall) } }
+
+    /**
+     * [p]'s line as text, px: from its ascenders to under its descenders, whatever is written there.
+     * A drawing isn't on a line, so it takes the line of the nearest word beside it, or its own foot. And whether it is typed text.
+     */
+    private fun textLine(flow: FlowResult, p: Placed): Pair<RectF, Boolean> {
+        val near = p.takeIf { doc.wordByKey(it.key) != null } ?: flow.placed
+            .filter { it.anchorY >= p.box.minY && it.anchorY <= p.box.maxY + docXf() && doc.wordByKey(it.key) != null }
+            .minByOrNull { maxOf(it.box.minX - p.box.maxX, p.box.minX - it.box.maxX) }
+        val word = near?.let { doc.wordByKey(it.key) }
+        val x = docXf() * (word?.size ?: 1.0).toFloat()
+        val typed = word != null && TypedText.isTypeface(word)
+        return lineRound((near?.anchorY ?: p.box.maxY).toFloat(), x, typed) to typed
+    }
+    /** Text standing on [base] with letters [x] tall. */
+    private fun lineRound(base: Float, x: Float, typed: Boolean) = if (typed) RectF(0f, base - 1.7f * x, 0f, base + 0.5f * x) else RectF(0f, base - 1.95f * x, 0f, base + 0.65f * x)
+
+    private fun caretLineAt(flow: FlowResult, at: RectF): CaretLine? {
+        val c = caret ?: return null
+        val x = at.left
+        if (c is Where.InCell) return CaretLine(lineRound(at.bottom, docXf(), false).apply { left = x; right = x }, 0f, false)
+        val item = doc.find(anchorOf(c)) ?: return null
+        val key = when (item) { is DocWord -> item.group.key; is DocFigure -> Flow.figureKey(item.strokes); else -> return null }
+        val p = flow.placed.firstOrNull { it.key == key } ?: return null
+        val (box, typed) = textLine(flow, p)
+        box.left = x; box.right = x
+        // a drawing within a letter or so of the caret, on this line
+        val reach = 1.2f * docXf()
+        val top = flow.placed.filter { it.key.startsWith("f:") && it.box.minY < box.top && it.box.maxY > box.top && x > it.box.minX - reach && x < it.box.maxX + reach }
+            .minOfOrNull { it.box.minY }?.toFloat()
+        return CaretLine(box, if (top != null) box.bottom - top else 0f, typed)
+    }
+
+    internal fun looseEnds(): LooseEnds? {
+        if (!looseCursor || selectionEnds() == null) return null
+        val flow = lastFlow ?: return null
+        val picked = inReadingOrder().filter { it.key in wordLayer.selected }
+        fun end(w: ShownWord, x: Float): RectF? {
+            val l = flow.placed.firstOrNull { it.key == w.key }?.let { textLine(flow, it).first } ?: return null
+            return if (l.bottom < 0f || l.top > wordLayer.height) null else RectF(x, l.top, x, l.bottom)
+        }
+        val typed = picked.firstNotNullOfOrNull { doc.wordByKey(it.key) }?.let { TypedText.isTypeface(it) } == true
+        return LooseEnds(end(picked.first(), picked.first().box.left - 6f), end(picked.last(), picked.last().box.right + 6f), typed)
     }
     internal fun pullSelection(start: Boolean, at: android.graphics.PointF, done: Boolean) = dragSelectionEnd(start, at, done)
 
