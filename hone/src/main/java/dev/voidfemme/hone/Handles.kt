@@ -78,7 +78,7 @@ class Handles(context: Context, private val page: HonePage, private val said: (S
                 } else if (doing == Doing.SIZE) {
                     // its lower left corner stays where it is
                     val whole = hypot(box.width(), box.height())
-                    grown = (((e.x - box.left) * box.width() + (box.bottom - e.y) * box.height()) / (whole * whole)).coerceIn((0.2 / f.scale).toFloat(), (5.0 / f.scale).toFloat())
+                    grown = (((e.x - box.left) * box.width() + (box.bottom - e.y) * box.height()) / (whole * whole)).coerceIn((DRAWN_LEAST / f.scale).toFloat(), (DRAWN_MOST / f.scale).toFloat())
                     said("${(grown * 100).roundToInt()}%")
                 }
                 invalidate()
@@ -117,3 +117,7 @@ class Handles(context: Context, private val page: HonePage, private val said: (S
         if (doing == Doing.NOTHING) c.drawCircle(sx, sy, knob, p)
     }
 }
+
+/** How small and how large a drawing may be against its own ink: with room for the letter size, which it goes with. */
+internal const val DRAWN_LEAST = 0.02
+internal const val DRAWN_MOST = 50.0

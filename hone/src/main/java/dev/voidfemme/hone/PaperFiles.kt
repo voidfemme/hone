@@ -9,6 +9,7 @@ import dev.voidfemme.hone.core.Deco
 import dev.voidfemme.hone.core.FlowSettings
 import dev.voidfemme.hone.core.Look
 import dev.voidfemme.hone.core.Doc
+import dev.voidfemme.hone.core.fitted
 import dev.voidfemme.hone.core.DocBox
 import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.DocTable
@@ -67,7 +68,7 @@ object PaperFiles {
         // one letter in points (1/72 inch): the PDF's own unit, so its pages come out at the paper's size
         val X = setup.letterMm * 72.0 / 25.4
         val usual = doc.words.map { it.metrics.xHeight }.sorted().let { if (it.isEmpty()) X else it[it.size / 2] }
-        val r = PageFlow.place(doc, shown, doc.rawFrames(), FlowSettings(width = 0.0, xHeight = X), 0.0, 0.0, usual, 1.2)
+        val r = PageFlow.place(doc.fitted(X), shown, doc.rawFrames(), FlowSettings(width = 0.0, xHeight = X), 0.0, 0.0, usual, 1.2)
         val w = (setup.paperWidthMm * 72.0 / 25.4).toInt()
         val h = (setup.paperHeightMm * 72.0 / 25.4).toInt()
         val pdf = PdfDocument()

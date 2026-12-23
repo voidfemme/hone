@@ -72,6 +72,7 @@ import dev.voidfemme.hone.core.apparatus.Calipers
 import dev.voidfemme.hone.core.apparatus.ChainPivot
 import dev.voidfemme.hone.core.apparatus.LengthUnit
 import dev.voidfemme.hone.core.KeptLine
+import dev.voidfemme.hone.core.fitted
 import dev.voidfemme.hone.core.Loci
 import dev.voidfemme.hone.core.Locus
 import dev.voidfemme.hone.core.apparatus.LineSnapper
@@ -1601,7 +1602,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val top = shownScroll.toDouble()
         val cands = old.flow.placed.filter { it.box.maxY <= refDoc + 1.0 && it.box.maxY >= top && it.box.height > 0.0 }
             .sortedByDescending { it.box.maxY }.take(24)
-        if (cands.isEmpty()) return 0f
+        // nothing above it to hold on to: the place under the fingers stays there
+        if (cands.isEmpty()) return if (zoomed == null) 0f else (refDoc * zoomed.second - zoomed.first).toFloat() - shownScroll
         val now = HashMap<String, Box>(cands.size * 2)
         val want = cands.mapTo(HashSet()) { it.key }
         for (p in new.flow.placed) if (p.key in want) now[p.key] = p.box
@@ -1684,6 +1686,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val r = cleaned
         val useClean = showClean && !peeking && r != null
         val settings = flowSettings(width)
+        if (loading == null) doc = doc.fitted(docXf().toDouble())   // the drawings go with the letter size
         val faded = rewriting?.let { ids -> doc.words.filter { it.id in ids }.flatMapTo(HashSet()) { w -> w.group.strokes.map { it.id } } }.orEmpty()
         val prevLaid = laid
         var l = laid
@@ -1698,7 +1701,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // a cursor carried across from the last document lands once this one is in (not its empty stand-in while it loads)
         if (loading == null) cursorAcross?.let { at -> cursorAcross = null; handler.post { landCursorAcross(at) } }
         // a drawing or picture that lands in the flow (old documents, pasted, pictures) is pinned where it is shown,
-        // every time the page is shown, so it never moves or resizes with the text; only "In the line" ones stay in it
+        // every time the page is shown, so it never moves with the text; only "In the line" ones stay in it
         if (loading == null && l.doc === doc && doc.meta.page == null) {
             val figs = doc.flowFigures().filter { it.wrap != Wrap.INLINE }
             if (figs.isNotEmpty()) {
@@ -3323,6 +3326,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Wraps a change to the document so it can be undone and everything downstream refreshes. */
     private fun edit(block: () -> Unit) {
         if (loading != null) return
+        doc = doc.fitted(docXf().toDouble())
         val ahead = redo.toList()
         pushUndo()
         val before = doc
@@ -3605,7 +3609,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         for (item in items) doc = doc.update(item.id) {
             when (it) {
                 is DocWord -> it.copy(size = (it.size * by).coerceIn(0.3, 4.0))
-                is DocFigure -> it.copy(scale = (it.scale * by).coerceIn(0.2, 5.0))
+                is DocFigure -> it.copy(scale = (it.scale * by).coerceIn(DRAWN_LEAST, DRAWN_MOST))
                 else -> it
             }
         }
@@ -3897,12 +3901,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Whether text makes room for free block [box], or runs under it. */
     fun wrapText(box: DocBox, on: Boolean) = edit { doc = doc.update(box.id) { (it as DocBox).copy(wrapText = on) } }
 
-    /** The size of a drawing against how it was drawn (0.2 to 5). */
-    fun scaleFigure(fig: DocFigure, scale: Double) = edit { doc = doc.update(fig.id) { (it as DocFigure).copy(scale = scale.coerceIn(0.2, 5.0)) } }
+    /** The size of a drawing against how it was drawn. */
+    fun scaleFigure(fig: DocFigure, scale: Double) = edit { doc = doc.update(fig.id) { (it as DocFigure).copy(scale = scale.coerceIn(DRAWN_LEAST, DRAWN_MOST)) } }
 
     /** A drawing [by] times as large, growing up and to the right of its lower left corner; its block grows with it. */
     fun growFigure(fig: DocFigure, by: Double) = edit {
-        val to = (fig.scale * by).coerceIn(0.2, 5.0)
+        val to = (fig.scale * by).coerceIn(DRAWN_LEAST, DRAWN_MOST)
         doc = doc.update(fig.id) { (it as DocFigure).copy(scale = to) }
         doc.boxOf(fig.id)?.takeIf { it.items.size == 1 }?.let { b -> doc = doc.update(b.id) { (it as DocBox).copy(width = (b.width - 1.0) * to / fig.scale + 1.0) } }
     }

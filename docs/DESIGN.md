@@ -288,6 +288,7 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Screen edges and bottom strip | Android's | nothing | nothing | nothing |
 
 - **The pen** writes, draws, selects or erases on the page. It never scrolls and is never asked to hold still. On keys it presses, like a finger.
+- **The page zooms as one.** Drawings, pictures and kept construction grow and shrink with the writing, so a figure is the same figure at any size. The instruments keep their size, like a ruler lying on the paper.
 - **Instrument first.** While any finger is on the instrument, the page ignores other fingers, so a spread there can't change the letter size.
 - **Pull or press** is told apart by distance (8 dp, the instrument's own slop), not by time.
 - **Android's Back** closes the drawer, then drops the selection, then leaves. The names' strokes begin at least 24 dp from the screen's edge; the column is 112 dp wide, so labels sit clear of the 18 dp zone.

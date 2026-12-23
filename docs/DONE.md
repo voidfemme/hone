@@ -11,7 +11,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Select words and drawings, one or many | hold a word, then drag; or **select** and the pen round them, across them, or on one | `PageTouchTest.aFingerPutsTheCursorSelectsAndMoves`, `thePenSelects` |
 | Move the selection | drag it with a finger | `PageTouchTest.aFingerPutsTheCursorSelectsAndMoves` |
 | Change the ink of a word: take strokes out, add strokes | **erase** (or the pen's button) over it; write on it to add | `EraserTest.aWordKeepsTheRestAndIsReadAgain`, `LateMarksTest` |
-| Letter size | two fingers apart or together | `PageTouchTest.twoFingersTapToUndoAndSpreadForLetterSize` |
+| Letter size | two fingers apart or together; the whole page goes with it: writing, drawings, pictures and kept construction | `PageTouchTest.twoFingersTapToUndoAndSpreadForLetterSize`, `ZoomTest` |
 | Hold the page still, or let touch move it | settings, **hold page** | `SettingsDrawerTest.palmAndHoldingThePage`, `PageTouchTest.aFingerScrollsUnlessThePageIsHeld` |
 | Day or night colours | settings, **day / night** | `DrawerTest.aPullLandsOnAKey` |
 | Theme: every colour, paper texture, grain, line weight, typeface and lowercase words | settings, theme | `SettingsDrawerTest.everyPartOfTheThemeCanBeSet` |

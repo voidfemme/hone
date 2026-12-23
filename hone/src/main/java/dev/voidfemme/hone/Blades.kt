@@ -203,7 +203,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
                 text.key("15° left", "turn 15 degrees left") { by(-15.0) }, text.key("15° right", "turn 15 degrees right") { by(15.0) })),
             typed("turn by, degrees", { "0" }) { by(it); null },
             typed("size, percent", { figures.firstOrNull()?.let { Math.round(it.scale * 100).toString() } ?: "" }) { n ->
-                if (n !in 20.0..500.0) "a number from 20 to 500" else { figures.singleOrNull()?.let { page.growFigure(it, n / 100 / it.scale) }; changed(); null } })
+                if (n !in 2.0..5000.0) "a number from 2 to 5000" else { figures.singleOrNull()?.let { page.growFigure(it, n / 100 / it.scale) }; changed(); null } })
     }
 
     private fun boxes() = figures.mapNotNull { page.document.boxOf(it.id) }

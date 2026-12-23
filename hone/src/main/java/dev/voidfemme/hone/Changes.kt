@@ -24,5 +24,7 @@ object Changes {
         "Lines: a pivot's tip can click onto ink or a chain's curve. The apparatus between two walls rolls a pivot, or winds a spiral. Select a closed line you drew and make the pivots that draw it.",
         "Hands: clicks at matching reaches and every 15 degrees, folding in place, a sign for what a tap does, pull and turn in one drag, and undo for the instruments too.",
         "Writing: a cursor of its own, so the apparatus can stay out while you write.",
+    ), listOf(
+        "Drawings now grow and shrink with the page, so lines that meet still meet. Drawings that had come apart go back together when you open their page.",
     ))
 }

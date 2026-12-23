@@ -307,6 +307,8 @@ data class DocMeta(
     val layers: List<DocLayer> = emptyList(),
     /** Values kept with the page, by name: what its controls ([Doc.controls]) set. See Controls.kt. */
     val values: Map<String, String> = emptyMap(),
+    /** The letter size, px, the drawings' sizes are true at; null in documents saved before it was kept. See [fitted]. */
+    val drawnAt: Double? = null,
 )
 
 /** What a tag looks like: no leading "#", no stray commas, no spaces round it. */
@@ -1653,7 +1655,7 @@ private fun Doc.svgOfShown(width: Double, xHeight: Double, color: String,
     val page = meta.page
     if (page != null) {
         // on paper: the pages one under another, at their real size (in mm), each a white sheet
-        val pr = PageFlow.place(this, shown, rawFrames(), FlowSettings(width = 0.0, xHeight = xHeight), 0.0, 0.0, usual, 1.2)
+        val pr = PageFlow.place(fitted(xHeight), shown, rawFrames(), FlowSettings(width = 0.0, xHeight = xHeight), 0.0, 0.0, usual, 1.2)
         val w = pr.sheets.first().width
         val mm = page.letterMm / xHeight
         val sb = StringBuilder()
@@ -1664,7 +1666,7 @@ private fun Doc.svgOfShown(width: Double, xHeight: Double, color: String,
             .append("\" height=\"").append(n(sh.height)).append("\" fill=\"#ffffff\" stroke=\"#999999\" stroke-width=\"0.5\"/>\n")
         return svgInk(sb, pr.flow, xHeight, color, linkTo, imageTo, anchors)
     }
-    val r = Flow.place(toFlow(), shown, rawFrames(), FlowSettings(width = width, xHeight = xHeight), usual, 1.2, 0.0, toBoxes())
+    val r = fitted(xHeight).let { Flow.place(it.toFlow(), shown, rawFrames(), FlowSettings(width = width, xHeight = xHeight), usual, 1.2, 0.0, it.toBoxes()) }
     val sb = StringBuilder()
     sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(width.toInt()).append("\" height=\"").append(r.height.toInt())
         .append("\" viewBox=\"0 0 ").append(width.toInt()).append(' ').append(r.height.toInt()).append("\">\n")

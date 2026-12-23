@@ -227,6 +227,8 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
                     dev.voidfemme.hone.core.Layers.decode(if (m.isNull("layers")) null else m.optString("layers", "")),
                     // values its controls set, by name
                     dev.voidfemme.hone.core.PageValues.decode(if (m.isNull("values")) null else m.optString("values", "")),
+                    // the letter size the drawings' sizes are true at (absent: saved before it was kept)
+                    if (m.has("drawnAt")) m.getDouble("drawnAt") else null,
                 )
             } ?: DocMeta(),
             (root.optJSONArray("frames") ?: JSONArray()).let { fs ->
@@ -323,6 +325,7 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
             if (m.layers.isNotEmpty()) { sb.append(",\"layers\":"); str(sb, dev.voidfemme.hone.core.Layers.encode(m.layers)) }
             // values its controls set (absent: none)
             if (m.values.isNotEmpty()) { sb.append(",\"values\":"); str(sb, dev.voidfemme.hone.core.PageValues.encode(m.values)) }
+            m.drawnAt?.let { sb.append(",\"drawnAt\":").append(it) }
             sb.append("}}")
         }
         Perf.current()?.put("bytes", sb.length)

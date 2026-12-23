@@ -438,7 +438,7 @@ object Flow {
         }
 
         /**
-         * How big a drawing comes out: its own size setting, as drawn. Never the page scale,
+         * How big a drawing comes out: its own size setting ([Doc.fitted] has made it go with the letter size). Never
          * the page's width, a cell's room or the line height: only you resize a drawing.
          */
         fun figureScale(@Suppress("UNUSED_PARAMETER") box: Box, scale: Double, @Suppress("UNUSED_PARAMETER") maxWidth: Double) = scale

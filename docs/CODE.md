@@ -22,6 +22,7 @@ Create it in `onCreate`, call `open()` once the views are laid out, and pass on 
 What to call, by subject. The file is in the same order:
 
 - Settings, letter size, theme: `set`, `get`, `letterSize`, `setGrid`, `setTheme`, `setNight`, and `Settings.all` (every setting: key, what it does, the values it takes)
+- Drawings' sizes: `DocFigure.scale` is true at `DocMeta.drawnAt`, and `Doc.fitted` (`DrawingSize.kt`) makes them right for the letter size before every layout, export and edit
 - Placed controls: `placeControl`, `bindControl`, `moveControlBy`, `stretchControl`, `controlAt`, `setControlKind`, `nameControl`, `setControlRange`
 - The instrument: `setCaliperWidth`, `caliperWidth`, `pasteUnderLegs`, `pickUnderLegs`, `foldAway`, `setSpeed`, `snapping`
 - The other experiments: `Trials.kt` holds the switches and connects each to a hook that is null or false while it is off. `Machines.kt` and `Machine.kt` fold chains and turn ink into them, `Linkage.kt` is rods, `Track.kt` and `Curves.kt` are lines as rails, `Moves.kt` is undo, `Feels.kt` the clicks, `LooseCursor.kt` the cursor, drawn as `CursorFigure.kt` says. Branches and straight tracks are inside `PivotChain.kt` (`branches`, `racks`)
