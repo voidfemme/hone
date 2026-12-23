@@ -1,3 +1,2 @@
 title: 2. A line cut in half
-# A line cut in half
-Back to [[euclid|all the chapters]], or on to [[euclid3|a square]].
+[[euclid|All the chapters]], or on to [[euclid3|a square]].

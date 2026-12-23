@@ -3,6 +3,7 @@ package dev.voidfemme.hone.core.apparatus.tutorial
 import dev.voidfemme.hone.core.apparatus.InputDevice
 import dev.voidfemme.hone.core.apparatus.Mode
 import dev.voidfemme.hone.core.apparatus.Vec2
+import dev.voidfemme.hone.core.apparatus.WorkspaceBounds
 import dev.voidfemme.hone.core.apparatus.ApparatusConfig
 import kotlin.math.PI
 import kotlin.math.abs
@@ -35,7 +36,7 @@ object Chapters {
     // a hand's accuracy, not the engine's.
     private const val ON = 4f
     private const val LOOSE = 0.05f
-    private fun near(r: Float) = max(ON, LOOSE * r)
+    internal fun near(r: Float) = max(ON, LOOSE * r)
 
     private val Observation.tipDistance get() = engine.kin.tipDistance(engine.targetPose())
     private val Observation.pageShort get() = engine.bounds?.let { min(it.width, it.height) } ?: 0f
@@ -48,7 +49,7 @@ object Chapters {
     private const val WIDEST = 0.24f
     private const val NARROWEST = 80f
 
-    private fun Drawing.through(a: Vec2, b: Vec2, by: Float) =
+    internal fun Drawing.through(a: Vec2, b: Vec2, by: Float) =
         lines.any { l -> l.off(a) <= by && l.off(b) <= by && l.away(a) <= 2.5f * by && l.away(b) <= 2.5f * by }
 
     /** The red dot rests on [from] and the thin line runs through [to]. */
@@ -62,14 +63,14 @@ object Chapters {
     private fun Observation.onAny(places: List<Vec2>) = places.any { engine.pivot.target.distanceTo(it) <= ON }
 
     /** Two circles the same size, each centred on the other: the start of the first and third chapters. */
-    private class Pair2(val a: Vec2, val b: Vec2, val r: Float) {
+    internal class Pair2(val a: Vec2, val b: Vec2, val r: Float) {
         /** The two places they cross. */
         val tops: List<Vec2> = ((b - a).perpendicular() * (sqrt(3f) / 2f)).let { up -> val m = (a + b) * 0.5f; listOf(m - up, m + up) }
     }
 
-    private fun Drawing.onLine(c: Drawing.Circle) = lines.any { it.off(c.c) <= ON && it.away(c.c) <= ON && it.length >= 2.5f * c.r }
+    internal fun Drawing.onLine(c: Drawing.Circle) = lines.any { it.off(c.c) <= ON && it.away(c.c) <= ON && it.length >= 2.5f * c.r }
 
-    private fun Drawing.pairs(): List<Pair2> {
+    internal fun Drawing.pairs(): List<Pair2> {
         val on = circles.filter { it.whole && onLine(it) }
         return on.flatMap { p -> on.filter { q -> q !== p && abs(p.r - q.r) <= LOOSE * p.r && abs(p.c.distanceTo(q.c) - p.r) <= near(p.r) }.map { Pair2(p.c, it.c, p.r) } }
     }
@@ -105,18 +106,30 @@ object Chapters {
         miss = { o -> if (o.drawing.lines.isNotEmpty()) "Longer: most of the way across the page. Carry on from where you stopped." else null },
         demo = { deploy(); wall(1); wall(0); val y = pivot.y; rule(Vec2(bounds.left + 60f, y), Vec2(bounds.right - 60f, y)) })
 
-    private fun openArrow(id: String) = Step(id, emptySet(), "Make it a compass",
+    /**
+     * [up]: how many openings the figure rises over its line. Its top point stays clear of the
+     * page's edge, or there would be no room for a leg there when it comes to ruling from it.
+     */
+    private fun openArrow(id: String, up: Float) = Step(id, emptySet(), "Make it a compass",
         "Tap the red dot with a finger: the legs go in. Drag the dot a little and the apparatus opens. Then pull the arrow straight out, a finger's length from the dot.",
-        goal = { o, _ -> o.whole.isNotEmpty() || (!o.engine.isHeld && o.circleReady && o.tipDistance >= NARROWEST && o.tipDistance <= WIDEST * o.pageShort) },
+        goal = { o, _ -> o.whole.isNotEmpty() || (!o.engine.isHeld && o.circleReady && o.tipDistance >= NARROWEST && o.tipDistance <= widest(o.engine.bounds, o.drawing, up)) },
         miss = { o ->
             when {
                 !o.circleReady -> null
                 o.tipDistance < NARROWEST -> "A little further out."
-                o.tipDistance > WIDEST * o.pageShort -> "Too far: the circles need room. Push the arrow back in a little."
+                o.tipDistance > widest(o.engine.bounds, o.drawing, up) -> "Too far: the circles need room. Push the arrow back in a little."
                 else -> null
             }
         },
-        demo = { compass(min(150f, WIDEST * min(bounds.width, bounds.height) - 4f)) })
+        demo = { compass(min(150f, widest(bounds, lines(), up) - 4f)) })
+
+    private const val LEG_ROOM = 60f
+
+    private fun widest(page: WorkspaceBounds?, d: Drawing, up: Float): Float {
+        val b = page ?: return 0f
+        val line = d.lines.maxByOrNull { it.length }?.let { (it.a.y + it.b.y) / 2f } ?: ((b.top + b.bottom) / 2f)
+        return min(WIDEST * min(b.width, b.height), (line - b.top - LEG_ROOM) / up).coerceAtLeast(NARROWEST + 12f)
+    }
 
     private fun firstCircle(id: String, where: String) = Step(id, emptySet(), "The first circle",
         "With a finger, carry the red ring onto the line, $where. It settles there. Then put the pen on the arrow and go all the way round.",
@@ -142,7 +155,7 @@ object Chapters {
 
     val triangle = Lesson("euclid1", "1. Three equal sides", Stamp.TRIANGLE, listOf(
         longLine("euclid1.line"),
-        openArrow("euclid1.arrow"),
+        openArrow("euclid1.arrow", S3),
         firstCircle("euclid1.first", "near its middle"),
         secondCircle("euclid1.second"),
         Step("euclid1.aim", emptySet(), "Line up a side",
@@ -180,18 +193,21 @@ object Chapters {
     // ---------- 2. A line cut in half (Elements I.10 and I.11) ----------
 
     /** A line short enough to have a circle at each end. */
-    private fun Observation.short(): List<Drawing.Line> = drawing.lines.filter { l ->
-        val b = engine.bounds ?: return@filter false
-        l.length in SHORTEST * pageShort..LONGEST * pageShort &&
-            listOf(l.a, l.b).all { it.x - b.left >= ENDS_CLEAR * b.width && b.right - it.x >= ENDS_CLEAR * b.width }
+    internal fun Drawing.short(page: WorkspaceBounds): List<Drawing.Line> = min(page.width, page.height).let { side ->
+        lines.filter { l ->
+            l.length in SHORTEST * side..LONGEST * side &&
+                listOf(l.a, l.b).all { it.x - page.left >= ENDS_CLEAR * page.width && page.right - it.x >= ENDS_CLEAR * page.width }
+        }
     }
+
+    private fun Observation.short(): List<Drawing.Line> = engine.bounds?.let { drawing.short(it) }.orEmpty()
 
     private const val SHORTEST = 0.22f
     private const val LONGEST = 0.42f
     private const val ENDS_CLEAR = 0.25f
 
     /** The line with a circle at both ends, big enough to cross, and where they cross. */
-    private class Halving(val a: Vec2, val b: Vec2, val r: Float) {
+    internal class Halving(val a: Vec2, val b: Vec2, val r: Float) {
         val mid = (a + b) * 0.5f
         val tops: List<Vec2> = run {
             val h = sqrt(max(0f, r * r - a.distanceTo(b).let { it * it } / 4f))
@@ -200,9 +216,11 @@ object Chapters {
         }
     }
 
-    private fun Observation.halvings(): List<Halving> = short().flatMap { l ->
-        whole.filter { it.r > 0.52f * l.length && it.c.distanceTo(l.a) <= near(it.r) && drawing.circleAt(l.b, it.r) }.map { Halving(l.a, l.b, it.r) }
+    internal fun Drawing.halvings(page: WorkspaceBounds): List<Halving> = short(page).flatMap { l ->
+        circles.filter { it.whole && it.r > 0.52f * l.length && it.c.distanceTo(l.a) <= near(it.r) && circleAt(l.b, it.r) }.map { Halving(l.a, l.b, it.r) }
     }
+
+    private fun Observation.halvings(): List<Halving> = engine.bounds?.let { drawing.halvings(it) }.orEmpty()
 
     val half = Lesson("euclid2", "2. A line cut in half", Stamp.BAR, listOf(
         Step("euclid2.line", emptySet(), "Rule a short line",
@@ -278,23 +296,23 @@ object Chapters {
      * The square's plan from its first two circles: [p] and [q] are the third and fourth circles'
      * middles, [r] the crossing straight over [a], [d] and [e] the top corners.
      */
-    private class Plan(val a: Vec2, val b: Vec2, val size: Float, val p: Vec2) {
+    internal class Plan(val a: Vec2, val b: Vec2, val size: Float, val p: Vec2) {
         val q = a + p - b
         val r = p + q - a
         val d = a + (r - a).normalized() * size
         val e = d + b - a
     }
 
-    private fun Drawing.plans() = pairs().flatMap { t -> t.tops.map { Plan(t.a, t.b, t.r, it) } }
-    private fun Drawing.has(p: Vec2, s: Float) = circleAt(p, s)
+    internal fun Drawing.plans() = pairs().flatMap { t -> t.tops.map { Plan(t.a, t.b, t.r, it) } }
+    internal fun Drawing.has(p: Vec2, s: Float) = circleAt(p, s)
 
     val square = Lesson("euclid3", "3. A square", Stamp.SQUARE, listOf(
         longLine("euclid3.line"),
-        openArrow("euclid3.arrow"),
+        openArrow("euclid3.arrow", 2f * S3),
         firstCircle("euclid3.first", "a little left of its middle"),
         secondCircle("euclid3.second"),
         Step("euclid3.third", emptySet(), "The third circle",
-            "Keep the arrow as it is all through this page. Carry the ring to where the two circles cross, above the line, and go round.",
+            "Leave the arrow as it is. Carry the ring to where the two circles cross, above the line, and go round.",
             pen = true,
             goal = { o, _ -> o.drawing.plans().any { o.drawing.has(it.p, it.size) } },
             miss = { o -> o.missedCircle(o.drawing.pairs().firstOrNull()?.r, "The ring goes where the first two circles cross. Undo that circle and try from there.") },

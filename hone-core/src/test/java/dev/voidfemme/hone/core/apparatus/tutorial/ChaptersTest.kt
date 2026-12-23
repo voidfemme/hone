@@ -20,6 +20,8 @@ class ChaptersTest {
 
     private val pages = mapOf(
         "tablet upright" to page(800f, 1000f), "tablet on its side" to page(1333f, 480f), "small tablet" to page(600f, 780f),
+        // the page is low here, and the square's highest crossing used to come too near its edge for a leg
+        "low and wide" to page(1280f, 460f), "with the band over it" to WorkspaceBounds(0f, 140f, 1280f, 646f, 10f, 672f, 104f),
     )
 
     private fun play(lesson: Lesson, bounds: WorkspaceBounds, error: Float = 0f): Rig {

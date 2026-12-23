@@ -1,3 +1,2 @@
 title: 1. Three equal sides
-# Three equal sides
-Back to [[euclid|all the chapters]], or on to [[euclid2|a line cut in half]].
+[[euclid|All the chapters]], or on to [[euclid2|a line cut in half]].

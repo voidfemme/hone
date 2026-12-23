@@ -400,6 +400,7 @@ class DocActivity : ComponentActivity() {
         cover = BusyOverlay(this)
         rail = ScrollRail(this).apply { onScrollTo = { y -> scroll = y; display() } }
         applyScrollbar()
+        figureWords = FigureWords(this)
         docInk = DocInkView(this).apply {
             imagesDir = engine.store.imageFile("x").parentFile
             onShown = { g -> if (awaiting.isNotEmpty() && g >= awaitingUntil) { awaiting = emptyList(); awaitingUntil = 0; drawPending() } }
@@ -434,6 +435,7 @@ class DocActivity : ComponentActivity() {
                 holdFingers = { (::apparatus.isInitialized && apparatus.inHand) || (::pivots.isInitialized && pivots.inHand) }
                 addView(paper, FrameLayout.LayoutParams(-1, -1))
                 addView(docInk, FrameLayout.LayoutParams(-1, -1))
+                addView(figureWords, FrameLayout.LayoutParams(-1, -1))   // over the ink, under everything that is touched
                 addView(penFrame, FrameLayout.LayoutParams(-1, -1))
                 addView(wordLayer, FrameLayout.LayoutParams(-1, -1))
                 addView(controlLayer, FrameLayout.LayoutParams(-1, -1))   // takes only touches on a control
@@ -468,6 +470,8 @@ class DocActivity : ComponentActivity() {
                 val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 // the keyboard lifts the page and the tray (the window doesn't resize itself)
                 v.setPadding(i.left, i.top, i.right, maxOf(i.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom))
+                keyboardUp = insets.getInsets(WindowInsets.Type.ime()).bottom > i.bottom
+                fitTutorial()
                 WindowInsets.CONSUMED
             }
         }
@@ -740,7 +744,8 @@ class DocActivity : ComponentActivity() {
                 )
             }
             "more" -> lines(
-                listOf(
+                listOfNotNull(
+                    closedTutorial()?.let { slug -> key("show the tutorial") { closeKey(); prefs.tutorialClosed -= slug; showTutorial() } },
                     key("settings") { openConf("hone") },
                     key("theme") { openConf("theme") },
                     key("night", Ui.theme.dark) { toggleNight(); refreshKey() },
@@ -1775,6 +1780,40 @@ class DocActivity : ComponentActivity() {
         return chapterDrawing
     }
 
+    /** Lines already on a chapter's page when it was started over: they no longer count. */
+    private var chapterBefore: Set<Long> = emptySet()
+    private var wordsFrom: List<InkStroke>? = null
+    private var wordsPage: dev.voidfemme.hone.core.apparatus.WorkspaceBounds? = null
+    /** Where the page was scrolled to when the words first came: their story keeps to the room there was then. */
+    private var wordsScroll: Float? = null
+
+    /** Euclid's words on a chapter's drawing, worked out again only when the drawing or the page's size changes. */
+    private fun showFigureWords() {
+        // the words stay on the figure when the finished band is put away
+        val chapter = HoneNotes.chapterOf(doc.id)
+        val bounds = if (::apparatus.isInitialized) apparatus.engine.bounds else null
+        if (chapter == null || bounds == null || loading != null) { wordsFrom = null; wordsScroll = null; figureWords.clear(); return }
+        figureWords.scroll = scroll
+        val lines = pageLines() ?: return
+        if (lines.ink === wordsFrom && bounds == wordsPage) return
+        if (bounds != wordsPage) wordsScroll = null
+        wordsFrom = lines.ink
+        wordsPage = bounds
+        val d = resources.displayMetrics.density
+        val drawn = (if (chapterBefore.isEmpty()) lines.drawing else PageLines(lines.ink.filter { it.id !in chapterBefore }).drawing).moved(0f, 0f, 1f / d)
+        val left = rectIn(docInk).left / d
+        val page = bounds.copy(left = bounds.left - left, right = bounds.right - left)
+        val passages = dev.voidfemme.hone.core.apparatus.tutorial.Passages.on(chapter, drawn, page)
+        if (passages.isEmpty()) wordsScroll = null
+        val from = wordsScroll ?: scroll.also { if (passages.isNotEmpty()) wordsScroll = it }
+        // clear of the page's title, or whatever is written over the figure
+        val over = drawn.lines.minOfOrNull { minOf(it.a.y, it.b.y) } ?: 0f
+        val written = laid?.strokes.orEmpty().filter { it.tags[Tags.KIND].let { k -> k != Tags.DOODLE && k != Tags.TABLE } && it.points.isNotEmpty() }
+            .map { s -> s.points.maxOf { it.y } / d }.filter { it < over }.maxOrNull() ?: 0f
+        val clear = page.copy(top = maxOf(from / d, written), bottom = (from + docInk.height) / d)
+        figureWords.show(passages, clear, prefs.animate)
+    }
+
     // ---------- calipers: the red tips settle on lines, edges and a selected curve's guides ----------
 
     private var caliperLinesFor: Laid? = null
@@ -2138,6 +2177,8 @@ class DocActivity : ComponentActivity() {
     /** The document's ink on the canvas now (without ink still waiting to join). */
     /** The document's ink, painted once and slid on scroll (the canvas only has ink in motion). */
     private lateinit var docInk: DocInkView
+    /** Euclid's words, on a construction chapter's drawing. */
+    private lateinit var figureWords: FigureWords
     private var laidOnLayer: Laid? = null
     /** The layout the ruled lines were last worked out for. */
     private var ruledFor: Laid? = null
@@ -2245,6 +2286,7 @@ class DocActivity : ComponentActivity() {
             if (awaitingUntil == Int.MAX_VALUE) { awaiting = emptyList(); awaitingUntil = 0 }
         }
         docInk.setScroll(scroll)
+        showFigureWords()
         refreshTableGlow(l)
         // where margin gestures (↑ ↓ for an empty line) go: away from the scrollbar
         docInk.sheets = l.sheets
@@ -2536,7 +2578,7 @@ class DocActivity : ComponentActivity() {
             if (holding) handler.postDelayed(settleTask, 900L + tableWait())
             else handler.postDelayed(commitTask, (if (doodle) 1400L else 900L + markWait()) + tableWait())
         }
-        if (tutorial?.chapter != null) tutorial?.poll()
+        if (HoneNotes.chapterOf(doc.id) != null) { tutorial?.poll(); showFigureWords() }
     }
 
     /**
@@ -3228,7 +3270,8 @@ class DocActivity : ComponentActivity() {
             val s = flowSettings(0.0)
             val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), s.margin * X, s.top, X)
             val ids = items.mapTo(HashSet()) { it.id }
-            edit { doc = doc.insert(Where.End, items).place(ids, spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer()) }
+            // on a chapter's page the figure takes all its room: the title stays put rather than dodge every circle
+            edit { doc = doc.insert(Where.End, items).place(ids, spot.x, spot.y, spot.width, wrapText = HoneNotes.chapterOf(doc.id) == null, layer = newBlockLayer()) }
             if (!textOk && items.any { it is DocWord }) status("Text is locked or hidden: this went into a block of its own.")
         }
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
@@ -3253,7 +3296,7 @@ class DocActivity : ComponentActivity() {
                 } else {
                     val s = flowSettings(0.0)
                     val spot = DocWrite.figureSpot(ink, s.margin * X, s.top, X)
-                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer())
+                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = HoneNotes.chapterOf(doc.id) == null, layer = newBlockLayer())
                 }
             }
         }
@@ -6492,6 +6535,9 @@ class DocActivity : ComponentActivity() {
         tagsDrawer.close()
         if (loading == null) updatePageLabel()
         chapterFrom = null
+        chapterBefore = emptySet()
+        wordsFrom = null
+        figureWords.clear()
         showTutorial()
         display()
     }
@@ -6504,8 +6550,13 @@ class DocActivity : ComponentActivity() {
         if (!::root.isInitialized) return
         val practice = doc.id == HoneNotes.id(HoneNotes.PRACTICE)
         val chapter = HoneNotes.chapterOf(doc.id)
-        // over the practice page and the chapters always; over any other page while this build has steps you haven't met or skipped
-        val want = practice || chapter != null || (!tutorialAway && TutorialStrip.hasNew(prefs))
+        // over the practice page and the chapters until it is finished and put away; over any other page while this build has steps you haven't met or skipped
+        val closed = prefs.tutorialClosed
+        val want = when {
+            chapter != null -> chapter !in closed
+            practice -> HoneNotes.PRACTICE !in closed
+            else -> !tutorialAway && TutorialStrip.hasNew(prefs)
+        }
         val t0 = tutorial
         if (t0 != null && (!want || t0.practice != practice || t0.chapter != chapter)) {
             root.removeViewAt(1)
@@ -6516,22 +6567,46 @@ class DocActivity : ComponentActivity() {
         val t = TutorialStrip(this, prefs, practice, chapter, onDone = {
             tutorialAway = true
             showTutorial()
+        }, onClose = {
+            prefs.tutorialClosed += chapter ?: HoneNotes.PRACTICE
+            tutorialAway = true
+            showTutorial()
+            status("The tutorial is put away. The more key in the tray brings it back.")
         }).apply {
             engine = { if (::apparatus.isInitialized) apparatus.engine else null }
             chain = { if (::pivots.isInitialized) pivots.chain else null }
             mmPerUnit = { mmPerPx() * resources.displayMetrics.density }
             if (chapter != null) {
-                // set aside when a chapter is started over: the lines already on the page
-                var before: Set<Long> = emptySet()
-                drawing = { chapterDrawing(before) }
-                onStartOver = { before = pageLines()?.ink?.mapTo(HashSet()) { it.id }.orEmpty(); chapterFrom = null }
+                drawing = { chapterDrawing(chapterBefore) }
+                onStartOver = { chapterBefore = pageLines()?.ink?.mapTo(HashSet()) { it.id }.orEmpty(); chapterFrom = null; wordsFrom = null; showFigureWords() }
                 onChapter = { id -> openLink(WordStyle.docLink(HoneNotes.id(id))) }
             }
         }
         tutorial = t
         root.addView(t, 0, LinearLayout.LayoutParams(-1, -2))
         root.addView(Ui.rule(this, heavy = false), 1)
+        fitTutorial()
     }
+
+    private var keyboardUp = false
+
+    /**
+     * With the keyboard up there may not be room for the band, the page and the tray: the band
+     * would push what is typed in down behind the keys (voidfemme, 12/22). It steps aside until the
+     * keyboard goes. Where there is room (an upright tablet) it stays, so the page doesn't move.
+     */
+    private fun fitTutorial() {
+        val t = tutorial ?: return
+        val band = t.height.takeIf { it > 0 } ?: Ui.dpi(this, 150f)
+        val free = root.height - root.paddingTop - root.paddingBottom - tray.height - band
+        val show = if (keyboardUp && free < Ui.dpi(this, TYPING_ROOM)) View.GONE else View.VISIBLE
+        t.visibility = show
+        root.getChildAt(1).visibility = show
+    }
+
+    /** The slug of this page's tutorial, if its band was put away. */
+    private fun closedTutorial(): String? =
+        (HoneNotes.chapterOf(doc.id) ?: HoneNotes.PRACTICE.takeIf { doc.id == HoneNotes.id(it) })?.takeIf { it in prefs.tutorialClosed }
 
     /** Skipped, or its new steps all met: the band stays off other pages until the next start. */
     private var tutorialAway = false
@@ -6784,6 +6859,8 @@ class DocActivity : ComponentActivity() {
         private var inkClip: InkClip? = null
         /** Most ink points kept in [recent] for documents other than the one just cleaned. */
         const val RECENT_POINTS = 300_000
+        /** Room over the tray for the type bar and a few lines of the page, dp. */
+        private const val TYPING_ROOM = 200f
         val INK_COLOURS = listOf(null to "Theme", 0xffd84343.toInt() to "Red", 0xffe08a1e.toInt() to "Orange",
             0xff3f9b4f.toInt() to "Green", 0xff3d7bd9.toInt() to "Blue", 0xff9a5bd6.toInt() to "Purple")
         val HIGHLIGHTS = listOf(null to "None", 0x66ffd54f to "Yellow", 0x5581e07a to "Green", 0x55ff8fb6 to "Pink", 0x5576b8ff to "Blue")

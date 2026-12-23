@@ -190,6 +190,11 @@ class Prefs(context: Context) {
         get() = sp.getString("chaptersDone", "") ?: ""
         set(v) = sp.edit().putString("chaptersDone", v).apply()
 
+    /** Tutorial pages whose finished band was put away with "close" (slugs, comma-separated). */
+    var tutorialClosed: Set<String>
+        get() = sp.getString("tutorialClosed", "").orEmpty().split(',').filter { it.isNotEmpty() }.toSet()
+        set(v) = sp.edit().putString("tutorialClosed", v.joinToString(",")).apply()
+
     /** The apparatus tutorial: steps met (ids, comma-separated) and closest readings ("id=mm;..."). */
     var tutorialDone: String
         get() = sp.getString("tutorialDone", "") ?: ""

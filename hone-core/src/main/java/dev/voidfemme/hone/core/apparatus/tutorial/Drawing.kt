@@ -39,9 +39,15 @@ class Drawing(val circles: List<Circle>, val lines: List<Line>, val count: Int) 
     /** The middles of the circles, which a compass and a ruler both aim at. */
     val middles: List<Vec2> get() = circles.filter { it.turn >= 0.5f }.map { it.c }
 
-    /** What the red ring at [at] settles on within [r]: [on] when it is a crossing or an end, else a circle's middle, else [on]. */
+    /**
+     * What the red ring at [at] settles on within [r]: [on] when it is a crossing or an end, else a circle's middle, else [on].
+     * Lines aimed at a middle by hand cross each other close by it, not on it: there the middle wins.
+     */
     fun settle(at: Vec2, r: Float, on: LineSnapper.Snap?): LineSnapper.Snap? {
-        if (on != null && on.kind != LineSnapper.SnapKind.LINE) return on
+        if (on != null && on.kind != LineSnapper.SnapKind.LINE) {
+            val m = middles.minByOrNull { it.distanceTo(Vec2(on.x, on.y)) }?.takeIf { it.distanceTo(Vec2(on.x, on.y)) <= BY_MIDDLE * r } ?: return on
+            return LineSnapper.Snap(m.x, m.y, LineSnapper.SnapKind.CROSSING)
+        }
         val m = middles.minByOrNull { it.distanceTo(at) }?.takeIf { it.distanceTo(at) <= r } ?: return on
         return LineSnapper.Snap(m.x, m.y, LineSnapper.SnapKind.CROSSING)
     }
@@ -61,6 +67,8 @@ class Drawing(val circles: List<Circle>, val lines: List<Line>, val count: Int) 
         private const val STRAIGHT = 0.02f
         private const val LEAST_TURN = 0.06f
         private const val BINS = 72
+        /** A crossing this near a circle's middle, as a share of the ring's reach, is that middle. */
+        private const val BY_MIDDLE = 0.45f
 
         fun offLine(p: Vec2, a: Vec2, b: Vec2): Float {
             val u = (b - a).normalized()

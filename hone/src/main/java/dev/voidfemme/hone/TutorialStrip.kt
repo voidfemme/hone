@@ -46,6 +46,8 @@ class TutorialStrip(
     /** Over a construction chapter's page: that chapter's id ([Chapters]). */
     val chapter: String? = null,
     private val onDone: () -> Unit = {},
+    /** Finished and put away (voidfemme, 12/22), over the practice page or a chapter's. */
+    private val onClose: () -> Unit = {},
 ) : LinearLayout(context) {
     val tracker = if (chapter != null) Tracker(Chapters.all) else Tracker()
 
@@ -86,6 +88,14 @@ class TutorialStrip(
         gravity = Gravity.CENTER
         contentDescription = "Skip the tutorial"
     }
+    /** There from the start but only shown at the end, so the words beside it never rewrap. */
+    private val close = Ui.label(context, "close", 13f, bold = true).apply {
+        setPadding(Ui.dpi(context, 12f), Ui.dpi(context, 12f), Ui.dpi(context, 4f), Ui.dpi(context, 12f))
+        minHeight = Ui.dpi(context, 48f)
+        gravity = Gravity.CENTER
+        contentDescription = "Close the tutorial"
+        visibility = INVISIBLE
+    }
     /** The step just met stays up a moment with its square filled, then the next one shows. */
     private var showing: Step? = null
     private var holdUntil = 0L
@@ -123,6 +133,10 @@ class TutorialStrip(
                 onDone()
             }
         }
+        if (practice || chapter != null) {
+            addView(close, LayoutParams(-2, -2))
+            close.setOnClickListener { tracker.onLog?.invoke("close ${tracker.lesson.id}"); onClose() }
+        }
         // the lesson's name: on to the next lesson (round to the first after the last)
         lessonName.setOnClickListener {
             if (chapter != null) {
@@ -153,6 +167,7 @@ class TutorialStrip(
             var room = w - paddingLeft - paddingRight - squares.measuredWidth
             if (chapter != null) (picture.layoutParams as LayoutParams).let { room -= it.width + it.marginEnd }
             if (skip.parent === this) { skip.measure(free, free); room -= skip.measuredWidth }
+            if (close.parent === this) { close.measure(free, free); room -= close.measuredWidth }
             fun tallest(like: android.widget.TextView, texts: List<String>): Int {
                 val layoutW = (room - like.paddingLeft - like.paddingRight).coerceAtLeast(1)
                 return texts.maxOf { t ->
@@ -208,6 +223,8 @@ class TutorialStrip(
         lessonName.text = lesson.title.lowercase(Locale.getDefault()) + "  ›"
         lessonName.setTextColor(Ui.theme.muted)
         skip.setTextColor(Ui.theme.text)
+        close.setTextColor(Ui.theme.text)
+        close.visibility = if (s == null) VISIBLE else INVISIBLE
         when {
             s == null && chapter != null -> {
                 title.text = "Done"
