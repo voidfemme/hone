@@ -2430,20 +2430,27 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val b = boxOf(s) ?: return false
         val X = docXf().toDouble()
         val big = maxOf(b.width, b.height)
+        val small = HeldWords.isMark(s, writtenXh())
         var best: Pair<DocWord, Box>? = null
         var bestD = Double.MAX_VALUE
         for (p in flow.placed) {
             val w = doc.wordByKey(p.key) ?: continue
             val wx = X * w.size
             val r = p.box
-            if (b.centerY < r.minY - 0.4 * wx || b.centerY > r.maxY + 0.4 * wx) continue
             val inside = b.centerX in r.minX..r.maxX
+            // a dot or cross over the word: as far up as an i's dot goes, the same as for a word still
+            // waiting on screen ([HeldWords.nearPending]). A word with no tall letter ends at the tops
+            // of its small ones, so its i's dot is well above it
+            val over = small && inside
+            if (b.centerY < r.minY - (if (over) 1.4 else 0.4) * wx || b.centerY > r.maxY + 0.4 * wx) continue
             val beside = b.centerX in (r.minX - 0.6 * wx)..(r.maxX + 0.9 * wx)
             // on the word: up to a letter and a half, or a thin bar (one cross over several t's)
             val bar = b.height <= 0.35 * wx && b.width <= 3.2 * wx
             val ok = (inside && (big <= 1.6 * wx || bar)) || (beside && big <= 0.6 * wx)
             if (!ok) continue
-            val d = maxOf(0.0, r.minX - b.centerX, b.centerX - r.maxX) + maxOf(0.0, r.minY - b.centerY, b.centerY - r.maxY)
+            // between two lines, a mark well under one's baseline, among its descenders, is a dot of the line below
+            val under = if (over && b.centerY > p.anchorY + 0.3 * wx) wx else 0.0
+            val d = maxOf(0.0, r.minX - b.centerX, b.centerX - r.maxX) + maxOf(0.0, r.minY - b.centerY, b.centerY - r.maxY) + under
             if (d < bestD) { bestD = d; best = w to r }
         }
         val (w, shown) = best ?: return attachWhereWritten(listOf(s))

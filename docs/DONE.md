@@ -29,3 +29,7 @@ The apparatus and the pivots come off the rail and go back to it (`RailTest.theI
 
 ## Not checked
 - Anything on the real tablet: how it feels, how smooth it is, and whether a finger can hold a key while the pen is down.
+
+## Fixed: late dots and crosses
+- A dot put over a word already on the page joins it from as high as an i's dot goes (1.4 letters; it was 0.4, so most became items of their own). Tested by pen in `LateMarksTest`: heights, writing sizes, a whole line marked afterwards, and between two lines.
+- Still open: while the text cursor stands by a word, it takes the pen on that word's last letters, so a dot there is lost. That is in `ApparatusLayer.kt`, which is not to be edited.
