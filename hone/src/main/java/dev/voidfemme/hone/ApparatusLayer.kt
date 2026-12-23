@@ -203,7 +203,7 @@ class ApparatusLayer(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        Prefs(context).let { engine.wallReleasePull = it.wallPullDp; engine.caliperSnap = it.caliperSnapDp; engine.flickHomeSpeed = it.flickHomeSpeed; cursorMinDp = it.cursorMinDp; blink = it.cursorBlink }
+        Prefs(context).let { engine.wallReleasePull = it.wallPullDp; engine.caliperSnap = it.caliperSnapDp; engine.snapping = it.snapping; engine.flickHomeSpeed = it.flickHomeSpeed; cursorMinDp = it.cursorMinDp; blink = it.cursorBlink }
         // the page or the bars can change size without this view moving (the keyboard, say)
         viewTreeObserver.addOnGlobalLayoutListener(relayout)
         viewTreeObserver.addOnGlobalFocusChangeListener(focusWatch)
@@ -1585,7 +1585,14 @@ class ApparatusLayer(context: Context) : View(context) {
         }
     }
 
+    /** A red point on each place the thin line, or the compass's circle, goes exactly through. */
+    private fun drawThroughPoints(canvas: Canvas) {
+        if (engine.techFade < 0.99f) return
+        for (p in engine.throughPoints()) canvas.drawCircle(p.x, p.y, 2.5f, red)
+    }
+
     private fun drawTechnicalLines(canvas: Canvas, labels: MutableList<Pair<Vec2, String>>) {
+        drawThroughPoints(canvas)
         val fade = engine.techFade
         if (fade < 0.01f) return
         val pose = engine.currentPose()

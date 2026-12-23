@@ -71,7 +71,10 @@ import dev.voidfemme.hone.core.addLayer
 import dev.voidfemme.hone.core.apparatus.Calipers
 import dev.voidfemme.hone.core.apparatus.ChainPivot
 import dev.voidfemme.hone.core.apparatus.LengthUnit
+import dev.voidfemme.hone.core.apparatus.LineSnapper
 import dev.voidfemme.hone.core.apparatus.Speed
+import dev.voidfemme.hone.core.apparatus.Vec2
+import dev.voidfemme.hone.core.apparatus.tutorial.Drawing
 import dev.voidfemme.hone.core.attachMarks
 import dev.voidfemme.hone.core.changesLocked
 import dev.voidfemme.hone.core.control
@@ -201,6 +204,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         fun cursorAllowed(): Boolean = true
         /** A placed control that isn't bound to anything was tapped. */
         fun unboundTapped(control: Long) {}
+        /** The construction chapter ([HonePage.chapter]) began, ended, went on a step, or has something new to say. */
+        fun chapterChanged() {}
         /** A text to hand on (export): offered to other apps, or whatever fits. */
         fun send(title: String, text: String, mime: String) {}
     }
@@ -396,10 +401,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         apparatus.inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
         apparatus.engine.wallReleasePull = prefs.wallPullDp
         apparatus.engine.caliperSnap = prefs.caliperSnapDp
+        apparatus.engine.snapping = prefs.snapping
+        apparatus.wake()   // the red points it goes through come or go
         apparatus.cursorMinDp = prefs.cursorMinDp
         apparatus.blink = prefs.cursorBlink
         apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
-        if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth }
+        if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth; pivots.chain.ringClicks = prefs.snapping }
         feel?.let { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         canvas?.color = penColour(mode)
         if (Settings.Effect.LAYOUT in fx) docChanged()
@@ -732,6 +739,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         onInk = { pts -> apparatusStroke(pts) }
         snapLines = { at, r -> compassSnap(at, r) }
         engine.caliperTargets = { caliperTargets() }
+        engine.pagePoints = { aimPoints() }
+        engine.snapping = prefs.snapping
         // the calipers read tip to tip (the red tips under the legs), in px, cm and inches
         outerJaws = true
         measure = { a, b -> Calipers.reading(kotlin.math.hypot(b.x - a.x, b.y - a.y).toDouble(), mmPerPx()) }
@@ -765,7 +774,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         onRing = { n -> feel?.hum(n) }
         apparatus.onCue = { c -> feel?.cue(c) }
         hostShowsRail = { apparatus.engine.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && apparatus.engine.compass }
-        apparatus.onFrame = { apparatusMoved() }
+        apparatus.onFrame = { apparatusMoved(); followChapter() }
+        chain.ringClicks = prefs.snapping
         inkColour = penColour(Mode.DOODLE)
         inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
     }
@@ -841,38 +851,145 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
     }
 
-    /** The layout [compassLines] was built from; a new layout builds it again (only when it's asked for). */
-    private var compassLinesFor: Laid? = null
-    private var compassLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
-    /** The drawings [compassLines] was made from. */
-    private var compassInk: List<InkStroke> = emptyList()
+    /**
+     * The page's drawn lines as the apparatus and the chapters read them: [snapper] and [drawing]
+     * in the page's own px, and [points], the places worth aiming at (crossings, loose ends and
+     * the middles of circles).
+     */
+    private class PageLines(val ink: List<InkStroke>) {
+        private val xy = ink.map { s -> FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } }
+        val snapper = LineSnapper(xy)
+        val drawing by lazy(LazyThreadSafetyMode.NONE) { Drawing.read(xy) }
+        val points by lazy(LazyThreadSafetyMode.NONE) { snapper.places + drawing.middles }
+    }
+
+    private var pageLines: PageLines? = null
+    /** What [pageLines] was last checked against: the layout, and the lines still waiting to join it. */
+    private var pageLinesFor: Laid? = null
+    private var pageLinesWaiting: List<InkStroke> = emptyList()
+
+    /**
+     * Drawings and table lines, not handwriting or pictures. A line just drawn waits a moment
+     * before it joins the document; it counts from the start, so the ring can go straight to it.
+     */
+    private fun pageLines(): PageLines? {
+        val l = laid ?: return null
+        val waiting = if (pending.isEmpty() && awaiting.isEmpty()) emptyList() else (awaiting + pending).filter { it.points.size >= 2 && it.tags[Tags.KIND] == Tags.DOODLE }
+        val same = waiting.size == pageLinesWaiting.size && waiting.indices.all { waiting[it] === pageLinesWaiting[it] }
+        pageLines?.let { if (pageLinesFor === l && same) return it }
+        pageLinesFor = l
+        pageLinesWaiting = waiting
+        val ink = ArrayList<InkStroke>()
+        for (s in l.strokes) {
+            val kind = s.tags[Tags.KIND]
+            if (s.points.size >= 2 && (kind == Tags.DOODLE || kind == Tags.TABLE)) ink += s
+        }
+        if (waiting.isNotEmpty()) {
+            val there = ink.mapTo(HashSet()) { it.id }
+            // where it was drawn on the screen, on the page as it is scrolled now
+            val from = rectIn(penFrame); val to = rectIn(docInk)
+            for (s in waiting) if (s.id !in there) ink += s.withPoints(s.points.map { it.copy(x = it.x + from.left - to.left, y = it.y + from.top - to.top + scroll) }, s.tags)
+        }
+        // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
+        val was = pageLines
+        if (was != null && waiting.isEmpty() && ink.size == was.ink.size && ink.indices.all { ink[it].points === was.ink[it].points }) return was
+        return PageLines(ink).also { pageLines = it }
+    }
 
     /**
      * Where the ring (its centre at [at], reaching [r], the apparatus layer's px) settles on the
-     * page's drawn lines: drawings and table lines, not handwriting or pictures. A crossing wins.
+     * page's drawn lines. A crossing wins, then a line's end, then a circle's middle.
      */
-    private fun compassSnap(at: android.graphics.PointF, r: Float): dev.voidfemme.hone.core.apparatus.LineSnapper.Snap? {
-        val l = laid ?: return null
+    private fun compassSnap(at: android.graphics.PointF, r: Float): LineSnapper.Snap? {
         // a selected circle's centre first: that is where a compass goes
         selectedCentre(at, r)?.let { return it }
-        if (compassLinesFor !== l) {
-            compassLinesFor = l
-            val ink = l.strokes.filter { s ->
-                val kind = s.tags[Tags.KIND]
-                s.points.size >= 2 && (kind == Tags.DOODLE || kind == Tags.TABLE)
-            }
-            // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
-            if (compassLines == null || ink.size != compassInk.size || ink.indices.any { ink[it].points !== compassInk[it].points }) {
-                compassInk = ink
-                compassLines = dev.voidfemme.hone.core.apparatus.LineSnapper(ink.map { s ->
-                    FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } })
-            }
-        }
-        val lines = compassLines ?: return null
+        val lines = pageLines() ?: return null
         // the ink is drawn at its page position less the scroll
         val o = rectIn(docInk)
-        val s = lines.snap(at.x - o.left, at.y - o.top + scroll, r) ?: return null
-        return dev.voidfemme.hone.core.apparatus.LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
+        val x = at.x - o.left; val y = at.y - o.top + scroll
+        val s = lines.drawing.settle(Vec2(x, y), r, lines.snapper.snap(x, y, r)) ?: return null
+        return LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
+    }
+
+    private var aimPoints: List<Vec2> = emptyList()
+    private var aimFrom: List<Vec2>? = null
+    private var aimAt = android.graphics.PointF(Float.NaN, Float.NaN)
+
+    /** The places on the page worth aiming at, where they are on the screen now, in the apparatus's dp. */
+    private fun aimPoints(): List<Vec2> {
+        val from = pageLines()?.points ?: return emptyList()
+        val o = rectIn(docInk)
+        val dy = o.top - scroll
+        if (from !== aimFrom || aimAt.x != o.left || aimAt.y != dy) {
+            val d = activity.resources.displayMetrics.density
+            aimPoints = from.map { Vec2((it.x + o.left) / d, (it.y + dy) / d) }
+            aimFrom = from
+            aimAt = android.graphics.PointF(o.left, dy)
+        }
+        return aimPoints
+    }
+
+    /**
+     * The one switch for everything that settles or steps by itself: the ring, the dot, the thin
+     * line, the opening and the red tips on what is drawn, the arrow's steps as a finger turns
+     * it, and the clicks of a pivot's speed ring. The setting "snapping", kept.
+     */
+    var snapping: Boolean
+        get() = prefs.snapping
+        set(on) { set("snapping", if (on) "on" else "off"); host.changed() }
+
+    // ---------- construction chapters ----------
+
+    /** The construction being followed on this document ([startChapter]), or null. */
+    var chapter: Construction? = null
+        private set
+
+    /**
+     * Begins construction [id] (one of [Construction.all]) on the document that is open, or picks
+     * it up where it was left if it was last done on this document. Begun fresh, what is already
+     * drawn here is set aside: only new lines count. Ends when another document opens.
+     */
+    fun startChapter(id: String): Construction? {
+        if (loading != null) return null
+        val lesson = Construction.all.firstOrNull { it.id == id } ?: return null
+        chapter = Construction(this, prefs, lesson, doc.id)
+        followChapter()
+        host.chapterChanged()
+        return chapter
+    }
+
+    fun endChapter() {
+        if (chapter == null) return
+        chapter = null
+        host.chapterChanged()
+    }
+
+    private fun followChapter() {
+        val c = chapter ?: return
+        if (loading == null && c.poll(apparatus.engine, pivots.chain)) host.chapterChanged()
+    }
+
+    /** The lines drawn on the page, by id; null while it is being laid out. */
+    internal fun drawnIds(): Set<Long>? = pageLines()?.ink?.mapTo(HashSet()) { it.id }
+
+    private var drawnShapes = Drawing.NONE
+    private var drawnFrom: List<InkStroke>? = null
+    private var drawnWithout: Set<Long> = emptySet()
+    private var drawnAt = android.graphics.PointF(Float.NaN, Float.NaN)
+
+    /** The circles and straight lines on the page, where they are on the screen now, in the apparatus's dp; without the lines in [aside]. Null while it is being laid out. */
+    internal fun drawnShapes(aside: Set<Long>): Drawing? {
+        val lines = pageLines() ?: return null
+        val o = rectIn(docInk)
+        val dy = o.top - scroll
+        if (lines.ink !== drawnFrom || aside != drawnWithout || drawnAt.x != o.left || drawnAt.y != dy) {
+            val page = if (aside.isEmpty()) lines.drawing else PageLines(lines.ink.filter { it.id !in aside }).drawing
+            drawnShapes = page.moved(o.left, dy, 1f / activity.resources.displayMetrics.density)
+            drawnFrom = lines.ink
+            drawnWithout = aside
+            drawnAt = android.graphics.PointF(o.left, dy)
+        }
+        return drawnShapes
     }
 
     private var caliperLinesFor: Laid? = null
@@ -1307,6 +1424,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             l = Perf.part("layout") { layOut(settings, r, useClean, faded) }
             laid = l
             span?.put("relayout", 1)
+            // undone, erased or moved: a chapter reads what is on the page now
+            if (chapter != null) handler.post { followChapter() }
         }
         // a cursor carried across from the last document lands once this one is in (not its empty stand-in while it loads)
         if (loading == null) cursorAcross?.let { at -> cursorAcross = null; handler.post { landCursorAcross(at) } }
@@ -1607,6 +1726,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             if (holding) handler.postDelayed(settleTask, 900L + tableWait())
             else handler.postDelayed(commitTask, (if (doodle) 1400L else 900L + markWait()) + tableWait())
         }
+        followChapter()
     }
 
     /**
@@ -4584,6 +4704,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         loading = id
         DocIo.open = id
         doc = Doc.empty(id)
+        endChapter()
         resetForDoc()
         val cause = Perf.lastInput
         DocIo.run({

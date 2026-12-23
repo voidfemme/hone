@@ -271,6 +271,15 @@ class Prefs(context: Context) {
         get() = sp.getFloat("wallPullDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.ANCHOR_RELEASE_PULL)
         set(v) = sp.edit().putFloat("wallPullDp", v.coerceIn(4f, 60f)).apply()
 
+    /** The apparatus and the pivots settling on what is drawn and turning in steps: all on or all off. */
+    var snapping: Boolean
+        get() = sp.getBoolean("snapping", true)
+        set(v) = sp.edit().putBoolean("snapping", v).apply()
+
+    /** How far a construction chapter has got, as [Construction] keeps it. */
+    fun chapter(id: String): String? = sp.getString("chapter.$id", null)
+    fun setChapter(id: String, v: String) = sp.edit().putString("chapter.$id", v).apply()
+
     /** How near, dp, the calipers' red tips settle on lines and guides; 0 is off. */
     var caliperSnapDp: Float
         get() = sp.getFloat("caliperSnapDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.CALIPER_SNAP)

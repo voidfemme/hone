@@ -75,6 +75,21 @@ object ApparatusConfig {
     // The setting caliper-snap sets it; 0 turns it off.
     const val CALIPER_SNAP = 8f
 
+    // DEFAULT: the thin line settles through a place on the page (a crossing, a line's end, a
+    // circle's middle) when it passes within this many dp and degrees of it. Places right
+    // beside the red dot would swing it wildly, so they don't count.
+    const val AIM_REACH = 9f
+    const val AIM_DEGREES = 5f
+    const val AIM_NEAREST = 24f
+    // The compass's opening settles where its circle would go through a place within this many dp.
+    const val OPENING_REACH = 6f
+    // On two walls the dot stops on a place within this many dp along the track, and this near to it.
+    const val TRACK_REACH = 6f
+    const val TRACK_WIDTH = 2.5f
+
+    // The red dot, carried with the arrow in, settles on a crossing or a line's end this near, dp.
+    const val DOT_REACH = 9f
+
     // Two-finger resize: how small and how big the apparatus can be, against its stored size.
     const val RESIZE_MIN = 0.5f
     const val RESIZE_MAX = 4f
