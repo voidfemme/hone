@@ -122,6 +122,8 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
                 if (mm == null || n.isEmpty()) page.host.say("It needs a name and a size, like 200 x 250 mm.") else { page.addPaperSize(n, mm.first, mm.second); drawer().remake() }
             })))
         })
+        out.add(Parts.heading(c, "zoom")); out.add(Parts.note(c, "Two fingers apart or together. Nothing on the page changes."))
+        out.add(Parts.keys(c, listOf(key("closer") { page.zoomTo(page.zoom * 1.5f) }, key("further") { page.zoomTo(page.zoom / 1.5f) }, key("fit the width", lit = { page.zoom == 1f }) { page.zoomTo(1f) })))
         out.add(Parts.heading(c, "measures"))
         for ((k, n) in listOf("text-width" to "text width", "margins" to "margins", "line-spacing" to "line spacing", "paragraph-gap" to "paragraph gap", "first-line-indent" to "first line indent")) out.add(setting(k, n))
         out.add(Parts.heading(c, "lines and squares"))

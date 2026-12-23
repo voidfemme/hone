@@ -27,6 +27,9 @@ class PaperView(context: Context) : View(context) {
     var scroll = 0f
         set(v) { if (field != v) { field = v; invalidate() } }
 
+    var across = 0f
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     init {
         val tile = Paper.tile(TILE, grain = 1.0, fibers = 0.6)
         val bmp = Bitmap.createBitmap(tile, TILE, TILE, Bitmap.Config.ARGB_8888)
@@ -45,7 +48,7 @@ class PaperView(context: Context) : View(context) {
         if (strength <= 0.0) return
         val k = (resources.displayMetrics.density * 0.5f * grain.toFloat())
         matrix.setScale(k, k)
-        matrix.postTranslate(0f, -scroll)
+        matrix.postTranslate(-across, -scroll)
         paint.shader?.setLocalMatrix(matrix)
         paint.alpha = (strength * 255).toInt().coerceIn(0, 255)
         canvas.drawPaint(paint)

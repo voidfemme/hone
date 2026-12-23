@@ -25,20 +25,24 @@ class PageInk {
 
     /** The ink, laid out from the document's top; strokes in [faded] are drawn faint, ones in [hidden] not at all. [width]: the thinnest line, px. */
     class Content(val gen: Int, val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray,
-                  val faded: Set<Long>, val hidden: Set<Long>, val width: Float) {
+                  val faded: Set<Long>, val hidden: Set<Long>, val width: Float,
+                  /** How near the sheet is, and how wide it is then, px. */ val zoom: Float = 1f, val across: Float = 0f) {
         internal val page = Damage.Page(strokes, tops, bottoms, faded, hidden)
     }
 
     /**
-     * A painted stretch of the document, from [top] to [top] + height (document px). [doodle],
+     * A painted stretch of the document, from ([left], [top]) (document px). [doodle],
      * [colour]: drawings and ink you coloured, where there is any. [share]: how much of it had to be painted.
      */
-    class Painted internal constructor(internal val content: Content, val top: Float, val ink: Bitmap, val doodle: Bitmap?, val colour: Bitmap?,
+    class Painted internal constructor(internal val content: Content, val left: Float, val top: Float, val ink: Bitmap, val doodle: Bitmap?, val colour: Bitmap?,
                                        val share: Float, internal val theme: Theme, internal val missing: Boolean) {
         val gen get() = content.gen
+        val zoom get() = content.zoom
 
-        /** Whether a screen [h] tall, scrolled to [s], is well inside it. */
-        fun covers(s: Float, h: Float): Boolean {
+        /** Whether a screen [w] by [h], scrolled to ([x], [s]), is well inside it. */
+        fun covers(x: Float, s: Float, w: Float, h: Float): Boolean {
+            val side = (ink.width - w) / 6f
+            if (x < left + side && left > 0f || x + w > left + ink.width - side && left + ink.width < content.across) return false
             val room = minOf(0.2f * h, (ink.height - h) / 4f)
             return s >= top + room && s + h <= top + ink.height - room
         }
@@ -85,23 +89,27 @@ class PageInk {
     /** Lets the masks waiting to be used again go. */
     fun trim() = spare.set(null)
 
-    /** The ink of [c] round a screen [w] by [h] scrolled to [s]. */
-    fun paint(c: Content, s: Float, w: Int, h: Int, theme: Theme): Painted {
+    /** The ink of [c] round a screen [sw] by [h] scrolled to ([x], [s]). */
+    fun paint(c: Content, x: Float, s: Float, sw: Int, h: Int, theme: Theme): Painted {
+        // a sheet wider than the screen: some way to either side too
+        val w = if (c.across <= sw + 1f) sw else minOf(sw * 1.6f, c.across, 4000f).toInt().coerceAtLeast(sw)
         // the screen and some way above and below (no taller than a texture can be)
         val ih = minOf(h * 2.2f, 4000f).toInt()
-        fun fits(p: Painted) = p.ink.width == w && p.ink.height == ih && p.theme === theme && !p.missing && p.content.width == c.width
+        fun fits(p: Painted) = p.ink.width == w && p.ink.height == ih && p.theme === theme && p.content.zoom == c.zoom && !p.missing && p.content.width == c.width
         val old = last?.takeIf(::fits)
         val turn = spare.getAndSet(null)?.takeIf { it.ink.width == w && it.ink.height == ih }
         // whole px, so what was painted can be slid along exactly; and it stays put while the screen is well inside it
-        val top = old?.top?.takeIf { old.covers(s, h.toFloat()) } ?: kotlin.math.floor(s - (ih - h) / 2f)
+        val top = old?.top?.takeIf { old.covers(x, s, sw.toFloat(), h.toFloat()) } ?: kotlin.math.floor(s - (ih - h) / 2f)
         val bottom = top + ih
-        val whole = listOf(Damage.Band(0f, top, w.toFloat(), bottom))
+        val left = if (w == sw && c.across <= sw + 1f) 0f else old?.left?.takeIf { old.covers(x, s, sw.toFloat(), h.toFloat()) } ?: kotlin.math.floor((x - (w - sw) / 2f).coerceIn(0f, maxOf(0f, c.across - w)))
+        val right = left + w
+        val whole = listOf(Damage.Band(left, top, right, bottom))
         /** What to paint again to make [p], as it is or slid along, into this stretch; null when that isn't worth it. */
         fun again(p: Painted): List<Damage.Band>? {
-            if (kotlin.math.abs(p.top - top) >= ih) return null
+            if (p.left != left || kotlin.math.abs(p.top - top) >= ih) return null
             val strip = when {
-                top < p.top -> listOf(Damage.Band(0f, top, w.toFloat(), p.top))
-                top > p.top -> listOf(Damage.Band(0f, p.top + ih, w.toFloat(), bottom))
+                top < p.top -> listOf(Damage.Band(left, top, right, p.top))
+                top > p.top -> listOf(Damage.Band(left, p.top + ih, right, bottom))
                 else -> emptyList()
             }
             return Damage.bands(p.content.page, c.page, top, bottom)?.let { Damage.merge(it + strip, top, bottom) }
@@ -133,7 +141,7 @@ class PageInk {
         val ink = layer(Bitmap.Config.ALPHA_8, keep?.ink, turn?.ink)
         val doodle = if (doodles) layer(Bitmap.Config.ALPHA_8, keep?.doodle, turn?.doodle) else null
         val colour = if (colours) layer(Bitmap.Config.ARGB_8888, keep?.colour, turn?.colour) else null
-        val on = listOfNotNull(ink, doodle, colour).map { Canvas(it) }
+        val on = listOfNotNull(ink, doodle, colour).map { b -> Canvas(b).apply { translate(-left, 0f) } }
         val ci = on[0]
         val cd = if (doodle != null) on[1] else null
         val cc = if (colour != null) on.last() else null
@@ -147,7 +155,7 @@ class PageInk {
             if (draw(c, near, b, top, ci, cd, cc, theme)) missing = true
             for (cv in on) cv.restore()
         }
-        return Painted(c, top, ink, doodle, colour, bands.sumOf { it.area.toDouble() }.toFloat() / (w.toFloat() * ih), theme, missing).also { last = it }
+        return Painted(c, left, top, ink, doodle, colour, bands.sumOf { it.area.toDouble() }.toFloat() / (w.toFloat() * ih), theme, missing).also { last = it }
     }
 
     /** Draws the strokes of [near] that reach into [band]. Returns whether a picture's file wasn't there. */

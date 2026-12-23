@@ -23,8 +23,8 @@ class ShownWord(
     val alignment: WordAlignment?,
 ) {
     /** The same word [dy] px further down the screen. */
-    fun shifted(dy: Float) = ShownWord(key, line, RectF(box.left, box.top + dy, box.right, box.bottom + dy), info,
-        if (mainPoints.isEmpty()) mainPoints else mainPoints.map { it.first to it.second + dy }, alignment)
+    fun shifted(dx: Float, dy: Float) = ShownWord(key, line, RectF(box.left + dx, box.top + dy, box.right + dx, box.bottom + dy), info,
+        if (mainPoints.isEmpty()) mainPoints else mainPoints.map { it.first + dx to it.second + dy }, alignment)
 }
 
 /**

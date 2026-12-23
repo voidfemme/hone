@@ -26,5 +26,8 @@ object Changes {
         "Writing: a cursor of its own, so the apparatus can stay out while you write.",
     ), listOf(
         "Drawings now grow and shrink with the page, so lines that meet still meet. Drawings that had come apart go back together when you open their page.",
+    ), listOf(
+        "Two fingers now zoom the page, and nothing on it changes: the lines break where they did, and a length still measures the same. Drag any way to move about. Near its own size the page clicks to fit the width.",
+        "Text size is its own setting, in text. It changes the writing and leaves your drawings alone.",
     ))
 }

@@ -307,8 +307,8 @@ data class DocMeta(
     val layers: List<DocLayer> = emptyList(),
     /** Values kept with the page, by name: what its controls ([Doc.controls]) set. See Controls.kt. */
     val values: Map<String, String> = emptyMap(),
-    /** The letter size, px, the drawings' sizes are true at; null in documents saved before it was kept. See [fitted]. */
-    val drawnAt: Double? = null,
+    /** What the drawings' sizes and places are true at; null in documents saved before it was kept. See [fitted]. */
+    val drawnAt: DrawnAt? = null,
 )
 
 /** What a tag looks like: no leading "#", no stray commas, no spaces round it. */

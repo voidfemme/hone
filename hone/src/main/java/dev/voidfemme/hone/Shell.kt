@@ -149,6 +149,13 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
             val span = b - top
             c.drawRect(x, top + span * page.scrolled / total, x + 2 * rule, top + span * (page.scrolled + page.viewHeight) / total, paint)
         }
+        // and the page's foot, over the part of the sheet in view, when there is more to either side
+        val (least, most) = page.sidewaysReach
+        if (most > least) {
+            val wide = most - least + p.width; val span = r - l
+            val at = l + span * (page.scrolledAcross - least) / wide
+            c.drawRect(at, b - rule, at + span * p.width / wide, b + rule, paint)
+        }
         // the keys, ruled off from the instruments above them
         if (keys.isNotEmpty()) {
             val x0 = keys[0].left.toFloat(); val x1 = keys[1].right.toFloat()

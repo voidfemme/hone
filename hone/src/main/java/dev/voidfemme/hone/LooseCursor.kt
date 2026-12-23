@@ -49,7 +49,7 @@ class LooseCursor(context: Context, private val page: HonePage) : View(context) 
     private var on = false
     private var line: HonePage.CaretLine? = null
     private var ends: HonePage.LooseEnds? = null
-    private var corner = 0f
+    private var corner = Vec2.Zero
     /** The page scrolled: it goes along with its text instead of setting off after it. */
     private var along = false
     private val watch = ViewTreeObserver.OnPreDrawListener { follow(); true }
@@ -67,7 +67,7 @@ class LooseCursor(context: Context, private val page: HonePage) : View(context) 
     override fun onDetachedFromWindow() { watching(false); drop(); removeCallbacks(tick); going = false; super.onDetachedFromWindow() }
 
     private fun follow() {
-        val e = page.looseEnds(); val l = page.looseLine(); val y = page.inkCorner().y
+        val e = page.looseEnds(); val l = page.looseLine(); val y = page.inkCorner()
         if (e == ends && l == line && y == corner) return
         if (y != corner) along = true
         ends = e; line = l; corner = y; movedAt = SystemClock.uptimeMillis()

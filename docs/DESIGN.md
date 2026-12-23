@@ -110,7 +110,8 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Select words and drawings, one or many | finger hold on a word, then drag; or **select** lit and the pen drawn round them |
 | Move the selection | finger drag that starts on what is selected |
 | Hold the page still, or let touch move it, as the person chooses | settings, quick: hold page |
-| Letter size | two-finger spread; stretch the cursor's foot; page, paper and measures |
+| Text size | text, text size; settings, fit to you; stretch the cursor's foot |
+| Zoom | two-finger spread; page, paper: closer, further, fit the width |
 | Check box items you can tick and untick | finger tap on the box; made in insert |
 | Return: a new line or paragraph | cursor blade: return; Enter on a keyboard |
 | Delete behind or ahead of the cursor | cursor blade: two delete keys; Backspace and Delete |
@@ -277,10 +278,10 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Where the touch begins | Drag | Tap | Hold | Two fingers |
 |---|---|---|---|---|
 | A part of the instrument | the instrument's | the instrument's | the instrument's | the instrument's |
-| Selected words or drawing | moves them | puts the cursor there | nothing | letter size |
-| A control on the page | uses it | uses it | selects it | letter size |
-| Any other word | moves the page | cursor, or follows its link | selects, then drag extends | letter size; tap undoes |
-| Empty page | moves the page | cursor | nothing | letter size; tap undoes |
+| Selected words or drawing | moves them | puts the cursor there | nothing | zoom |
+| A control on the page | uses it | uses it | selects it | zoom |
+| Any other word | moves the page | cursor, or follows its link | selects, then drag extends | zoom; tap undoes |
+| Empty page | moves the page | cursor | nothing | zoom; tap undoes |
 | A name on the rail | pulls its drawer | opens its drawer | nothing | nothing |
 | write, draw, select, erase | nothing | stays on | on while held | nothing |
 | undo, redo | runs through changes | one step | nothing | nothing |
@@ -288,8 +289,9 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Screen edges and bottom strip | Android's | nothing | nothing | nothing |
 
 - **The pen** writes, draws, selects or erases on the page. It never scrolls and is never asked to hold still. On keys it presses, like a finger.
-- **The page zooms as one.** Drawings, pictures and kept construction grow and shrink with the writing, so a figure is the same figure at any size. The instruments keep their size, like a ruler lying on the paper.
-- **Instrument first.** While any finger is on the instrument, the page ignores other fingers, so a spread there can't change the letter size.
+- **Zoom is how near the sheet is, and nothing else.** Lines break in the same places, drawings stay whole, and lengths measure the same. There is nothing to undo. A drag moves the page any way; one that sets off nearly straight up or down doesn't drift. Near the size that fits the width, it clicks to it. The instruments keep their size, like a ruler lying on the paper.
+- **Text size changes only the writing.** Drawings and kept construction stay where they are, as large as they are.
+- **Instrument first.** While any finger is on the instrument, the page ignores other fingers, so a spread there can't zoom.
 - **Pull or press** is told apart by distance (8 dp, the instrument's own slop), not by time.
 - **Android's Back** closes the drawer, then drops the selection, then leaves. The names' strokes begin at least 24 dp from the screen's edge; the column is 112 dp wide, so labels sit clear of the 18 dp zone.
 - **Reaching out of the rail** crosses the page only after starting on a name, so it can't be taken for scrolling.

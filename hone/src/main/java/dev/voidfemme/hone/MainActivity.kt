@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var graphs: AnalysisCard
     private lateinit var trying: TryCard
     private val lows get() = listOf(large, finder, practice, graphs, trying)
-    private var wordsAt = Float.NaN
+    private var wordsAt: dev.voidfemme.hone.core.apparatus.Vec2? = null
     private lateinit var cursor: LooseCursor
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
         val c = page.cursor ?: return
         val low = page.viewHeight - drawer.covered - c.height()
         if (c.bottom > low) page.scrollBy(c.bottom - low) else if (c.top < 0) page.scrollBy(c.top - c.height())
+        page.caretInSight()
     }
 
     /** One change back, or on again. False when there is none. */
@@ -211,7 +212,7 @@ class MainActivity : ComponentActivity() {
         undo.quiet = !page.canUndo; redo.quiet = !page.canRedo
         if (titled !== page.document) { titled = page.document; shell.strip.title.text = page.title() }
         page.trials.note(); reading.update(); blades.moved(); handle(); frame.put(page.selectedControl?.takeIf { drawer.shows == null })
-        if (page.chapter != null && wordsAt != page.scrolled) { wordsAt = page.scrolled; words.update() }
+        if (page.chapter != null && wordsAt != page.inkCorner()) { wordsAt = page.inkCorner(); words.update() }
         shell.invalidate()
     }
 
@@ -251,6 +252,9 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_U -> { keys.setUnderline(); return true }
             KeyEvent.KEYCODE_F -> { find(); return true }
             KeyEvent.KEYCODE_O -> { drawer.show(map, 2); return true }
+            KeyEvent.KEYCODE_0 -> { page.zoomTo(1f); return true }
+            KeyEvent.KEYCODE_EQUALS, KeyEvent.KEYCODE_PLUS -> { page.zoomTo(page.zoom * 1.25f); return true }
+            KeyEvent.KEYCODE_MINUS -> { page.zoomTo(page.zoom / 1.25f); return true }
             KeyEvent.KEYCODE_PAGE_UP -> { page.stepDoc(-1); return true }
             KeyEvent.KEYCODE_PAGE_DOWN -> { page.stepDoc(1); return true }
         }

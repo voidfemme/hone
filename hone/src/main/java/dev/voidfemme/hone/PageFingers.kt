@@ -24,8 +24,8 @@ import kotlin.math.hypot
  *
  * One finger: a tap puts the cursor there (or ticks a box, or follows a link); a drag moves the
  * page, or what is selected if it begins there; held on a word it selects, and dragged on from
- * there it selects up to where it is. Two fingers: apart or together, the letter size; side by
- * side, the page; a tap, undo.
+ * there it selects up to where it is. Two fingers: apart or together, the page nearer or further;
+ * side by side, the page moves with them; a tap, undo.
  */
 @Suppress("ViewConstructor")
 class PageFingers(context: Context, private val page: HonePage) : View(context) {
@@ -54,10 +54,12 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     private var from: ShownWord? = null
     private var onSelected = false
     private var spread0 = 0f; private var spread = 0f
-    private var mid0 = PointF(); private var midY = 0f
+    private var mid0 = PointF(); private var midX = 0f; private var midY = 0f
+    /** The page keeps to up and down: the drag set off nearly straight, or there is nothing to either side. */
+    private var upright = true
     private var speed: VelocityTracker? = null
     private val scroller = OverScroller(context)
-    private var flungTo = 0
+    private var flungTo = 0; private var flungAcross = 0
     private val lasso = Path()
     private val trail = ArrayList<PointF>()
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -75,7 +77,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     private val fling = object : Runnable {
         override fun run() {
             if (!scroller.computeScrollOffset()) return
-            page.scrollBy((scroller.currY - flungTo).toFloat()); flungTo = scroller.currY
+            page.scrollBy((scroller.currY - flungTo).toFloat(), (scroller.currX - flungAcross).toFloat()); flungTo = scroller.currY; flungAcross = scroller.currX
             postOnAnimation(this)
         }
     }
@@ -121,7 +123,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
                 removeCallbacks(hold)
                 doing = Doing.TWO
                 spread0 = spreadOf(e); spread = spread0
-                mid0 = PointF((e.getX(0) + e.getX(1)) / 2, (e.getY(0) + e.getY(1)) / 2); midY = mid0.y
+                mid0 = PointF((e.getX(0) + e.getX(1)) / 2, (e.getY(0) + e.getY(1)) / 2); midX = mid0.x; midY = mid0.y
             } else if (e.pointerCount > 2) { if (doing == Doing.ZOOM) page.zoomDone(); doing = Doing.SPENT }
             MotionEvent.ACTION_MOVE -> moved(e)
             MotionEvent.ACTION_POINTER_UP -> when (doing) {
@@ -154,17 +156,19 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         if (doing == Doing.MAYBE && hypot(e.x - x0, e.y - y0) > slop) {
             removeCallbacks(hold)
             doing = if (onSelected) Doing.CARRY else if (page.settings.holdPage || still) Doing.SPENT else Doing.SCROLL
+            val (a, b) = page.sidewaysReach
+            upright = b <= a || abs(e.x - x0) < STRAIGHT * abs(e.y - y0)
         }
         when (doing) {
-            Doing.SCROLL -> page.scrollBy(lastY - e.y)
+            Doing.SCROLL -> page.scrollBy(lastY - e.y, if (upright) 0f else lastX - e.x)
             Doing.CARRY -> page.dragSelection(e.x - x0, e.y - y0, false)
             Doing.EXTEND -> page.wordAt(e.x, e.y)?.let { w -> from?.let { page.selectBetween(it.key, w.key) } }
             Doing.TWO, Doing.ZOOM -> if (e.pointerCount >= 2 && !still) {
-                val now = spreadOf(e); val my = (e.getY(0) + e.getY(1)) / 2
-                if (doing == Doing.TWO && abs(now - spread0) > 2 * slop && page.document.meta.page == null) { doing = Doing.ZOOM; spread = now }
-                if (doing == Doing.ZOOM) page.zoomBy(now / spread, mid0.x, mid0.y)
-                else if (abs(my - mid0.y) > slop || downAt == 0L) { page.scrollBy(midY - my); downAt = 0L }
-                spread = now; midY = my
+                val now = spreadOf(e); val mx = (e.getX(0) + e.getX(1)) / 2; val my = (e.getY(0) + e.getY(1)) / 2
+                if (doing == Doing.TWO && abs(now - spread0) > 2 * slop) { doing = Doing.ZOOM; spread = now; midX = mx; midY = my }
+                if (doing == Doing.ZOOM) page.zoomBy(now / spread, mx, my, mx - midX, my - midY)
+                else if (hypot(mx - mid0.x, my - mid0.y) > slop || downAt == 0L) { page.scrollBy(midY - my, midX - mx); downAt = 0L }
+                spread = now; midX = mx; midY = my
             }
             else -> Unit
         }
@@ -177,10 +181,10 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
             Doing.CARRY -> page.dragSelection(e.x - x0, e.y - y0, true)
             Doing.SCROLL -> speed?.let { v ->
                 v.computeCurrentVelocity(1000)
-                val s = -v.yVelocity
-                if (abs(s) > ViewConfiguration.get(context).scaledMinimumFlingVelocity) {
-                    flungTo = 0
-                    scroller.fling(0, 0, 0, s.toInt(), 0, 0, -1_000_000, 1_000_000)
+                val s = -v.yVelocity; val sx = if (upright) 0f else -v.xVelocity
+                if (hypot(s, sx) > ViewConfiguration.get(context).scaledMinimumFlingVelocity) {
+                    flungTo = 0; flungAcross = 0
+                    scroller.fling(0, 0, sx.toInt(), s.toInt(), -1_000_000, 1_000_000, -1_000_000, 1_000_000)
                     postOnAnimation(fling)
                 }
             }
@@ -272,5 +276,8 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
 
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); stopFling(); removeCallbacks(hold) }
 
-    companion object { const val TWO_TAP_MS = 300L }
+    companion object { const val TWO_TAP_MS = 300L
+        /** Sideways for each px up or down: less than this is a straight drag by a hand that isn't a ruler. */
+        private const val STRAIGHT = 0.6f
+    }
 }

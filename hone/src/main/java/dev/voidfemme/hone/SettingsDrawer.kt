@@ -37,7 +37,7 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
             WordKey(c, "day", "day colours", { !Ui.theme.dark }) { page.setNight(false); changed() },
             WordKey(c, "night", "night colours", { Ui.theme.dark }) { page.setNight(true); changed() }))),
         setting("hold-page", "hold the page still"), setting("glide", "words glide into place"),
-        setting("letter-size", "letter size"),
+        setting("letter-size", "text size"),
         Parts.heading(c, "sound and touch"), setting("sound-volume", "sound"), setting("vibration", "vibration"),
         Parts.note(c, "Text size, and whether things move, follow Android's own settings."),
     )

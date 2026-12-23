@@ -18,7 +18,7 @@ class DrawingSizeTest {
 
     @Test fun `there and back again is where it was`() {
         val d = Doc.empty("a").drawn(line(100f, 100f, 300f, 200f), 20.0).fitted(20.0)
-        assertEquals(20.0, d.meta.drawnAt!!, 0.0); assertEquals(1.0, d.scales()[0], 0.0)
+        assertEquals(20.0, d.meta.drawnAt!!.x, 0.0); assertEquals(1.0, d.scales()[0], 0.0)
         assertSame(d, d.fitted(20.0))
         assertEquals(2.5, d.fitted(50.0).scales()[0], 1e-9); assertEquals(1.0, d.fitted(50.0).fitted(7.0).fitted(20.0).scales()[0], 1e-9)
         assertSame(Doc.empty("b").paragraphs, Doc.empty("b").fitted(20.0).paragraphs)
@@ -30,6 +30,17 @@ class DrawingSizeTest {
         for ((f, x) in listOf(line(100f, 100f, 300f, 200f) to 20.0, line(300f, 200f, 400f, 90f) to 20.0, line(50f, 60f, 250f, 60f) to 40.0, line(90f, 60f, 190f, 160f) to 40.0, line(300f, 90f, 300f, 200f) to 20.0)) d = d.drawn(f, x)
         val s = d.fitted(40.0).scales()
         listOf(2.0, 2.0, 1.0, 1.0).forEachIndexed { i, v -> assertEquals(v, s[i], 1e-3) }
+    }
+
+    @Test fun `writing of another size leaves drawings where they are`() {
+        val d = Doc.empty("a").drawn(line(100f, 100f, 300f, 200f), 20.0).fitted(20.0, 20.0, 1.5, 3.0)
+        val e = d.fitted(30.0, 30.0, 1.5, 3.0); assertEquals(1.0, e.scales()[0], 1e-9)
+        // the same px from the page's corner: the margin is wider now, and it isn't
+        fun at(q: Doc, x: Double) = q.boxes[0].let { listOf((1.5 + it.x) * x, (3.0 + 2.0 + it.y) * x, (it.width - 1) * x) }
+        at(d, 20.0).zip(at(e, 30.0)).forEach { (a, b) -> assertEquals(a, b, 1e-6) }
+        // both at once: twice as near, and the writing half as large
+        val z = d.fitted(20.0, 10.0, 1.5, 3.0); assertEquals(2.0, z.scales()[0], 1e-9); at(d, 20.0).zip(at(z, 20.0)).forEach { (a, b) -> assertEquals(2 * a, b, 1e-6) }
+        assertEquals(d.boxes[0].x, e.fitted(20.0, 20.0, 1.5, 3.0).boxes[0].x, 1e-9)
     }
 
     @Test fun `one that was resized or stands alone is left as it is`() {

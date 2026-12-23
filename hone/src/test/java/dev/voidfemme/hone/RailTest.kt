@@ -122,7 +122,7 @@ class RailTest : OnScreen() {
 class PageTouchTest : OnScreen() {
     private fun lit(name: String) = key(name).isSelected
 
-    @Test fun twoFingersTapToUndoAndSpreadForLetterSize() {
+    @Test fun twoFingersTapToUndoAndSpreadToZoom() {
         given("one"); given("two")
         val a = onPage(300f, 900f); val b = onPage(600f, 900f)
         Touch(FINGER, FINGER).down(a, 0).down(b, 1).up(1).up(0); idle()
@@ -131,7 +131,7 @@ class PageTouchTest : OnScreen() {
         val t = Touch(FINGER, FINGER).down(a, 0).down(b, 1)
         for (k in 1..10) t.move(0 to (a.first - k * 12f to a.second), 1 to (b.first + k * 12f to b.second))
         t.up(1).up(0); idle(200)
-        assertTrue("${page.settings.docXhDp} from $was", page.settings.docXhDp > was * 1.3f)
+        assertTrue("${page.zoom}", page.zoom > 1.3f); assertEquals("the text size is its own", was, page.settings.docXhDp, 0f)
         assertEquals(1, words.size)
     }
 

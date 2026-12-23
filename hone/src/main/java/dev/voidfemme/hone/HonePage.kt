@@ -264,6 +264,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private var composing = false
     /** How far the document is scrolled, and how tall it is, px. */
     private var scroll = 0f
+    /** How far the page is moved sideways: the sheet's px at the view's left edge. Below 0 while the sheet is narrower than the view. */
+    private var across = 0f
+    /** How near the sheet is: 1 fits the view's width. It changes nothing on the page. */
+    var zoom = 1f
+        private set
     private var docHeight = 0f
     /** The layout on screen now: where every word and drawing landed. */
     private var lastFlow: FlowResult? = null
@@ -476,14 +481,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val top = if (pg != null) pg.breaks.pageTop(c.page) + c.y * X else l.settings.originY + l.settings.top + c.y * X
         val w = maxOf(c.width * X, Ui.dp(activity, ControlLayer.minWidthDp(c.kind)).toDouble())
         val t = (top - scroll).toFloat()
-        return RectF(left.toFloat(), t, (left + w).toFloat(), t + Ui.dp(activity, ControlLayer.HEIGHT_DP))
+        val s = (left - across).toFloat()
+        return RectF(s, t, s + w.toFloat(), t + Ui.dp(activity, ControlLayer.HEIGHT_DP))
     }
 
     /** A spot on screen (the word layer's px) as where a control's top-left corner goes: (page, letters across, letters down). */
     private fun controlSpot(x: Float, y: Float, l: Laid): Triple<Int, Double, Double> {
         val X = l.settings.xHeight
-        l.pages?.let { pg -> return pg.onPage(x.toDouble(), (y + scroll).toDouble()) }
-        return Triple(0, (x - l.settings.originX - l.settings.margin * X) / X, (y + scroll - l.settings.originY - l.settings.top) / X)
+        l.pages?.let { pg -> return pg.onPage((x + across).toDouble(), (y + scroll).toDouble()) }
+        return Triple(0, (x + across - l.settings.originX - l.settings.margin * X) / X, (y + scroll - l.settings.originY - l.settings.top) / X)
     }
 
     /** The controls as they are now, where the layout [l] puts them. */
@@ -527,7 +533,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val l = laid ?: return null
         commitPending()
         val X = l.settings.xHeight.toFloat()
-        val px = x ?: wordLayer.caret?.left ?: (l.settings.margin * X).toFloat()
+        val px = x ?: wordLayer.caret?.left ?: ((l.settings.margin * X).toFloat() - across).coerceAtLeast(0f)
         val py = y ?: wordLayer.caret?.let { it.bottom + Ui.dp(activity, 8f) } ?: (wordLayer.height / 3f)
         val (page, cx, cy) = controlSpot(px, py, l)
         val c = DocControl(Doc.newId(), kind, Binding.None, maxOf(-l.settings.margin, cx), cy, DocControl.defaultWidth(kind), page)
@@ -874,7 +880,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun selectedLines(): List<List<Vec2>> {
         val l = laid ?: return emptyList(); val ids = selectedStrokeIds()
         val o = rectIn(docInk); val d = activity.resources.displayMetrics.density
-        return l.strokes.filter { it.id in ids && it.points.size >= 2 }.map { s -> s.points.map { Vec2((it.x + o.left) / d, (it.y + o.top - scroll) / d) } }
+        return l.strokes.filter { it.id in ids && it.points.size >= 2 }.map { s -> s.points.map { Vec2((it.x + o.left - across) / d, (it.y + o.top - scroll) / d) } }
     }
 
     /** The experiments with the instruments that are turned on, connected to them. */
@@ -894,15 +900,16 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /**
      * How long one screen pixel is, mm: on paper (page layout), in the paper's own millimetres;
-     * otherwise on the screen itself (its real size, from the display's dots per inch).
+     * otherwise on the screen itself (its real size, from the display's dots per inch). Always the sheet's own
+     * millimetres: zoomed, a line still measures what it did.
      */
     fun mmPerPx(): Double {
         val setup = doc.meta.page
         val k = pageScale()
-        if (setup != null && k != null && k > 0) return setup.letterMm / k
+        if (setup != null && k != null && k > 0) return setup.letterMm / k / zoom
         val dm = activity.resources.displayMetrics
         val dpi = ((dm.xdpi + dm.ydpi) / 2f).takeIf { it in 60f..1200f } ?: dm.densityDpi.toFloat()
-        return 25.4 / dpi
+        return 25.4 / dpi / zoom
     }
 
     /** Whether the clipboard holds a picture. Only its description, so the system's "pasted" notice doesn't show for just looking. */
@@ -935,14 +942,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val pg = laid?.pages
         edit {
             if (pg != null && doc.meta.page != null) {
-                val (p, x, _) = pg.onPage(box.minX, box.minY + scroll)
+                val (p, x, _) = pg.onPage(box.minX + across, box.minY + scroll)
                 // a free block's first line sits 2 letters below its top: its bottom edge goes where the picture's does
                 val y = (box.maxY + scroll - pg.breaks.pageTop(p)) / X - 2.0
                 doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, box.width / X + 1.0, layer = newBlockLayer())
                 doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y)
             } else {
                 val st = flowSettings(0.0)
-                val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), st.margin * X, st.top, X)
+                val spot = DocWrite.figureSpot(onSheet(box), st.margin * X, st.top, X)
                 doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer())
             }
         }
@@ -990,7 +997,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val there = ink.mapTo(HashSet()) { it.id }
             // where it was drawn on the screen, on the page as it is scrolled now
             val from = rectIn(penFrame); val to = rectIn(docInk)
-            for (s in waiting) if (s.id !in there) ink += s.withPoints(s.points.map { it.copy(x = it.x + from.left - to.left, y = it.y + from.top - to.top + scroll) }, s.tags)
+            for (s in waiting) if (s.id !in there) ink += s.withPoints(s.points.map { it.copy(x = it.x + from.left - to.left + across, y = it.y + from.top - to.top + scroll) }, s.tags)
         }
         // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
         val was = pageLines
@@ -1008,9 +1015,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val lines = pageLines() ?: return null
         // the ink is drawn at its page position less the scroll
         val o = rectIn(docInk)
-        val x = at.x - o.left; val y = at.y - o.top + scroll
+        val x = at.x - o.left + across; val y = at.y - o.top + scroll
         val s = lines.aims.settle(Vec2(x, y), r, lines.snapper.snap(x, y, r)) ?: return null
-        return LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
+        return LineSnapper.Snap(s.x - across + o.left, s.y - scroll + o.top, s.kind)
     }
 
     private var aimPoints: List<Vec2> = emptyList()
@@ -1021,12 +1028,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun aimPoints(): List<Vec2> {
         val from = pageLines()?.points ?: return emptyList()
         val o = rectIn(docInk)
-        val dy = o.top - scroll
-        if (from !== aimFrom || aimAt.x != o.left || aimAt.y != dy) {
+        val dx = o.left - across; val dy = o.top - scroll
+        if (from !== aimFrom || aimAt.x != dx || aimAt.y != dy) {
             val d = activity.resources.displayMetrics.density
-            aimPoints = from.map { Vec2((it.x + o.left) / d, (it.y + dy) / d) }
+            aimPoints = from.map { Vec2((it.x + dx) / d, (it.y + dy) / d) }
             aimFrom = from
-            aimAt = android.graphics.PointF(o.left, dy)
+            aimAt = android.graphics.PointF(dx, dy)
         }
         return aimPoints
     }
@@ -1044,7 +1051,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     internal val density get() = activity.resources.displayMetrics.density
     /** Where the ink's own (0, 0) is, in the instruments' dp. */
-    internal fun inkCorner(): Vec2 { val o = rectIn(docInk); return Vec2(o.left, o.top - scroll) / density }
+    internal fun inkCorner(): Vec2 { val o = rectIn(docInk); return Vec2(o.left - across, o.top - scroll) / density }
     private var strokesOf: PageLines? = null
     private var strokesById: Map<Long, InkStroke> = emptyMap()
     /** The drawings' and tables' lines, by id, in the ink's px. */
@@ -1074,7 +1081,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun onPaper(k: KeptLine, l: Laid): Locus { val x = l.settings.xHeight.toFloat(); return k.locus.placed(keptCorner(k.page, l) / x, x) }
 
     /** A kept line's scale, px to a letter height, and where its corner is on the page now, the page's px. Null while there is no layout. */
-    fun keptPlace(k: KeptLine): Pair<Float, Vec2>? { val l = laid ?: return null; return l.settings.xHeight.toFloat() to keptCorner(k.page, l) - Vec2(0f, scroll) }
+    fun keptPlace(k: KeptLine): Pair<Float, Vec2>? { val l = laid ?: return null; return l.settings.xHeight.toFloat() to keptCorner(k.page, l) - Vec2(across, scroll) }
 
     /** Every line of construction there is to read, where it is now, in the apparatus's dp: the instruments' own, then the kept ones. */
     fun construction(): List<Loci.Found> {
@@ -1082,7 +1089,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val out = ArrayList(Loci.of(apparatus.engine, pivots.chain))
         val l = laid ?: return out
         val o = rectIn(docInk); val d = activity.resources.displayMetrics.density
-        for (k in keptShown) out += Loci.Found("kept ${k.id}", "construction line", onPaper(k, l).placed(Vec2(o.left, o.top - scroll), 1 / d))
+        for (k in keptShown) out += Loci.Found("kept ${k.id}", "construction line", onPaper(k, l).placed(Vec2(o.left - across, o.top - scroll), 1 / d))
         return out
     }
 
@@ -1106,7 +1113,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val l = laid ?: return
         if (f.key.startsWith("kept ")) return
         val o = rectIn(docInk); val d = activity.resources.displayMetrics.density; val x = l.settings.xHeight.toFloat()
-        val px = f.locus.placed(Vec2(-o.left / d, (scroll - o.top) / d), d)
+        val px = f.locus.placed(Vec2((across - o.left) / d, (scroll - o.top) / d), d)
         val page = l.pages?.onPage(px.anchor.x.toDouble(), px.anchor.y.toDouble())?.first ?: 0
         val k = KeptLine(Doc.newId(), page, px.placed(keptCorner(page, l) * -1f, 1 / x))
         val before = doc
@@ -1202,13 +1209,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     internal fun drawnShapes(aside: Set<Long>): Drawing? {
         val lines = pageLines() ?: return null
         val o = rectIn(docInk)
-        val dy = o.top - scroll
-        if (lines.ink !== drawnFrom || aside != drawnWithout || drawnAt.x != o.left || drawnAt.y != dy) {
+        val dx = o.left - across; val dy = o.top - scroll
+        if (lines.ink !== drawnFrom || aside != drawnWithout || drawnAt.x != dx || drawnAt.y != dy) {
             val page = if (aside.isEmpty()) lines.drawing else PageLines(lines.ink.filter { it.id !in aside }).drawing
-            drawnShapes = page.moved(o.left, dy, 1f / activity.resources.displayMetrics.density)
+            drawnShapes = page.moved(dx, dy, 1f / activity.resources.displayMetrics.density)
             drawnFrom = lines.ink
             drawnWithout = aside
-            drawnAt = android.graphics.PointF(o.left, dy)
+            drawnAt = android.graphics.PointF(dx, dy)
         }
         return drawnShapes
     }
@@ -1253,7 +1260,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         val lines = caliperLines ?: return null
         val o = rectIn(docInk)
-        return dev.voidfemme.hone.core.apparatus.CaliperTargets(lines, caliperCurves, o.left, o.top - scroll, activity.resources.displayMetrics.density)
+        return dev.voidfemme.hone.core.apparatus.CaliperTargets(lines, caliperCurves, o.left - across, o.top - scroll, activity.resources.displayMetrics.density)
     }
 
     /** The centre of a selected circle or closed shape within [r] of [at] (the apparatus layer's px), for the ring to settle on. */
@@ -1498,7 +1505,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** One letter (x-height) of the document on screen, px: your letter size, or on paper, the paper's scale. */
     /** One letter of the page's writing on screen, px. */
     val letterPx: Float get() = docXf()
-    private fun docXf(): Float = pageScale()?.toFloat() ?: Ui.dp(activity, prefs.docXhDp)
+    private fun docXf(): Float = (pageScale() ?: Ui.dp(activity, prefs.docXhDp).toDouble()).toFloat() * zoom
+    /** The drawings as they are at this zoom and this size of writing ([fitted]). */
+    private fun fit(d: Doc): Doc = d.fitted(docXf().toDouble(), d.meta.page?.letterMm ?: Ui.dp(activity, prefs.docXhDp).toDouble(), prefs.docMargin.toDouble(), prefs.docMargin + FlowSettings(0.0).topExtra)
 
     /** Page layout: px a letter, so the paper fits the screen's width with a strip of desk either side; null when it flows. */
     private fun pageScale(width: Double? = canvas?.view?.width?.toDouble()): Double? {
@@ -1511,8 +1520,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     private fun flowSettings(width: Double) = FlowSettings(
         // a fixed text width: lines wrap at it, whatever the screen's width
-        width = if (doc.meta.page != null) width else prefs.docColumn.takeIf { it > 0f }?.let { minOf(width, (it + 2 * prefs.docMargin) * docXf().toDouble()) } ?: width,
-        xHeight = (pageScale(width.takeIf { it > 0 } ?: canvas?.view?.width?.toDouble()) ?: Ui.dp(activity, prefs.docXhDp).toDouble()),
+        width = if (doc.meta.page != null) width * zoom else prefs.docColumn.takeIf { it > 0f }?.let { minOf(width * zoom, (it + 2 * prefs.docMargin) * docXf().toDouble()) } ?: (width * zoom),
+        xHeight = (pageScale(width.takeIf { it > 0 } ?: canvas?.view?.width?.toDouble()) ?: Ui.dp(activity, prefs.docXhDp).toDouble()) * zoom,
         lineSpacing = prefs.docLineSpacing.toDouble(),
         margin = prefs.docMargin.toDouble(),
         paragraphGap = prefs.docParagraphGap.toDouble(),
@@ -1558,7 +1567,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         for (s in new.strokes) byId[s.id] = s
         // where ink just written was (on screen then; the document's own coordinates now)
         val written = HashMap<Long, Box>()
-        for (s in awaiting) boxOf(s)?.let { b -> written[s.id] = b.copy(minY = b.minY + scroll, maxY = b.maxY + scroll) }
+        for (s in awaiting) boxOf(s)?.let { b -> written[s.id] = onSheet(b) }
         val out = ArrayList<DocInkView.Move>()
         var strokes = 0
         for (p in new.flow.placed) {
@@ -1585,34 +1594,30 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** The scroll and document last put on screen (what ink still waiting on screen lines up with). */
     private var shownScroll = 0f
+    private var shownAcross = 0f
     private var shownDoc: String? = null
 
     /**
      * How far to scroll so a new layout doesn't move what you're looking at: the nearest
      * word above where you're working (ink still waiting, else the caret, else a third of
-     * the way down) stays where it was on screen. After a change of size shown by magnifying the
-     * page ([zoomBy]), the word above its centre stays at the spot the magnified page showed it. 0 when nothing on
+     * the way down) stays where it was on screen. 0 when nothing on
      * screen above that point is in both layouts, or when the page is jumping anyway.
      */
     private fun anchorShift(old: Laid, new: Laid, h: Float): Float {
-        val zoomed = zoomSettle
-        if (zoomed == null && kotlin.math.abs(scroll - shownScroll) > h / 2) return 0f
-        val ref = zoomed?.first ?: waitingTop() ?: wordLayer.caret?.top ?: (h / 3f)
+        if (kotlin.math.abs(scroll - shownScroll) > h / 2) return 0f
+        val ref = waitingTop() ?: wordLayer.caret?.top ?: (h / 3f)
         val refDoc = (ref + shownScroll).toDouble()
         val top = shownScroll.toDouble()
         val cands = old.flow.placed.filter { it.box.maxY <= refDoc + 1.0 && it.box.maxY >= top && it.box.height > 0.0 }
             .sortedByDescending { it.box.maxY }.take(24)
-        // nothing above it to hold on to: the place under the fingers stays there
-        if (cands.isEmpty()) return if (zoomed == null) 0f else (refDoc * zoomed.second - zoomed.first).toFloat() - shownScroll
+        if (cands.isEmpty()) return 0f
         val now = HashMap<String, Box>(cands.size * 2)
         val want = cands.mapTo(HashSet()) { it.key }
         for (p in new.flow.placed) if (p.key in want) now[p.key] = p.box
         for (p in cands) {
             val q = now[p.key] ?: continue
             val wasOnScreen = (p.box.minY - top).toFloat()
-            // where it should be on screen now: where it was, or where the magnified page showed it
-            val target = if (zoomed == null) wasOnScreen else zoomed.first + (wasOnScreen - zoomed.first) * zoomed.second
-            return (q.minY.toFloat() - target) - shownScroll
+            return (q.minY.toFloat() - wasOnScreen) - shownScroll
         }
         return 0f
     }
@@ -1626,12 +1631,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** The page scrolled by [d] px: ink still waiting on screen goes with it (up the screen for a positive [d]). */
-    private fun slideWaitingInk(d: Float) {
-        if (d == 0f) return
+    private fun slideWaitingInk(d: Float, dx: Float) {
+        if (d == 0f && dx == 0f) return
         if (pending.isEmpty() && held.isEmpty() && awaiting.isEmpty()) return
-        val moved = shiftedInk(pending, -d); pending.clear(); pending.addAll(moved)
-        for (i in held.indices) { val m = shiftedInk(held[i], -d); held[i].clear(); held[i].addAll(m) }
-        awaiting = shiftedInk(awaiting, -d)
+        val moved = shiftedInk(pending, -d, -dx); pending.clear(); pending.addAll(moved)
+        for (i in held.indices) { val m = shiftedInk(held[i], -d, -dx); held[i].clear(); held[i].addAll(m) }
+        awaiting = shiftedInk(awaiting, -d, -dx)
     }
 
     private class Laid(
@@ -1644,7 +1649,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         /** Page layout: the pages, and each box of text's room; null when it flows. */
         val pages: PagedResult? = null,
         val sheets: List<RectF> = emptyList(),
-    )
+    ) {
+        /** How far right anything on the page reaches, px. */
+        val right: Float by lazy { (flow.placed.maxOfOrNull { it.box.maxX } ?: 0.0).toFloat() }
+    }
 
     private var laid: Laid? = null
     /** A document waiting for the place to save its PDF. */
@@ -1662,6 +1670,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private var displayPosted = false
     /** The scroll the apparatus last saw, so the cursor jumps (not slides) when the page scrolls. */
     private var apparatusScroll = 0f
+    private var apparatusAcross = 0f
 
     private fun display() {
         if (displayPosted) return
@@ -1686,7 +1695,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val r = cleaned
         val useClean = showClean && !peeking && r != null
         val settings = flowSettings(width)
-        if (loading == null) doc = doc.fitted(docXf().toDouble())   // the drawings go with the letter size
+        if (loading == null) doc = fit(doc)   // zoomed, the drawings go with the sheet; when the writing changes size, they stay
         val faded = rewriting?.let { ids -> doc.words.filter { it.id in ids }.flatMapTo(HashSet()) { w -> w.group.strokes.map { it.id } } }.orEmpty()
         val prevLaid = laid
         var l = laid
@@ -1723,23 +1732,25 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 revealWord = null; revealForce = false
                 val w = keyOf(id)
                 val p = w?.let { k -> l.flow.placed.firstOrNull { it.key == k } }
-                if (p != null) { scroll = maxOf(0f, p.box.minY.toFloat() - h / 3f); jumped = true } else if (w == null) say("That spot isn't there any more")
+                if (p != null) { scroll = maxOf(0f, p.box.minY.toFloat() - h / 3f); inSight(p.box.minX.toFloat() - across, p.box.maxX.toFloat() - across); jumped = true } else if (w == null) say("That spot isn't there any more")
             }
         }
         // The page never moves by itself. A new layout (a word going in, the tidy-up arriving,
-        // a new letter size) keeps the writing above where you're working where it was on
+        // a new size of writing) keeps the writing above where you're working where it was on
         // screen, and the end of the document can't pull the page up: only you move it.
         val sameDoc = prevLaid != null && prevLaid.doc.id == l.doc.id && shownDoc == l.doc.id
-        val anchor = if (sameDoc && !jumped && prevLaid !== l) anchorShift(prevLaid!!, l, h) else 0f
-        zoomSettle = null
+        val zoomed = zoomJust; zoomJust = false
+        val anchor = if (sameDoc && !jumped && !zoomed && prevLaid !== l) anchorShift(prevLaid!!, l, h) else 0f
         scroll += anchor
-        val shown = shownScroll + anchor
+        val shown = if (zoomed) scroll else shownScroll + anchor
         scroll = scroll.coerceIn(0f, maxOf(0f, docHeight - h * 0.5f, minOf(scroll, shown)))
         // ink still waiting on screen moves with the page when it scrolls, so it goes in where you wrote it
-        if (sameDoc) slideWaitingInk(scroll - shown)
-        shownScroll = scroll
+        val (least, most) = sideways(l, width.toFloat())
+        across = across.coerceIn(least, most)
+        if (sameDoc) slideWaitingInk(scroll - shown, if (zoomed) 0f else across - shownAcross)
+        shownScroll = scroll; shownAcross = across
         shownDoc = l.doc.id
-        paper.scroll = scroll
+        paper.scroll = scroll; paper.across = across
 
         // the document's ink is a painted layer: a new layout paints it again, a scroll just slides it
         val drag = dragOffset
@@ -1749,14 +1760,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             laidOnLayer = l
             val moves = Perf.part("motion") { movesFor(before, l, anchor) }
             if (moves.isNotEmpty()) span?.put("gliding", moves.size)
-            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves)
+            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves, zoom = zoom, across = maxOf(width.toFloat() * zoom, l.right))
             if (awaitingUntil == Int.MAX_VALUE) awaitingUntil = g
         } else {
             docInk.setHidden(dragged)
             // nothing new to wait for
             if (awaitingUntil == Int.MAX_VALUE) { awaiting = emptyList(); awaitingUntil = 0 }
         }
-        docInk.setScroll(scroll)
+        docInk.setScroll(scroll, across)
         refreshTables(l)
         docInk.sheets = l.sheets
         docInk.frameMark = l.pages?.let { pg ->
@@ -1772,31 +1783,31 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                     cell = ((g ?: 0.0) * l.settings.xHeight).toFloat(), left = (l.settings.margin * l.settings.xHeight).toFloat())
             }
         } else { ruledFor = null; docInk.ruled = null }
-        val dy = -scroll
+        val dx = -across; val dy = -scroll
         dragging = if (drag == null) emptyList() else l.strokes.filter { it.id in dragged }.map { s ->
-            s.withPoints(s.points.map { it.copy(x = it.x + drag.first, y = it.y + dy + drag.second) })
+            s.withPoints(s.points.map { it.copy(x = it.x + dx + drag.first, y = it.y + dy + drag.second) })
         }
         Perf.part("draw") { c.setStrokes(awaiting + dragging + heldInk() + pending + extraOnScreen()) }
         span?.put("strokes", l.strokes.size)
 
         if (findOpen) Perf.part("find") { refreshFind() }
         // where things are on screen, for writing, dragging and selecting
-        val ddy = dy.toDouble()
-        lastFlow = FlowResult(emptyList(), l.flow.placed.map { Placed(it.key, it.line, it.box.copy(minY = it.box.minY + ddy, maxY = it.box.maxY + ddy), it.anchorY + ddy) },
-            l.flow.height, l.flow.boxes.mapValues { (_, b) -> b.copy(minY = b.minY + ddy, maxY = b.maxY + ddy) },
-            l.flow.nextBaseline + ddy, l.flow.nextLeft, l.flow.lineHeight, emptyList(),
-            l.flow.tables.mapValues { (_, g) -> TableGrid(g.cols, g.rows.map { it + ddy }) })
+        val ddx = dx.toDouble(); val ddy = dy.toDouble()
+        lastFlow = FlowResult(emptyList(), l.flow.placed.map { Placed(it.key, it.line, Box(it.box.minX + ddx, it.box.minY + ddy, it.box.maxX + ddx, it.box.maxY + ddy), it.anchorY + ddy) },
+            l.flow.height, l.flow.boxes.mapValues { (_, b) -> Box(b.minX + ddx, b.minY + ddy, b.maxX + ddx, b.maxY + ddy) },
+            l.flow.nextBaseline + ddy, l.flow.nextLeft + ddx, l.flow.lineHeight, emptyList(),
+            l.flow.tables.mapValues { (_, g) -> TableGrid(g.cols.map { it + ddx }, g.rows.map { it + ddy }) })
         // what can be touched: nothing on a locked (or hidden) layer
         if (untouchableFor !== doc) { untouchableFor = doc; untouchable = doc.untouchableKeys() }
         touchFlow = lastFlow?.touchable(untouchable)
         wordLayer.passThrough = untouchable
-        wordLayer.words = Perf.part("overlay") { if (dy == 0f) l.words else l.words.map { it.shifted(dy) } }
+        wordLayer.words = Perf.part("overlay") { if (dx == 0f && dy == 0f) l.words else l.words.map { it.shifted(dx, dy) } }
         wordLayer.caret = lastFlow?.let { caretRect(it) }
         if (::apparatus.isInitialized) {
             apparatus.caretChanged(caret != null && !looseCursor)   // however the caret came or went
             // the calipers' guides lie on the selected ink, so they go where it goes
-            if (wordLayer.selected.isNotEmpty() && (scroll != apparatusScroll || prevLaid !== l)) apparatus.invalidate()
-            if (scroll != apparatusScroll) { apparatusScroll = scroll; apparatus.pageScrolled() }
+            if (wordLayer.selected.isNotEmpty() && (scroll != apparatusScroll || across != apparatusAcross || prevLaid !== l)) apparatus.invalidate()
+            if (scroll != apparatusScroll || across != apparatusAcross) { apparatusScroll = scroll; apparatusAcross = across; apparatus.pageScrolled() }
         }
         wordLayer.pilcrow = lastFlow?.let { pilcrowAt(it) }
         if (caret != null && doc.find(anchorOf(caret!!)) == null) { caret = null; stateChanged() }
@@ -1818,7 +1829,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // hidden layers aren't laid out: not drawn, not in the way, nothing to tap
         val vd = shownDoc()
         val pages = vd.meta.page?.let { p ->
-            PageFlow.place(vd, shown, frames, settings, maxOf(0.0, (settings.width - p.widthXh * settings.xHeight) / 2), deskPx(),
+            PageFlow.place(vd, shown, frames, settings, maxOf(0.0, (settings.width - p.widthXh * settings.xHeight) / 2), deskPx() * zoom,
                 sourceXHeight(), r?.target?.wordGap ?: 1.2, flowCache)
         }
         val laidOut = pages?.flow ?: Flow.place(vd.toFlow(), shown, frames, settings, sourceXHeight(), r?.target?.wordGap ?: 1.2, 0.0, vd.toBoxes(), flowCache)
@@ -1882,62 +1893,93 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** How far the page is scrolled, how tall the document is, and how tall the page is, px. */
     val scrolled: Float get() = scroll
+    /** The same sideways, and how far it can go: less than 0 while the sheet is narrower than the view and stands in its middle. */
+    val scrolledAcross: Float get() = across
+    val sidewaysReach: Pair<Float, Float> get() = laid?.let { sideways(it, canvas?.view?.width?.toFloat() ?: 0f) } ?: (0f to 0f)
+    private fun sideways(l: Laid, w: Float): Pair<Float, Float> {
+        val sheet = w * zoom; val right = maxOf(sheet, l.right)
+        return if (right <= w + 1f) ((sheet - w) / 2).let { it to it } else minOf(0f, (sheet - w) / 2) to right - w
+    }
+    /** Moves the page sideways when [left] to [right] (the view's px) is out of it. Whether it did. */
+    private fun inSight(left: Float, right: Float): Boolean {
+        val w = canvas?.view?.width?.toFloat() ?: return false; val room = minOf(2 * docXf(), w / 6)
+        val by = if (left < 0f) left - room else if (right > w) minOf(right - w + room, left - room) else return false
+        across += by; return true
+    }
+    /** The cursor's line brought back into view, sideways. */
+    fun caretInSight() { wordLayer.caret?.let { if (inSight(it.left - 2, it.right + 2)) display() } }
     val height: Float get() = docHeight
     val viewHeight: Float get() = canvas?.view?.height?.toFloat() ?: 0f
 
     /** The page moved so [y] (px from the document's top) is at the top of the view. */
     fun scrollTo(y: Float) { scroll = y.coerceAtLeast(0f); display() }
 
-    /** The page moved up the screen by [dy] px. While magnified it moves as far as asked on the glass. */
-    fun scrollBy(dy: Float) { scroll = (scroll + dy / zoomScale).coerceAtLeast(0f); display() }
+    /** The page moved up the screen by [dy] px and to the left by [dx]. While magnified it moves as far as asked on the glass. */
+    fun scrollBy(dy: Float, dx: Float = 0f) {
+        scroll = (scroll + dy / zoomScale).coerceAtLeast(0f)
+        if (dx != 0f) { val (a, b) = sidewaysReach; across = (across + dx / zoomScale).coerceIn(a, b) }
+        display()
+    }
 
     /** The headings, and where each is from the document's top, px. */
     fun headings(): List<Pair<Float, Heading>> = laid?.headings.orEmpty()
 
-    /** Magnified while the letter size is being changed: how much bigger, and the point it grows from. */
+    // ---------- zoom: the sheet nearer or further, and nothing on it changed ----------
+
+    /** While two fingers hold the page: how much larger than laid out it is shown, from which point, and how far that point has been carried. */
     private var zoomScale = 1f
     private var zoomX = 0f
     private var zoomY = 0f
-    /** A magnified change just finished: the next layout keeps the writing under [zoomY] where it was. */
-    private var zoomSettle: Pair<Float, Float>? = null
+    private var zoomDx = 0f
+    private var zoomDy = 0f
+    /** The zoom has just changed: the scroll was set with it, and the next layout leaves it alone. */
+    private var zoomJust = false
 
-    /**
-     * Shows the page [factor] times bigger around ([x], [y]) without laying it out again (a long
-     * document takes too long for every step of a change); [zoomDone] sets the letter size, once.
-     * On paper the paper sets the letter size, so nothing happens.
-     */
-    fun zoomBy(factor: Float, x: Float, y: Float) {
-        if (doc.meta.page != null) return
-        if (zoomScale == 1f) { zoomX = x; zoomY = y }
-        val now = prefs.docXhDp
-        zoomScale = (zoomScale * factor).coerceIn(4f / now, 48f / now)
+    /** Shows the page [factor] times larger round ([x], [y]), the view's px, carried on by ([dx], [dy]); laid out again only now and then. */
+    fun zoomBy(factor: Float, x: Float, y: Float, dx: Float = 0f, dy: Float = 0f) {
+        if (zoomScale == 1f && zoomDx == 0f && zoomDy == 0f) { zoomX = x; zoomY = y }
+        zoomScale = (zoomScale * factor).coerceIn(ZOOM_LEAST / zoom, ZOOM_MOST / zoom)
+        zoomDx += dx; zoomDy += dy
+        // far enough from what was laid out that its edges or its pixels would show
+        if (zoomScale !in 0.75f..1.6f) settleZoom(zoom * zoomScale)
         showZoom()
     }
 
-    /** The page's layers magnified by [zoomScale] around ([zoomX], [zoomY]). */
     private fun showZoom() {
         for (v in listOf(paper, docInk, penFrame, wordLayer, controlLayer)) {
             v.pivotX = zoomX; v.pivotY = zoomY
             v.scaleX = zoomScale; v.scaleY = zoomScale
+            v.translationX = zoomDx; v.translationY = zoomDy
         }
     }
 
-    /** What [zoomBy] shows becomes the letter size. */
-    fun zoomDone() {
-        val s = zoomScale
-        if (s == 1f) return
-        zoomScale = 1f
-        showZoom()
-        if (kotlin.math.abs(s - 1f) < 0.02f) return
+    /** Laid out at [to], with the place that was under the fingers still under them. */
+    private fun settleZoom(to: Float) {
         // ink waiting on screen goes in at the size it was written, before the page changes size
         commitPending()
-        zoomSettle = zoomY to s
-        prefs.docXhDp = (prefs.docXhDp * s).coerceIn(4f, 48f)
-        display()
+        val k = to / zoom
+        across = (across + zoomX) * k - zoomX - zoomDx
+        scroll = ((scroll + zoomY) * k - zoomY - zoomDy).coerceAtLeast(0f)
+        zoom = to
+        zoomX += zoomDx; zoomY += zoomDy
+        zoomScale = 1f; zoomDx = 0f; zoomDy = 0f
+        zoomJust = true
+        Perf.span("display", burst = true) { span -> displayNow(span) }
     }
 
-    /** Drops what [zoomBy] shows. */
-    fun zoomCancel() { if (zoomScale != 1f) { zoomScale = 1f; showZoom() } }
+    /** The fingers let go. Near the size that fits the width, it is that size. */
+    fun zoomDone() {
+        val to = zoom * zoomScale
+        settleZoom(if (to in ZOOM_FITS) 1f else to)
+        showZoom()
+        host.changed()
+    }
+
+    /** The page back as it was before the fingers' last change was laid out. */
+    fun zoomCancel() { zoomScale = 1f; zoomDx = 0f; zoomDy = 0f; showZoom() }
+
+    /** The sheet [to] times the size that fits the width, about the middle of the view. */
+    fun zoomTo(to: Float) { zoomX = surface.width / 2f; zoomY = surface.height / 2f; zoomScale = 1f; zoomDx = 0f; zoomDy = 0f; settleZoom(to.coerceIn(ZOOM_LEAST, ZOOM_MOST)); showZoom(); host.changed() }
 
     // ======================================================================
     // writing: ink waits where you wrote it, then joins the document
@@ -2021,7 +2063,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** Your letters' size as written (px on screen): what nearness to waiting ink is measured in. */
-    private fun writtenXh(): Double = maxOf(sourceXHeight(), docXf().toDouble())
+    private fun writtenXh(): Double = maxOf(sourceXHeight(), docXf().toDouble() / maxOf(zoom, 1f))
 
     /**
      * After a short pause: the piece just written waits on screen with the others, and the
@@ -2206,7 +2248,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             if (target !in docIds()) return say("That document isn't there any more")
             val word = WordStyle.linkedWord(link)
             if (target == doc.id) return word?.let { showWord(it) } ?: Unit
-            trail.add(doc.id to scroll)
+            trail.add(doc.id to scroll / zoom)
             jumpTo = word
             stateChanged()
             return openDoc(target)
@@ -2230,6 +2272,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val p = lastFlow?.placed?.firstOrNull { it.key == key } ?: return
         val h = canvas?.view?.height ?: return
         scroll += p.box.minY.toFloat() - h / 3f
+        inSight(p.box.minX.toFloat(), p.box.maxX.toFloat())
         display()
     }
 
@@ -2241,7 +2284,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (id !in docIds()) return followBack()
         Perf.input("follow_back")
         openDoc(id)
-        handler.post { scroll = at; display() }
+        handler.post { scroll = at * zoom; display() }
         stateChanged()
         return true
     }
@@ -2365,7 +2408,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun commitNow(ink: List<InkStroke>) {
         // lines added to a table being edited: kept with it, not written into the text
         if (tableEdit != null || tableAdding != null) {
-            tableExtra.addAll(shiftedInk(ink, scroll))
+            tableExtra.addAll(onSheet(ink))
             display()
             return
         }
@@ -2464,10 +2507,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             if (!attachWhereWritten(ink)) attachAfter(ink)
             return
         }
-        var items = Perf.part("capture") { Doc.capture(shiftedInk(ink, scroll), wrap, params = dev.voidfemme.hone.core.LayoutParams(minUnit = 0.9 * writtenXh())) }
+        var items = Perf.part("capture") { Doc.capture(onSheet(ink), wrap, params = dev.voidfemme.hone.core.LayoutParams(minUnit = 0.9 * writtenXh())) }
         if (underline != null) {
             // underlined by hand: the words the line runs under most of (where they were written)
-            val line = shiftedInk(listOf(underline), scroll).firstOrNull()?.let { boxOf(it) }
+            val line = onSheet(listOf(underline)).firstOrNull()?.let { boxOf(it) }
             val under = items.filter { it is DocWord && line != null && Underlines.covers(line, it.group.box) }.map { it.id }.toSet()
             // under no word after all (a bar of the last letter): it's ink like any other
             if (under.isEmpty()) return placeInk(ink + underline)
@@ -2512,7 +2555,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // on paper: where it was written
         val pg = laid?.pages
         if (pg != null && doc.meta.page != null) {
-            placeOnPage(items, box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), pg)
+            placeOnPage(items, onSheet(box), pg)
             if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
             return
         }
@@ -2532,7 +2575,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             // a drawing goes where you drew it, and stays there: a free block at that spot (text goes around it);
             // so do words while Text is locked or hidden: a block of their own, on a layer that takes them
             val s = flowSettings(0.0)
-            val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), s.margin * X, s.top, X)
+            val spot = DocWrite.figureSpot(onSheet(box), s.margin * X, s.top, X)
             val ids = items.mapTo(HashSet()) { it.id }
             edit { doc = doc.insert(Where.End, items).place(ids, spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer()) }
             if (!textOk && items.any { it is DocWord }) say("Text is locked or hidden: this went into a block of its own.")
@@ -2632,14 +2675,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                     doc = doc.moveFrame(frame.id, p, x, maxOf(0.0, y))
                 }
                 items.all { it is DocFigure } -> {
-                    val (p, x, _) = pg.onPage(rect.left + dx.toDouble(), rect.top + dy + scroll.toDouble())
+                    val (p, x, _) = pg.onPage(rect.left + dx.toDouble() + across, rect.top + dy + scroll.toDouble())
                     val y = (rect.bottom + dy + scroll - pg.breaks.pageTop(p)) / X - 2.0
                     doc = doc.place(ids, x, y, rect.width() / X + 1.0)
                     doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y)
                 }
                 else -> {
                     // tall letters reach about 1.6 letters above the line, a box's first line is 2 below its top
-                    val (p, x, y) = pg.onPage(rect.left + dx.toDouble(), rect.top + dy + scroll.toDouble())
+                    val (p, x, y) = pg.onPage(rect.left + dx.toDouble() + across, rect.top + dy + scroll.toDouble())
                     val width = (rect.width() / X + 1.0).coerceIn(8.0, maxOf(8.0, setup.widthXh - x))
                     doc = doc.toNewFrame(ids, DocFrame(Doc.newId(), p, x, maxOf(0.0, y - 0.4), width))
                 }
@@ -2780,7 +2823,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     private fun attachQuote(ink: List<InkStroke>): Boolean {
         val wxh = writtenXh()
-        val raw = shiftedInk(ink, scroll)
+        val raw = onSheet(ink)
         val rb = Box.of(raw.flatMap { it.points.vecs() }) ?: return false
         val flow = touchFlow
         val X = docXf().toDouble()
@@ -2793,7 +2836,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val lately = kotlin.math.abs(t0 - letters.maxOf { it.points.last().timeMs }) <= 120_000
             val shownNear = flow?.placed?.firstOrNull { it.key == w.group.key }?.box?.let { p ->
                 val reach = 1.5 * X * w.size
-                rb.maxX > p.minX - reach && rb.minX < p.maxX + reach && rb.maxY - scroll > p.minY - reach && rb.minY - scroll < p.maxY + reach
+                rb.maxX - across > p.minX - reach && rb.minX - across < p.maxX + reach && rb.maxY - scroll > p.minY - reach && rb.minY - scroll < p.maxY + reach
             } == true
             if (!lately && !shownNear) continue
             if (!QuoteMarks.high(raw, letters, wxh)) continue
@@ -2844,7 +2887,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * place your pen was): it joins that word as written, wherever the word shows now.
      */
     private fun attachWhereWritten(ink: List<InkStroke>): Boolean {
-        val raw = shiftedInk(ink, scroll)
+        val raw = onSheet(ink)
         // only words that show near the marks now: where a word was written isn't where it
         // shows once the text has flowed, and a dot shouldn't join a word across the page
         val flow = touchFlow ?: return false
@@ -2908,7 +2951,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Small marks away from every word: they go into the text where they were written, as their own item. */
     private fun placeMarksWhereWritten(ink: List<InkStroke>, b: Box, key: String?, before: Boolean) {
-        val items = Doc.capture(shiftedInk(ink, scroll))
+        val items = Doc.capture(onSheet(ink))
         if (items.isEmpty()) return display()
         val anchor = key?.let { doc.wordByKey(it)?.id }
         val where = when {
@@ -3292,7 +3335,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         return null
     }
 
-    private fun shiftedInk(ink: List<InkStroke>, dy: Float) = ink.map { s -> s.withPoints(s.points.map { it.copy(y = it.y + dy) }) }
+    private fun shiftedInk(ink: List<InkStroke>, dy: Float, dx: Float = 0f) = ink.map { s -> s.withPoints(s.points.map { it.copy(x = it.x + dx, y = it.y + dy) }) }
+    /** From where it is in the view to where it is on the sheet. */
+    private fun onSheet(ink: List<InkStroke>) = shiftedInk(ink, scroll, across)
+    private fun onSheet(b: Box) = Box(b.minX + across, b.minY + scroll, b.maxX + across, b.maxY + scroll)
 
     val hasCaret: Boolean get() = caret != null
     /** Where the cursor stands: its x, and its line's top and bottom (the page's px, as on screen). */
@@ -3326,7 +3372,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Wraps a change to the document so it can be undone and everything downstream refreshes. */
     private fun edit(block: () -> Unit) {
         if (loading != null) return
-        doc = doc.fitted(docXf().toDouble())
+        doc = fit(doc)
         val ahead = redo.toList()
         pushUndo()
         val before = doc
@@ -3572,7 +3618,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             if (flowing.isNotEmpty() && sel.isNotEmpty()) {
                 val rect = RectF(sel[0].box); for (w in sel) { rect.union(w.box.left, w.box.top); rect.union(w.box.right, w.box.bottom) }
                 val X = docXf().toDouble()
-                val x = (rect.left - prefs.docMargin * X) / X
+                val x = (rect.left + across - prefs.docMargin * X) / X
                 val onlyDrawings = flowing.all { it is DocFigure }
                 val y = if (onlyDrawings) ((rect.bottom + scroll) - flowSettings(0.0).top - 2.0 * X) / X
                 else ((rect.top + scroll) + 1.6 * X - flowSettings(0.0).top - 2.0 * X) / X
@@ -3634,7 +3680,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             doc = if (box != null && box.items.map { it.id }.toSet() == ids) doc.moveBox(box.id, box.x + dx / X, box.y + dy / X)
             else {
                 // a block's first baseline sits 2 x-heights below its y; tall letters reach ~1.6 above it
-                val x = ((rect.left + dx) - left) / X
+                val x = ((rect.left + dx + across) - left) / X
                 // a drawing sits on its bottom edge, words on their baseline (tall letters reach ~1.6 above it)
                 val onlyDrawings = items.all { it is DocFigure }
                 val y = if (onlyDrawings) ((rect.bottom + dy + scroll) - flowSettings(0.0).top - 2.0 * X) / X
@@ -3804,7 +3850,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             is DocBox -> Unit
         }
         val waits = heldInk() + pending
-        rub = Rub(shiftedInk(l.strokes.filter { it.id in own }, -scroll) + waits, waits.mapTo(HashSet()) { it.id }, letters)
+        rub = Rub(shiftedInk(l.strokes.filter { it.id in own }, -scroll, -across) + waits, waits.mapTo(HashSet()) { it.id }, letters)
         return true
     }
 
@@ -4202,7 +4248,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val r = rects[findIndex]
             val h = canvas?.view?.height ?: return
             // a third of the way down, if it's not on screen already
-            if (r.top < 0f || r.bottom > h * 0.8f) { scroll += r.centerY() - h / 3f; display() }
+            val aside = inSight(r.left, r.right)
+            if (r.top < 0f || r.bottom > h * 0.8f) { scroll += r.centerY() - h / 3f; display() } else if (aside) display()
         }
     }
 
@@ -4459,7 +4506,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private var movingTable: Long? = null
 
     private fun extraOnScreen(): List<InkStroke> =
-        if (tableExtra.isEmpty()) emptyList() else tableExtra.map { st -> st.withPoints(st.points.map { it.copy(y = it.y - scroll) }) }
+        if (tableExtra.isEmpty()) emptyList() else tableExtra.map { st -> st.withPoints(st.points.map { it.copy(x = it.x - across, y = it.y - scroll) }) }
 
     private fun findTables(l: Laid): List<TableCand> {
         val byId = l.strokes.associateBy { it.id }
@@ -4471,7 +4518,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
     }
 
-    private fun rectOf(b: Box, dy: Float) = RectF(b.minX.toFloat(), b.minY.toFloat() + dy, b.maxX.toFloat(), b.maxY.toFloat() + dy)
+    private fun rectOf(b: Box, dy: Float) = RectF(b.minX.toFloat() - across, b.minY.toFloat() + dy, b.maxX.toFloat() - across, b.maxY.toFloat() + dy)
 
     /** Drawings that look like tables are marked; so is a made table while it is being worked on. */
     private fun refreshTables(l: Laid) {
@@ -4609,7 +4656,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val sideways = kotlin.math.abs(dx) > 1.5f * docXf()
         if (doc.floatOf(id) != null || sideways) {
             if (kotlin.math.abs(dx) < Ui.dp(activity, 4f) && kotlin.math.abs(dy) < Ui.dp(activity, 4f)) return display()
-            floatTableAt(id, own.minX + dx, own.minY + dy + scroll)
+            floatTableAt(id, own.minX + dx + across, own.minY + dy + scroll)
             return
         }
         if (kotlin.math.abs(dy) < Ui.dp(activity, 8f)) return display()
@@ -4658,22 +4705,22 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         fun put(f: () -> Unit) = edit { if (instead.isNotEmpty()) doc = doc.remove(instead); f() }
         val box = Box.of(lines.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return
         val X = docXf().toDouble()
-        val fig = DocFigure(Doc.newId(), shiftedInk(lines, scroll).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }, Wrap.BLOCK)
+        val fig = DocFigure(Doc.newId(), onSheet(lines).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }, Wrap.BLOCK)
         // on paper, away from any box of text: a box of its own, where it was drawn
         val pg = laid?.pages
         // drawn while drawing, or with the text locked or hidden: the lines stay a drawing of their own, where they were drawn
         if (!doc.textWritable() || lines.any { it.tags[Tags.KIND] == Tags.DOODLE }) {
             val s = flowSettings(0.0)
-            val spot = DocWrite.figureSpot(box.copy(minY = box.minY + scroll, maxY = box.maxY + scroll), s.margin * X, s.top, X)
+            val spot = DocWrite.figureSpot(onSheet(box), s.margin * X, s.top, X)
             if (pg != null && doc.meta.page != null) {
-                val (p, x, _) = pg.onPage(box.minX, box.minY + scroll)
+                val (p, x, _) = pg.onPage(box.minX + across, box.minY + scroll)
                 val y = (box.maxY + scroll - pg.breaks.pageTop(p)) / X - 2.0
                 put { doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, box.width / X + 1.0, layer = newBlockLayer()); doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y) }
             } else put { doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer()) }
             return
         }
-        if (pg != null && doc.meta.page != null && pg.frameAt(box.minX, box.minY + scroll, 2.0 * X) == null) {
-            val (p, x, y) = pg.onPage(box.minX, box.minY + scroll)
+        if (pg != null && doc.meta.page != null && pg.frameAt(box.minX + across, box.minY + scroll, 2.0 * X) == null) {
+            val (p, x, y) = pg.onPage(box.minX + across, box.minY + scroll)
             put { doc = doc.addFrame(DocFrame(Doc.newId(), p, x, maxOf(0.0, y), maxOf(8.0, box.width / X + 1.0)), listOf(fig)) }
             return
         }
@@ -4694,7 +4741,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (l.doc !== doc) return emptyList()
         val byId = l.strokes.associateBy { it.id }
         return doc.boxes.flatMap { it.items }.filterIsInstance<DocFigure>().filter { it.imageFile == null && doc.isEditable(it.id) }.mapNotNull { f ->
-            val st = f.strokes.mapNotNull { byId[it.id] }.map { q -> q.withPoints(q.points.map { it.copy(y = it.y - scroll) }) }
+            val st = f.strokes.mapNotNull { byId[it.id] }.map { q -> q.withPoints(q.points.map { it.copy(x = it.x - across, y = it.y - scroll) }) }
             if (st.size == f.strokes.size && st.all { Tables.lineLike(it, xh) }) f.id to st else null
         }
     }
@@ -4716,7 +4763,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun tableAt(x: Float, y: Float): Pair<Long, Int>? = cellAtScreen(x.toDouble(), y.toDouble())
     fun candidateAt(x: Float, y: Float): TableCand? {
         val X = docXf().toDouble()
-        return tableCands.firstOrNull { it.grid.box.expand(0.5 * X).contains(dev.voidfemme.hone.core.Vec(x.toDouble(), y.toDouble() + scroll)) }
+        return tableCands.firstOrNull { it.grid.box.expand(0.5 * X).contains(dev.voidfemme.hone.core.Vec(x.toDouble() + across, y.toDouble() + scroll)) }
     }
     /** Where drawing [c], which looks like a table, is on the page, px. */
     fun candidateRect(c: TableCand): RectF = rectOf(c.grid.box, -scroll)
@@ -4771,7 +4818,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The table beside the text where it is now, or back in the text. */
     fun floatTable(id: Long, on: Boolean) {
         val g = lastFlow?.tables?.get(id)
-        if (on) { if (g != null) floatTableAt(id, g.box.minX, g.box.minY + scroll) }
+        if (on) { if (g != null) floatTableAt(id, g.box.minX + across, g.box.minY + scroll) }
         else { val at = paragraphBelow(g?.box?.minY?.plus(scroll), id); edit { doc = doc.sinkTable(id, at) } }
     }
 
@@ -4806,7 +4853,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (ink.isEmpty()) return display()
         val size = (doc.find(ids.firstOrNull { doc.find(it) != null } ?: 0L) as? DocWord)?.size ?: 1.0
         // the new words keep the old ones' link, marks and heading
-        val items = doc.styledLike(ids, Doc.capture(shiftedInk(ink, scroll)).map { if (it is DocWord) it.copy(size = size) else it })
+        val items = doc.styledLike(ids, Doc.capture(onSheet(ink)).map { if (it is DocWord) it.copy(size = size) else it })
         edit { doc = doc.replace(ids, items) }
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1200) }
     }
@@ -4907,7 +4954,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val into = doc.boxOf(figs[0].id)?.let { doc.layerOf(it.id) } ?: newBlockLayer()
         val (rest, joined) = doc.withJoined(figs.map { it.id }, shown) ?: return say("Those can't be joined (pictures stay as they are)")
         // on screen to the document's coordinates (the page may be scrolled)
-        val u = JoinDrawings.union(shown.values.toList()).let { it.copy(minY = it.minY + scroll, maxY = it.maxY + scroll) }
+        val u = JoinDrawings.union(shown.values.toList()).let { onSheet(it) }
         val pg = laid?.pages
         edit {
             if (pg != null && doc.meta.page != null) {
@@ -4946,14 +4993,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 d = d.insert(Where.End, listOf(part))
                 if (pg != null && d.meta.page != null) {
                     val X = pg.xHeight
-                    val (p, x, _) = pg.onPage(b.minX, b.minY + scroll)
+                    val (p, x, _) = pg.onPage(b.minX + across, b.minY + scroll)
                     val y = (b.maxY + scroll - pg.breaks.pageTop(p)) / X - 2.0
                     d = d.place(setOf(part.id), x, y, b.width / X + 1.0, wrapText, layer = into)
                     d = d.moveBoxTo(d.boxes.last().id, p, x, y)
                 } else {
                     val s = flowSettings(0.0)
                     val X = docXf().toDouble()
-                    val spot = DocWrite.figureSpot(b.copy(minY = b.minY + scroll, maxY = b.maxY + scroll), s.margin * X, s.top, X)
+                    val spot = DocWrite.figureSpot(onSheet(b), s.margin * X, s.top, X)
                     d = d.place(setOf(part.id), spot.x, spot.y, spot.width, wrapText, layer = into)
                 }
             }
@@ -5036,6 +5083,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val next = ws.drop(after + 1).firstOrNull { unknown(it) } ?: ws.take(maxOf(0, after + 1)).firstOrNull { unknown(it) } ?: return null
         lastFlow?.placed?.firstOrNull { it.key == next.group.key }?.let { p ->
             val h = canvas?.view?.height ?: 0
+            if (inSight(p.box.minX.toFloat(), p.box.maxX.toFloat())) display()
             if (p.box.minY < 0 || p.box.maxY > h * 0.8) { scroll += (p.box.minY - h / 3.0).toFloat(); display() }
         }
         wordLayer.selected = setOf(next.group.key)
@@ -5140,7 +5188,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** A new document called [title] (if any), opened; [followBack] returns here. Returns its id. */
     fun openNew(title: String, followFrom: Boolean = true): String {
         val id = makeDoc(title)
-        if (followFrom) { trail.add(doc.id to scroll); stateChanged() }
+        if (followFrom) { trail.add(doc.id to scroll / zoom); stateChanged() }
         openDoc(id)
         return id
     }
@@ -5244,7 +5292,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         returns = 0
         cleaned = null
         cleanedFor = null
-        scroll = 0f
+        scroll = 0f; across = 0f; zoom = 1f
         wordLayer.selected = emptySet()
         stateChanged()
         display()
@@ -5330,7 +5378,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         replay?.let { handler.removeCallbacks(it); replay = null; docInk.visibility = View.VISIBLE; display(); return }
         val dy = -scroll
         val strokes = laid?.strokes.orEmpty().filter { it.points.isNotEmpty() }.sortedBy { it.points.first().timeMs }
-            .map { s -> s.withPoints(s.points.map { it.copy(y = it.y + dy) }) }
+            .map { s -> s.withPoints(s.points.map { it.copy(x = it.x - across, y = it.y + dy) }) }
         docInk.visibility = View.INVISIBLE
         if (strokes.isEmpty()) return
         val starts = LongArray(strokes.size)
@@ -5380,7 +5428,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun openRoot() {
         val root = rootId(docIds())
         if (root == doc.id) return
-        trail.add(doc.id to scroll)
+        trail.add(doc.id to scroll / zoom)
         openDoc(root)
     }
 
@@ -5506,6 +5554,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         private var inkClip: InkClip? = null
         /** A deleted document is kept this long. */
         const val KEPT_DAYS = 30
+        /** The zoom's ends, and how near to fitting the width is taken for it. */
+        const val ZOOM_LEAST = 0.4f
+        const val ZOOM_MOST = 6f
+        private val ZOOM_FITS = 0.93f..1.08f
         /** Most ink points kept in [recent] for documents other than the one just cleaned. */
         private const val RECENT_POINTS = 300_000
         /** The inks and highlights on offer (null: the theme's ink, no highlight), and the marks words can be wrapped in. */

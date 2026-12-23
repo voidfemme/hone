@@ -40,7 +40,7 @@ class DocInkView(context: Context) : View(context) {
         val gen get() = ink.gen
         val hidden get() = ink.hidden
         /** The same, with only [hidden] left out. */
-        fun hiding(gen: Int, hidden: Set<Long>) = Content(PageInk.Content(gen, ink.strokes, ink.tops, ink.bottoms, ink.faded, hidden, ink.width), shapes)
+        fun hiding(gen: Int, hidden: Set<Long>) = Content(PageInk.Content(gen, ink.strokes, ink.tops, ink.bottoms, ink.faded, hidden, ink.width, ink.zoom, ink.across), shapes)
     }
     /** A highlight, heading band or link mark: a line from (x0, y0) to (x1, y1), [w] thick (document px). */
     private class Shape(val kind: String, val x0: Float, val y0: Float, val x1: Float, val y1: Float, val w: Float, val color: Int?, val level: Int, val id: Long,
@@ -69,7 +69,7 @@ class DocInkView(context: Context) : View(context) {
     private val painter = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(),
         { r -> Thread(r, "ink-paint").apply { priority = Thread.NORM_PRIORITY } }, ThreadPoolExecutor.DiscardPolicy())
     private val main = Handler(Looper.getMainLooper())
-    private val next = AtomicReference<Pair<Content, Float>?>(null)
+    private val next = AtomicReference<Triple<Content, Float, Float>?>(null)
     @Volatile private var content: Content? = null
     private var painted: PageInk.Painted? = null
     /** What [painted] took the place of: its memory is used again once the screen has moved on from it. */
@@ -77,6 +77,7 @@ class DocInkView(context: Context) : View(context) {
     private val pageInk = PageInk()
     private var gen = 0
     private var scroll = 0f
+    private var across = 0f
     private var painting = false
 
     /** Called (screen thread) once the ink of layout [gen] is on screen. */
@@ -163,12 +164,12 @@ class DocInkView(context: Context) : View(context) {
 
     /** New ink (a new layout). Returns its number, for [onShown]. [moves]: words to glide into place. */
     fun setContent(strokes: List<InkStroke>, tops: FloatArray, bottoms: FloatArray, faded: Set<Long>, hidden: Set<Long>,
-                   moves: List<Move> = emptyList(), ms: Long = 260): Int {
+                   moves: List<Move> = emptyList(), ms: Long = 260, zoom: Float = 1f, across: Float = 0f): Int {
         gen++
         val m = if (moves.isEmpty()) null else Motion(moves, moves.flatMapTo(HashSet()) { mv -> mv.strokes.map { it.id } }, ms, gen)
         // a new layout ends any glide still going (its words are painted where they now are)
         motion = m
-        content = Content(PageInk.Content(gen, strokes, tops, bottoms, faded, hidden + (m?.ids ?: emptySet()), Ui.dp(context, 1f)), shapesOf(strokes))
+        content = Content(PageInk.Content(gen, strokes, tops, bottoms, faded, hidden + (m?.ids ?: emptySet()), Ui.dp(context, 1f), zoom, across), shapesOf(strokes))
         paint()
         if (m != null) invalidate()
         return gen
@@ -227,12 +228,12 @@ class DocInkView(context: Context) : View(context) {
         if (shownGen >= m.releaseGen) { motion = null; invalidate() } else postInvalidateOnAnimation()
     }
 
-    fun setScroll(s: Float) {
-        scroll = s
+    fun setScroll(s: Float, x: Float) {
+        scroll = s; across = x
         val p = painted
         val h = height.toFloat()
         // painted far enough around the screen: just slide; well before the edge of it: paint more
-        if (p == null || !p.covers(s, h)) paint()
+        if (p == null || !p.covers(x, s, width.toFloat(), h)) paint()
         invalidate()
     }
 
@@ -240,7 +241,7 @@ class DocInkView(context: Context) : View(context) {
     private fun paint() {
         val c = content ?: return
         if (width <= 0 || height <= 0) { post { paint() }; return }
-        next.set(c to scroll)
+        next.set(Triple(c, across, scroll))
         if (painting) return
         painting = true
         val w = width
@@ -249,9 +250,9 @@ class DocInkView(context: Context) : View(context) {
             override fun run() {
                 val job = next.getAndSet(null)
                 if (job == null) { main.post { painting = false; if (next.get() != null) paint() }; return }
-                val (ct, s) = job
+                val (ct, x, s) = job
                 val result = Perf.span("paint_ink", cause = null) { span ->
-                    pageInk.paint(ct.ink, s, w, h, Ui.theme).also {
+                    pageInk.paint(ct.ink, x, s, w, h, Ui.theme).also {
                         // [painted]: how much of the page was painted again, percent
                         span?.put("strokes", ct.ink.strokes.size); span?.put("painted", (it.share * 100).toInt())
                     }
@@ -273,6 +274,7 @@ class DocInkView(context: Context) : View(context) {
         val t = Ui.theme
         if (sheets.isNotEmpty()) drawSheets(canvas, t)
         ruled?.let { drawRuled(canvas, it, t) }
+        canvas.save(); canvas.translate(-across, 0f)
         val c = content
         // highlights and heading bands behind the ink
         if (c != null) for (s in c.shapes) {
@@ -286,10 +288,13 @@ class DocInkView(context: Context) : View(context) {
         }
         val p = painted
         if (p != null) {
-            val y = p.top - scroll
-            canvas.drawBitmap(p.ink, 0f, y, inkPaint)
-            p.doodle?.let { canvas.drawBitmap(it, 0f, y, doodlePaint) }
-            p.colour?.let { canvas.drawBitmap(it, 0f, y, colourPaint) }
+            // painted at another zoom: it stands in, larger or smaller, until the new one is ready
+            val k = (c?.ink?.zoom ?: p.zoom) / p.zoom
+            canvas.save(); canvas.translate(0f, -scroll); canvas.scale(k, k)
+            canvas.drawBitmap(p.ink, p.left, p.top, inkPaint)
+            p.doodle?.let { canvas.drawBitmap(it, p.left, p.top, doodlePaint) }
+            p.colour?.let { canvas.drawBitmap(it, p.left, p.top, colourPaint) }
+            canvas.restore()
             // by the next frame this one has been handed over, so nothing shows the masks before these any more
             retiring?.let { old -> retiring = null; if (canvas.isHardwareAccelerated) postOnAnimation { pageInk.recycle(old) } }
         }
@@ -319,6 +324,7 @@ class DocInkView(context: Context) : View(context) {
             canvas.drawLine(s.x0, s.y0 - scroll, s.x1, s.y1 - scroll, shapePaint)
         }
         shapePaint.pathEffect = null
+        canvas.restore()
     }
 
     /** The sheets of paper: a faint wash off the paper, a fine rule round each sheet, the marked box's outline. */
@@ -329,7 +335,8 @@ class DocInkView(context: Context) : View(context) {
         val w = width.toFloat(); val h = height.toFloat()
         // the wash: everything but the sheets on screen, as bands between them
         var y = 0f
-        for (r in sheets) {
+        for (r0 in sheets) {
+            val r = RectF(r0.left - across, r0.top, r0.right - across, r0.bottom)
             val top = r.top - scroll; val bottom = r.bottom - scroll
             if (bottom < 0f) { y = maxOf(y, bottom); continue }
             if (top > h) break
@@ -344,13 +351,13 @@ class DocInkView(context: Context) : View(context) {
         shapePaint.color = HexColor.withAlpha(t.text, 0x66)
         for (r in sheets) {
             if (r.bottom - scroll < 0f || r.top - scroll > h) continue
-            canvas.drawRect(r.left, r.top - scroll, r.right, r.bottom - scroll, shapePaint)
+            canvas.drawRect(r.left - across, r.top - scroll, r.right - across, r.bottom - scroll, shapePaint)
         }
         frameMark?.let { r ->
             shapePaint.strokeWidth = maxOf(1f, Ui.dp(context, 1f))
             shapePaint.color = HexColor.withAlpha(t.text, 0x30)
             shapePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(Ui.dp(context, 4f), Ui.dp(context, 4f)), 0f)
-            canvas.drawRect(r.left, r.top - scroll, r.right, r.bottom - scroll, shapePaint)
+            canvas.drawRect(r.left - across, r.top - scroll, r.right - across, r.bottom - scroll, shapePaint)
             shapePaint.pathEffect = null
         }
         shapePaint.style = Paint.Style.STROKE
@@ -368,7 +375,8 @@ class DocInkView(context: Context) : View(context) {
         // grid mode: squares all over the page, like a grid notebook's: upright lines a cell
         // apart from the margin, level ones a cell apart through the first line of writing
         if (r.cell > 1f) {
-            var x = r.left
+            var x = r.left - across
+            while (x < 0f) x += r.cell
             while (x > r.cell) x -= r.cell
             while (x < width) { canvas.drawLine(x, 0f, x, height.toFloat(), shapePaint); x += r.cell }
             val first = r.baselines.firstOrNull() ?: (r.step * 2)

@@ -22,7 +22,7 @@ Create it in `onCreate`, call `open()` once the views are laid out, and pass on 
 What to call, by subject. The file is in the same order:
 
 - Settings, letter size, theme: `set`, `get`, `letterSize`, `setGrid`, `setTheme`, `setNight`, and `Settings.all` (every setting: key, what it does, the values it takes)
-- Drawings' sizes: `DocFigure.scale` is true at `DocMeta.drawnAt`, and `Doc.fitted` (`DrawingSize.kt`) makes them right for the letter size before every layout, export and edit
+- Zoom: `HonePage.zoom` multiplies the letter size and the sheet's width together, so the layout is the same at any zoom. `scrolled` and `scrolledAcross` are the view's corner on the sheet; `onSheet` goes from the view's px to the sheet's. Drawings' places are in letter heights and their sizes against their own ink: `Doc.fitted` (`DrawingSize.kt`) keeps both right, before every layout and edit, whether the zoom or the text size changed (`DocMeta.drawnAt` says what they were right at)
 - Placed controls: `placeControl`, `bindControl`, `moveControlBy`, `stretchControl`, `controlAt`, `setControlKind`, `nameControl`, `setControlRange`
 - The instrument: `setCaliperWidth`, `caliperWidth`, `pasteUnderLegs`, `pickUnderLegs`, `foldAway`, `setSpeed`, `snapping`
 - The other experiments: `Trials.kt` holds the switches and connects each to a hook that is null or false while it is off. `Machines.kt` and `Machine.kt` fold chains and turn ink into them, `Linkage.kt` is rods, `Track.kt` and `Curves.kt` are lines as rails, `Moves.kt` is undo, `Feels.kt` the clicks, `LooseCursor.kt` the cursor, drawn as `CursorFigure.kt` says. Branches and straight tracks are inside `PivotChain.kt` (`branches`, `racks`)
