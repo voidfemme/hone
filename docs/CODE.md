@@ -24,6 +24,7 @@ What to call, by subject. The file is in the same order:
 - Settings, letter size, theme: `set`, `get`, `letterSize`, `setGrid`, `setTheme`, `setNight`, and `Settings.all` (every setting: key, what it does, the values it takes)
 - Placed controls: `placeControl`, `bindControl`, `moveControlBy`, `stretchControl`, `controlAt`, `setControlKind`, `nameControl`, `setControlRange`
 - The instrument: `setCaliperWidth`, `caliperWidth`, `pasteUnderLegs`, `pickUnderLegs`, `foldAway`, `setSpeed`, `snapping`
+- Reading construction (an experiment): `construction`, `constructionAt`, `readKey`, `keepRead`, `inkRead`, `resizeRead`, `keptShown`; the kept lines are `Doc.kept`
 - Constructions: `startChapter`, `chapter`, `endChapter`
 - Writing: `setMode`, `compose` / `putIn`, `putInWriting`, `requestRead`, `toggleClean`, `toggleLetters`, `peek`, `showText`
 - Caret and typing: `placeCaret`, `nudgeCaret`, `caretAtEnd`, `paragraphBreak`, `deleteAtCaret`, `typeIn`, `key`, `typeFont`, `refont`
@@ -51,7 +52,7 @@ Beside `HonePage`:
 
 ## Rules of the code
 
-- Don't edit the apparatus or the pivots (`docs/BRIEF.md` lists the files).
+- The apparatus and the pivots are edited only where an experiment needs to connect, and their tests never (`docs/BRIEF.md` lists the files).
 - Everything slow goes through `Engine.run` or `DocIo.run`. Never read a document or touch the letter collections on the screen thread.
 - Colours and type come from `Ui.theme` and `Ui`, never written into a view.
 - Change a document through `HonePage`. Its operations handle undo, saving and locked layers. If you need one that is missing, add it there, in the same way as its neighbours.

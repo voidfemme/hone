@@ -334,6 +334,8 @@ data class Doc(
     val frames: List<DocFrame> = emptyList(),
     /** Sliders, switches and the like placed on the page (Controls.kt). */
     val controls: List<DocControl> = emptyList(),
+    /** Lines of construction kept with it: measured and settled on, never ink (Locus.kt). */
+    val kept: List<KeptLine> = emptyList(),
 ) {
 
     /** Every word and drawing: the flow in reading order, then free blocks' contents. */

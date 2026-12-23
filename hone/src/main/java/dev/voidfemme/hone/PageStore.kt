@@ -238,6 +238,7 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
             },
             // sliders, switches and the like placed on it
             dev.voidfemme.hone.core.ControlCodec.decode(if (root.isNull("controls")) null else root.optString("controls", "")),
+            dev.voidfemme.hone.core.KeptLines.decode(if (root.isNull("kept")) null else root.optString("kept", "")),
         ).withLayersNormalized()
             .let { d -> dev.voidfemme.hone.core.TypedText.refresh(d) { FontGlyphs.source(it) } }
     }
@@ -306,6 +307,8 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
             }
             // sliders, switches and the like placed on it (one a line)
             if (doc.controls.isNotEmpty()) { sb.append(",\"controls\":"); str(sb, dev.voidfemme.hone.core.ControlCodec.encode(doc.controls)) }
+            // construction lines kept with it (absent: none)
+            if (doc.kept.isNotEmpty()) { sb.append(",\"kept\":"); str(sb, dev.voidfemme.hone.core.KeptLines.encode(doc.kept)) }
             // what you've said about it: title, tags, notes
             val m = doc.meta
             sb.append(",\"meta\":{\"title\":"); str(sb, m.title)

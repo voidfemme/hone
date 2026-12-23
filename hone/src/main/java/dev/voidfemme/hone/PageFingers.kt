@@ -195,6 +195,10 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
             page.linkAt(w.key)?.let { page.openLink(it); return }
         }
         if (page.selectedControl != null) { page.selectedControl = null; return }
+        // a line of construction under the finger is read; a tap beside it ends that. A word right under it comes first.
+        val near = if (w == null || w.box.contains(x, y).not()) page.constructionAt(x, y) else page.constructionAt(x, y, 4f)
+        if (near != null) { page.selection = emptySet(); page.readKey = near.key; return }
+        if (page.readKey != null) { page.readKey = null; return }
         // lines that look like a table: a tap on them asks whether to make it one; beside them, not
         if (page.tableEdit != null || page.tableAdding != null) { page.endTableEdit(); return }
         if (w == null || page.document.figureByKey(w.key) != null) page.candidateAt(x, y)?.let { c -> page.selection = emptySet(); page.openTable(c); return }

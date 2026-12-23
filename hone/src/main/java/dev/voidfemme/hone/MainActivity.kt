@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
     private var feel: Feel? = null
     private val keys by lazy { TextKeys(page, ::refresh) }
     private val back = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else page.selection = emptySet() }
+        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.readKey != null) page.readKey = null else page.selection = emptySet() }
     }
 
     /** What the pen does. */
@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var guide: Guide
     private lateinit var words: FigureWords
     private lateinit var handles: Handles
+    private lateinit var reading: ReadLayer
     private lateinit var frame: ControlFrame
     private lateinit var large: WriteLarge
     private lateinit var finder: FindBar
@@ -68,6 +69,8 @@ class MainActivity : ComponentActivity() {
         shell = Shell(this, page)
         feel = Feel(this, shell)
         fingers = PageFingers(this, page)
+        reading = ReadLayer(this, page) { if (::blades.isInitialized) { blades.moved(); blade.follow() } }
+        page.surface.addView(reading, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(fingers, FrameLayout.LayoutParams(-1, -1))
         handles = Handles(this, page) { shell.strip.say(it) }
         page.surface.addView(handles, FrameLayout.LayoutParams(-1, -1))
@@ -168,7 +171,7 @@ class MainActivity : ComponentActivity() {
             val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             c.setSystemBarsAppearance(if (light) bars else 0, bars)
         }
-        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null
+        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.readKey != null
         shell.refresh()
         blades.update()
         fingers.still = page.chapter != null
@@ -201,7 +204,7 @@ class MainActivity : ComponentActivity() {
         if (!::drawer.isInitialized) return
         undo.quiet = !page.canUndo; redo.quiet = !page.canRedo
         if (titled !== page.document) { titled = page.document; shell.strip.title.text = page.title() }
-        blades.moved(); handle(); frame.put(page.selectedControl?.takeIf { drawer.shows == null })
+        reading.update(); blades.moved(); handle(); frame.put(page.selectedControl?.takeIf { drawer.shows == null })
         if (page.chapter != null && wordsAt != page.scrolled) { wordsAt = page.scrolled; words.update() }
         shell.invalidate()
     }
@@ -223,7 +226,7 @@ class MainActivity : ComponentActivity() {
         override fun speedTapped(p: dev.voidfemme.hone.core.apparatus.ChainPivot) { drawer.close(); blades.askSpeed(p) }
         override fun unboundTapped(control: Long) { page.selectedControl = control; blade.open("sets") }
         override fun foldedTapped() { say("Drag the apparatus onto the page.") }
-        override fun strokeDone() { page.selectedControl?.let { page.selectedControl = null }; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
+        override fun strokeDone() { page.selectedControl?.let { page.selectedControl = null }; page.readKey = null; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {

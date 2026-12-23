@@ -71,6 +71,9 @@ import dev.voidfemme.hone.core.addLayer
 import dev.voidfemme.hone.core.apparatus.Calipers
 import dev.voidfemme.hone.core.apparatus.ChainPivot
 import dev.voidfemme.hone.core.apparatus.LengthUnit
+import dev.voidfemme.hone.core.KeptLine
+import dev.voidfemme.hone.core.Loci
+import dev.voidfemme.hone.core.Locus
 import dev.voidfemme.hone.core.apparatus.LineSnapper
 import dev.voidfemme.hone.core.apparatus.Speed
 import dev.voidfemme.hone.core.apparatus.Vec2
@@ -865,16 +868,19 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * in the page's own px, and [points], the places worth aiming at (crossings, loose ends and
      * the middles of circles).
      */
-    private class PageLines(val ink: List<InkStroke>) {
+    private class PageLines(val ink: List<InkStroke>, kept: List<Locus> = emptyList()) {
         private val xy = ink.map { s -> FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } }
-        val snapper = LineSnapper(xy)
+        val snapper = LineSnapper(xy + kept.map { it.xy() })
         val drawing by lazy(LazyThreadSafetyMode.NONE) { Drawing.read(xy) }
-        val points by lazy(LazyThreadSafetyMode.NONE) { snapper.places + drawing.middles }
+        /** As [drawing], with the kept lines: what the ring settles on. The chapters count only ink. */
+        val aims by lazy(LazyThreadSafetyMode.NONE) { if (kept.isEmpty()) drawing else Drawing(drawing.circles + kept.filterIsInstance<Locus.Circle>().map { Drawing.Circle(it.c, it.r, 1f) }, drawing.lines, drawing.count) }
+        val points by lazy(LazyThreadSafetyMode.NONE) { snapper.places + aims.middles }
     }
 
     private var pageLines: PageLines? = null
     /** What [pageLines] was last checked against: the layout, and the lines still waiting to join it. */
     private var pageLinesFor: Laid? = null
+    private var pageLinesKept: List<KeptLine> = emptyList()
     private var pageLinesWaiting: List<InkStroke> = emptyList()
 
     /**
@@ -885,8 +891,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val l = laid ?: return null
         val waiting = if (pending.isEmpty() && awaiting.isEmpty()) emptyList() else (awaiting + pending).filter { it.points.size >= 2 && it.tags[Tags.KIND] == Tags.DOODLE }
         val same = waiting.size == pageLinesWaiting.size && waiting.indices.all { waiting[it] === pageLinesWaiting[it] }
-        pageLines?.let { if (pageLinesFor === l && same) return it }
-        pageLinesFor = l
+        val kept = keptShown; val sameKept = kept === pageLinesKept
+        val before = pageLinesFor
+        pageLines?.let { if (before === l && same && sameKept) return it }
+        pageLinesFor = l; pageLinesKept = kept
         pageLinesWaiting = waiting
         val ink = ArrayList<InkStroke>()
         for (s in l.strokes) {
@@ -901,8 +909,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
         val was = pageLines
-        if (was != null && waiting.isEmpty() && ink.size == was.ink.size && ink.indices.all { ink[it].points === was.ink[it].points }) return was
-        return PageLines(ink).also { pageLines = it }
+        if (was != null && kept.isEmpty() && sameKept && waiting.isEmpty() && ink.size == was.ink.size && ink.indices.all { ink[it].points === was.ink[it].points }) return was
+        return PageLines(ink, kept.map { onPaper(it, l) }).also { pageLines = it }
     }
 
     /**
@@ -916,7 +924,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // the ink is drawn at its page position less the scroll
         val o = rectIn(docInk)
         val x = at.x - o.left; val y = at.y - o.top + scroll
-        val s = lines.drawing.settle(Vec2(x, y), r, lines.snapper.snap(x, y, r)) ?: return null
+        val s = lines.aims.settle(Vec2(x, y), r, lines.snapper.snap(x, y, r)) ?: return null
         return LineSnapper.Snap(s.x + o.left, s.y - scroll + o.top, s.kind)
     }
 
@@ -946,6 +954,86 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     var snapping: Boolean
         get() = prefs.snapping
         set(on) { set("snapping", if (on) "on" else "off"); host.changed() }
+
+    // ---------- reading and keeping construction (an experiment: the setting "read-construction") ----------
+
+    /** The kept lines, while the experiment is on and they are shown. */
+    val keptShown: List<KeptLine> get() = if (prefs.readConstruction && prefs.showConstruction) doc.kept else emptyList()
+
+    /** The corner kept lines on sheet [page] are placed from, in the document's px. */
+    private fun keptCorner(page: Int, l: Laid): Vec2 = l.pages?.let { Vec2(it.sheetLeft.toFloat(), it.breaks.pageTop(page).toFloat()) }
+        ?: l.settings.let { Vec2((it.originX + it.margin * it.xHeight).toFloat(), (it.originY + it.top).toFloat()) }
+
+    private fun onPaper(k: KeptLine, l: Laid): Locus { val x = l.settings.xHeight.toFloat(); return k.locus.placed(keptCorner(k.page, l) / x, x) }
+
+    /** A kept line's scale, px to a letter height, and where its corner is on the page now, the page's px. Null while there is no layout. */
+    fun keptPlace(k: KeptLine): Pair<Float, Vec2>? { val l = laid ?: return null; return l.settings.xHeight.toFloat() to keptCorner(k.page, l) - Vec2(0f, scroll) }
+
+    /** Every line of construction there is to read, where it is now, in the apparatus's dp: the instruments' own, then the kept ones. */
+    fun construction(): List<Loci.Found> {
+        if (!prefs.readConstruction) return emptyList()
+        val out = ArrayList(Loci.of(apparatus.engine, pivots.chain))
+        val l = laid ?: return out
+        val o = rectIn(docInk); val d = activity.resources.displayMetrics.density
+        for (k in keptShown) out += Loci.Found("kept ${k.id}", "construction line", onPaper(k, l).placed(Vec2(o.left, o.top - scroll), 1 / d))
+        return out
+    }
+
+    /** The line being read ([Loci.Found.key]), or null. */
+    var readKey: String? = null
+        set(v) { if (v != field) { field = v; stateChanged() } }
+    /** The line being read, as it is now; null when none is, or it has gone. */
+    fun read(): Loci.Found? = readKey?.let { k -> construction().firstOrNull { it.key == k } }
+    /** The kept line being read, if that is what it is. */
+    fun readKept(): KeptLine? = readKey?.removePrefix("kept ")?.toLongOrNull()?.let { id -> doc.kept.firstOrNull { it.id == id } }
+
+    /** The line of construction nearest ([x], [y]), the page's px, within [reach] dp of it. */
+    fun constructionAt(x: Float, y: Float, reach: Float = 14f): Loci.Found? {
+        val o = rectIn(wordLayer); val d = activity.resources.displayMetrics.density; val p = Vec2((x + o.left) / d, (y + o.top) / d)
+        return construction().map { it to it.locus.distance(p) }.filter { it.second <= reach }.minByOrNull { it.second }?.first
+    }
+
+    /** What is read stays with the page as a line of construction: nothing is drawn. */
+    fun keepRead() {
+        val f = read() ?: return
+        val l = laid ?: return
+        if (f.key.startsWith("kept ")) return
+        val o = rectIn(docInk); val d = activity.resources.displayMetrics.density; val x = l.settings.xHeight.toFloat()
+        val px = f.locus.placed(Vec2(-o.left / d, (scroll - o.top) / d), d)
+        val page = l.pages?.onPage(px.anchor.x.toDouble(), px.anchor.y.toDouble())?.first ?: 0
+        val k = KeptLine(Doc.newId(), page, px.placed(keptCorner(page, l) * -1f, 1 / x))
+        val before = doc
+        edit { doc = doc.copy(kept = doc.kept + k) }
+        if (doc === before) return
+        if (!prefs.showConstruction) set("show-construction", "on")
+        readKey = "kept ${k.id}"
+    }
+
+    /** What is read, drawn in ink exactly, as far as the page goes. One undo takes it back. */
+    fun inkRead() {
+        val f = read() ?: return
+        val r = rectIn(penFrame); val d = activity.resources.displayMetrics.density
+        val parts = dev.voidfemme.hone.core.apparatus.PageCut.cut(f.locus.points(1.5f, 0.02), r.left / d, r.top / d, r.right / d, r.bottom / d, PivotLayer.PIECE)
+        if (parts.isEmpty()) return say("None of it is on the page as it stands.")
+        apparatusLines(parts.map { p -> p.map { android.graphics.PointF(it.x * d, it.y * d) } })
+    }
+
+    /** The kept circle being read given another radius, or the line another length (from the end it began at). False when [text] isn't a length, or it has neither. */
+    fun resizeRead(text: String): Boolean {
+        val k = readKept() ?: return false
+        val l = laid ?: return false
+        val v = (Calipers.toPx(Calipers.parse(text, caliperUnit) ?: return false, mmPerPx()) / l.settings.xHeight).toFloat()
+        val now = when (val s = k.locus) {
+            is Locus.Circle -> s.copy(r = v)
+            is Locus.Line -> s.copy(b = s.a + (s.b - s.a).normalized() * v)
+            else -> return false
+        }
+        edit { doc = doc.copy(kept = doc.kept.map { if (it.id == k.id) it.copy(locus = now) else it }) }
+        return true
+    }
+
+    fun removeRead() { val k = readKept() ?: return; edit { doc = doc.copy(kept = doc.kept.filter { it.id != k.id }) }; readKey = null }
+    fun removeAllKept() { if (doc.kept.isNotEmpty()) edit { doc = doc.copy(kept = emptyList()) } }
 
     // ---------- construction chapters ----------
 
@@ -1019,6 +1107,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private var caliperLinesFor: Laid? = null
+    private var caliperKept: List<KeptLine> = emptyList()
     private var caliperPicked: Set<String> = emptySet()
     private var caliperLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
     private var caliperCurves: List<dev.voidfemme.hone.core.apparatus.CurveGuide> = emptyList()
@@ -1032,7 +1121,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val l = laid ?: return null
         if (dragOffset != null) return null
         val picked = wordLayer.selected
-        if (caliperLinesFor !== l || caliperPicked != picked) {
+        val kept = keptShown
+        if (caliperLinesFor !== l || caliperPicked != picked || caliperKept !== kept) {
+            caliperKept = kept
             caliperLinesFor = l
             caliperPicked = picked.toSet()
             val ids = if (picked.isEmpty()) emptySet() else selectedStrokeIds()
@@ -1049,6 +1140,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 if (kind == Tags.PICTURE) for (k in 0 until s.points.size - 1) lines += xy.copyOfRange(2 * k, 2 * k + 4) else lines += xy
                 if (mine) curves += xy
             }
+            kept.mapTo(lines) { onPaper(it, l).xy() }
             caliperLines = dev.voidfemme.hone.core.apparatus.LineSnapper(lines)
             caliperCurves = dev.voidfemme.hone.core.apparatus.CurveGuide.of(curves)
         }

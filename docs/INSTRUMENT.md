@@ -1,6 +1,6 @@
 # The apparatus and pivots: a review, and experiments
 
-From reading the code and running its tests, not from holding it. Nothing in the protected files has been changed. No experiment has been built yet.
+From reading the code and running its tests, not from holding it. Nothing in the instrument's own files has been changed for an experiment. Built so far: reading and keeping construction (below), off until it is turned on.
 
 ## What is strong
 - **One rule of the hand.** Finger moves, pen draws. It needs no tool switching and should stay untouched.
@@ -40,6 +40,14 @@ Same shapes, same look. Each has its own switch in **tools, experiments**, all o
 7. **Matching reaches.** While you pull a triangle it clicks when its reach equals another circle's, or half or double it. Small, and probably the most useful for daily drafting.
 
 ## Looking at construction without making ink
+**Built. Turn it on in tools, width, experiments: "read construction".** `Loci.kt` reads the lines out of the instruments and only looks, so no file of theirs changed. `Locus.kt` holds the geometry, `Reading.kt` the layer and the keys.
+- A tap on a line within 14 dp reads it: a pivot's circle, the apparatus's circle or track, the line between the calipers' legs, the curve a chain or a string draws, or a kept line. A word right under the finger, and the instruments' own parts, come first.
+- What is read is red, with a cross where it meets other construction. Its measures follow the part as it moves. A tap elsewhere, or a pen stroke, ends the reading.
+- **measures**: everything about it, in px, mm, cm or in. **keep**, **ink it**; on a kept line also **change** (a circle's radius, a line's length), **hide all** and **take away**.
+- It counts where construction meets construction, not where it crosses ink. The gears' speed rings can't be read.
+- Kept lines hold still on the page and undo like anything else. The chapters out of Euclid count only ink, so a kept line never does a step.
+
+As first planned:
 - Every circle, track, gear curve, string and caliper line can be **touched with a finger to read it**: radius, length round, angle, centre, and where it crosses others. Nothing is drawn.
 - From that reading: **keep** leaves it as a construction line; **ink it** turns it into real ink, exactly.
 - Construction lines are thin, grey and dashed, so they don't rely on colour. They sit on their own layer, are saved with the page, and instruments settle on them. They are hidden in one press, and are left out of exports, search and handwriting reading.

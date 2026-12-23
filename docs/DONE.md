@@ -149,6 +149,11 @@ The apparatus and the pivots come off the rail and go back to it (`RailTest.theI
 
 After Android has ended and reopened Hone: the page, ink still on its way in, the colours and the way back are all there. Turned sideways and back, and with the keyboard up and down: `AgainTest`.
 
+## Experiments, each off until it is turned on
+| What | How | Test |
+|---|---|---|
+| Read any line of construction, keep it without ink, or ink it exactly | tools, width, experiments: read construction; then tap a line | `ReadTest`, `ReadLargeTest`, `LocusTest` |
+
 ## Not checked
 - Anything on the real tablet: how it feels, how smooth it is, and whether a finger can hold a key while the pen is down.
 - Google's reader and its other models: the tests have no recogniser, so they check that the drawing and the chosen model reach it, not what it answers.

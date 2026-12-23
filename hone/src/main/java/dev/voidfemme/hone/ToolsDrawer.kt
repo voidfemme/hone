@@ -45,8 +45,15 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
             Parts.column(c, Parts.words(c, "width".shown()), Parts.note(c, "From tip to tip, such as 5 cm. Typing one opens them."), FieldRow(c, "calipers' width", { page.caliperWidth() }, ::set).also { ApparatusLayer.keepOwnCursor(it) }),
             Parts.column(c, Parts.words(c, "a plain number is in".shown()), Parts.keys(c, LengthUnit.entries.map { u -> val n = u.label; key(n, "read in $n", { page.caliperUnit == u }) { page.caliperUnit = u } })),
             setting("caliper-snap", "settle on lines this near"),
-            head("pivots"), Parts.keys(c, listOf(key("put all pivots back") { page.pivots.putAllAway() })))
+            head("pivots"), Parts.keys(c, listOf(key("put all pivots back") { page.pivots.putAllAway() })),
+            *experiments().toTypedArray())
     }
+
+    /** Things to try, each off until it is turned on here. */
+    private fun experiments(): List<View> = listOf(head("experiments"),
+        setting("read-construction", "read construction"),
+        setting("show-construction", "show the lines kept"),
+        Parts.keys(c, listOf(Sure(c, "take all kept lines away", "take all kept lines away") { page.removeAllKept(); changed() })))
 
     private fun pen(): List<View> = listOf(
         head("colour"), Parts.note(c, "For new drawings, and the instruments' lines."),

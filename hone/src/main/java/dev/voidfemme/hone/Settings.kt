@@ -142,6 +142,8 @@ object Settings {
         Setting("sound-volume", "how loud the apparatus and the pivots are; 0 is silent, and so is a muted tablet (0 to 100)", { it.soundVolume.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in 0..100 }?.let { p.soundVolume = it; OK } ?: "a whole number from 0 to 100" }, Effect.NONE, ValueSpec.Number(0.0, 100.0, whole = true)),
         boolSetting("spell-guess", "spell check when guessing misread words (word list and words you've added)", { it.spellGuess }, { p, v -> p.spellGuess = v }, Effect.NONE),
+        boolSetting("read-construction", "tap a circle, track or curve the instruments show and its measures come out; keep it as a thin dashed line, which is never ink, or ink it", { it.readConstruction }, { p, v -> p.readConstruction = v }, Effect.NONE),
+        boolSetting("show-construction", "show the lines of construction kept with a page, and settle on them", { it.showConstruction }, { p, v -> p.showConstruction = v }, Effect.NONE),
         boolSetting("snapping", "the apparatus settles on crossings, ends, lines and circles and turns in steps, and a pivot's speed ring clicks; off, everything goes exactly where you put it",
             { it.snapping }, { p, v -> p.snapping = v }, Effect.NONE),
         floatSetting("eraser-size", "how wide the eraser is, dp", 4.0, 60.0, { it.eraserDp }, { p, v -> p.eraserDp = v }, Effect.NONE),

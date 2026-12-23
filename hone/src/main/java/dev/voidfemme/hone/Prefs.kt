@@ -293,6 +293,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("snapping", true)
         set(v) = sp.edit().putBoolean("snapping", v).apply()
 
+    /** Experiment: a finger on a line of construction reads it, and it can be kept. */
+    var readConstruction: Boolean
+        get() = sp.getBoolean("readConstruction", false)
+        set(v) = sp.edit().putBoolean("readConstruction", v).apply()
+    /** The kept lines of construction are shown, and settled on. */
+    var showConstruction: Boolean
+        get() = sp.getBoolean("showConstruction", true)
+        set(v) = sp.edit().putBoolean("showConstruction", v).apply()
+
     /** How far a construction chapter has got, as [Construction] keeps it. */
     fun chapter(id: String): String? = sp.getString("chapter.$id", null)
     /** The practice lessons' steps done, and how close the closest try came. */

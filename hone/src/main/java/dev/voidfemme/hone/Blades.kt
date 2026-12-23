@@ -22,7 +22,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private val text = TextKeys(page, changed)
     private val tables = TableKeys(page, changed)
     private fun link() = LinkKeys(page, page.selectedItems().mapTo(LinkedHashSet()) { it.id }) { blade.open(null); changed() }.views()
-    enum class Kind { WORDS, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, LINES, CONTROL }
+    enum class Kind { WORDS, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, LINES, CONTROL, READ, KEPT }
 
     /** Something is to be typed for the instrument: the calipers' width, or a pivot's speed. */
     private var asked: Kind? = null
@@ -57,13 +57,14 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             asked != null -> asked
             page.tableEdit != null || page.tableAdding != null -> Kind.LINES
             page.selectedControl != null -> Kind.CONTROL
+            page.readKey != null -> if (page.readKept() != null) Kind.KEPT else Kind.READ
             page.selection.isNotEmpty() -> { val w = words.isNotEmpty(); val f = figures.isNotEmpty(); if (w && f) Kind.BOTH else if (w) Kind.WORDS else if (f) Kind.DRAWINGS else null }
             cursorAsked && page.cursor != null -> if (page.caretTable() != null) Kind.CELL else Kind.CURSOR
             else -> null
         }
         if (page.selection.isNotEmpty() || !page.hasCaret) cursorAsked = false
         if (kind == null) return blade.hide()
-        blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
+        blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else if (kind == Kind.READ || kind == Kind.KEPT) page.readKey else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
             Kind.WORDS, Kind.BOTH -> wordKeys()
             Kind.DRAWINGS -> drawingKeys()
             Kind.CURSOR -> cursorKeys()
@@ -71,6 +72,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.LINES -> tables.lineKeys()
             Kind.CONTROL -> ControlKeys(page, changed).keys()
             Kind.REWRITE -> rewriteKeys()
+            Kind.READ, Kind.KEPT -> ReadKeys(page, changed).keys()
             Kind.WIDTH -> widthKeys()
             Kind.SPEED -> speedKeys()
         } }
@@ -83,6 +85,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             null -> if (cursorAsked && page.cursor != null) update()   // the cursor is laid out now
             Kind.LINES -> (page.tableEdit?.let { page.candidateRect(it) } ?: page.tableAdding?.let { page.tableRect(it) })?.let { blade.at(it) }
             Kind.CONTROL -> page.selectedControl?.let { page.controlRect(it) }?.let { blade.at(it) }
+            Kind.READ, Kind.KEPT -> page.read()?.let { r -> blade.at(readBox(page, r.locus).apply { if (r.key == "legs") inset(0f, -Ui.dp(this@Blades.c, 64f)) }) }
             Kind.CURSOR, Kind.CELL -> page.cursor?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
             Kind.WIDTH, Kind.SPEED -> {
                 val a = page.apparatus; val d = c.resources.displayMetrics.density

@@ -16,5 +16,7 @@ object Changes {
         "Page finds and replaces, in typing or in your own handwriting.",
         "Draw the lines of a table in any order, then press table in insert.",
         "Dots and crosses written late find their word, and your letters keep them.",
+    ), listOf(
+        "An experiment, off until you turn it on in tools, width: read construction. Tap a circle, track or curve the instruments show, and its measures come out. Keep it as a thin dashed line that is never ink, or ink it exactly.",
     ))
 }

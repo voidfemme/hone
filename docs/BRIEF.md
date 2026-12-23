@@ -29,7 +29,7 @@ You decide where the folded apparatus is kept, where new pivots come from, and w
 
 Their tests are the check. `InstrumentUnchangedTest` plays the same touches as were recorded on the original and compares every position and picture. The tests in `hone-core/.../apparatus/` cover the rules. They must pass, unedited, at every commit. Never record the reference files again, and never loosen a tolerance. If one fails, undo what you did.
 
-If you think one of these files truly has to change, stop and ask me first. `.claude/settings.json` blocks edits to them, and reading my other copy of Hone. Leave it as it is.
+**Changed on 22 December 2026:** the files listed above may be edited, but only where an experiment needs a place to connect. Experiments go in new files behind a switch that is off by default, and with it off everything is as it was. The tests, `Places.kt` and the recorded pictures are still never edited. `.claude/settings.json` blocks edits to those, and reading my other copy of Hone. Leave it as it is.
 
 ## Design it fresh
 
