@@ -63,6 +63,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Cursor position: move by a word, or by a character in typed text | the cursor's blade: back, on; arrow keys; tap | `TextTest.theBladeForTheCursor` |
 | Add an empty line above or below a line of writing, or take one away | the cursor's blade, lines | `TextTest.theBladeForTheCursor` |
 | Type with a keyboard | the cursor's blade, or text: type; a real keyboard just types | `TextTest.typing` |
+| Apparatus: a text cursor that places, moves and stretches with the text | tap between words; drag it | `PageTouchTest.aFingerPutsTheCursorSelectsAndMoves`, `LateMarksTest.theCursorLeavesThePenItsWord` |
 | Apparatus: a caliper reading in px, mm, cm or in, and a typed exact width | tap the reading; tools, **width** | `ToolsTest.aWidthIsTyped` |
 | Apparatus: arcs, circles, ruled lines, resizing, parking and folding away | the instrument itself; tools, **fold away** | `ToolsTest.foldAwayAndSnapping` |
 | Pivots: chained curves, gears with typed speeds, string ellipse | the instrument itself; tap a number to type its speed | `ToolsTest.aPivotsSpeedIsTyped` |
@@ -86,7 +87,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Add a missing line to a table | with the cursor in a cell: table, add a missing line | `InsertTest.drawnLinesBecomeATable` |
 | Rows and columns of a table: add or remove | with the cursor in a cell: table | `InsertTest.drawnLinesBecomeATable` |
 | Align a table column left, centre or right, or let it choose | with the cursor in a cell: table | `InsertTest.drawnLinesBecomeATable` |
-| A table beside the text or in it, wider or narrower, or back to a drawing | with the cursor in a cell: table | `InsertTest.drawnLinesBecomeATable` |
+| A table beside the text or in it, with text going round it or not, wider or narrower, or back to a drawing | with the cursor in a cell: table | `InsertTest.drawnLinesBecomeATable` |
 | Link words or a drawing to a document, a heading, a file or a web address; edit, open or remove the link | insert, **link**; the blade, link | `InsertTest.wordsAreLinkedOpenedAndUnlinked`, `toAnAddressAHeadingAndAFile` |
 | Create a document from a link to it | link, a new page | `InsertTest.wordsAreLinkedOpenedAndUnlinked` |
 | Control on a page: slider, switch, check box, choice or readout, tied to a setting or a named value | insert, **control** | `InsertTest.aControlIsPlacedNamedSetMovedAndDeleted` |
@@ -146,6 +147,8 @@ The eraser: **erase**, held or lit, or the pen's own button with any key lit. On
 
 The apparatus and the pivots come off the rail and go back to it (`RailTest.theInstrumentComesOffTheRailAndGoesBack`).
 
+After Android has ended and reopened Hone: the page, ink still on its way in, the colours and the way back are all there. Turned sideways and back, and with the keyboard up and down: `AgainTest`.
+
 ## Not checked
 - Anything on the real tablet: how it feels, how smooth it is, and whether a finger can hold a key while the pen is down.
 - Google's reader and its other models: the tests have no recogniser, so they check that the drawing and the chosen model reach it, not what it answers.
@@ -156,6 +159,13 @@ The apparatus and the pivots come off the rail and go back to it (`RailTest.theI
 
 ## Fixed: two samples that are the same
 - Deleting, moving or merging one letter or word sample also took away any other exactly like it, and putting it back returned only one. Each is now taken by itself (`EqualSamplesTest`).
+
+## Fixed: letters learned before their dots
+- A word read before its late dot taught an i without a dot, and enough of those took the dot off your average. The same ink read again with its marks now takes the place of the sample without (`EqualSamplesTest.lateMarksCompleteWhatWasLearned`). A word that gets a late mark is read again, so a wrong reading doesn't stick, unless you had confirmed it.
+
+## Fixed: closing and typing
+- Closing Hone while the page was still being laid out could crash it (`AgainTest`).
+- Pressing **type** with the cursor off the page brings it into view at once.
 
 ## Fixed: a turned drawing
 - A drawing that was turned kept showing as it was until the page was next tidied. Drawings are now always shown from their own ink (`ToolsTest.turningAndSizing`).

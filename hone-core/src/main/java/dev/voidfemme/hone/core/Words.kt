@@ -37,6 +37,11 @@ class WordLibrary {
     private fun store(s: WordSample, resampled: Boolean): Boolean {
         if (s.synthetic || s.text.isBlank() || s.strokes.isEmpty() || s.strokes.any { it.size < 2 }) return false
         val kept = if (resampled) s else s.copy(strokes = s.strokes.map { resampleSpacing(it, spacing) })
+        // the same ink again with marks written later: in place of the one without (see [LetterLibrary.add])
+        if (!resampled && s.source.isNotEmpty()) {
+            val i = samples.indexOfFirst { o -> o.text == s.text && o.source == s.source && o.strokes.size < kept.strokes.size && o.strokes.indices.all { samePath(o.strokes[it], kept.strokes[it]) } }
+            if (i >= 0) { samples[i] = kept; index = null; changed(s.text); return true }
+        }
         val mine = byText().getOrPut(s.text) { ArrayList() }
         samples.add(kept); mine.add(kept)
         if (mine.size > maxPerWord) { samples.remove(mine.first()); index = null }

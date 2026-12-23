@@ -14,7 +14,9 @@ import dev.voidfemme.hone.core.Deco
 import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.Tags
 import dev.voidfemme.ink.InkStroke
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -63,7 +65,9 @@ class DocInkView(context: Context) : View(context) {
         /** Grid mode: also upright lines this far apart (px), from [left]; 0 for none. */
         val cell: Float = 0f, val left: Float = 0f)
 
-    private val painter = Executors.newSingleThreadExecutor { r -> Thread(r, "ink-paint").apply { priority = Thread.NORM_PRIORITY } }
+    // a layout can arrive just after the screen has closed, when there is nothing left to paint it on: it is dropped
+    private val painter = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(),
+        { r -> Thread(r, "ink-paint").apply { priority = Thread.NORM_PRIORITY } }, ThreadPoolExecutor.DiscardPolicy())
     private val main = Handler(Looper.getMainLooper())
     private val next = AtomicReference<Pair<Content, Float>?>(null)
     @Volatile private var content: Content? = null

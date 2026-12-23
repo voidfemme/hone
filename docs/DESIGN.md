@@ -1,6 +1,6 @@
 # Design
 
-**Status: the rail was chosen on 22 December 2026 and is being built.** `DONE.md` says what works. Built so far without the draggable carriage: a grip on the page's edge would take touches from the names beside it and from the pen, so an open drawer is shown by its red name instead.
+**Status: the rail was chosen on 22 December 2026 and is built.** `DONE.md` says how each feature is reached and which test proves it. Where the two differ, `DONE.md` is right. What differs from the plan below: Page Up and Page Down scroll, and with Ctrl they go between documents; finding, practice, the graphs and writing large sit in a card at the page's foot, so the page stays in view; lines drawn for a table stay where they were drawn. Built without the draggable carriage: a grip on the page's edge would take touches from the names beside it and from the pen, so an open drawer is shown by its red name instead.
 
 Pictures, to the tablet's scale: `design/1-rail.png`, `design/1-rail-moves.png`, `design/2-calipers.png`, `design/3-compass.png`, `design/4-drafting-map-screens.png` (drawn by `design/draw.py`).
 
@@ -218,7 +218,7 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 ### map
 | Feature | Where, and how |
 |---|---|
-| Go to the previous or next document | map, lists: previous, next; Page Up and Page Down on a keyboard |
+| Go to the previous or next document | map, here: previous, next; Ctrl with Page Up and Page Down on a keyboard |
 | Go back to where you were before following a link | map, quick: back |
 | Go to the opening document | map, quick: index |
 | Create a document | map, quick: new |

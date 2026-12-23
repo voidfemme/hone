@@ -114,8 +114,11 @@ class MainActivity : ComponentActivity() {
         setContentView(shell)
         refresh()
         last = page.settings.lastDoc?.takeIf { it in page.docIds() && !page.settings.startOnIndex }
+        savedInstanceState?.getStringArrayList(WAY)?.let { page.way = it }
         shell.post { opened = true; page.open(last) }
     }
+
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putStringArrayList(WAY, ArrayList(page.way)) }
 
     private fun use(p: Pen) {
         before = pen; once = false
@@ -132,7 +135,7 @@ class MainActivity : ComponentActivity() {
     private fun useBefore() = use(before)
 
     /** The keyboard comes up and types where the cursor is, or at the end. */
-    private fun type() { drawer.close(); page.selection = emptySet(); typist.begin(); if (!page.hasCaret) page.caretAtEnd(); refresh() }
+    private fun type() { drawer.close(); page.selection = emptySet(); typist.begin(); if (!page.hasCaret) page.caretAtEnd(); refresh(); shell.post(::keepInView) }
 
     /** While typing, the cursor's line stays above the keyboard. */
     private fun keepInView() {
@@ -258,6 +261,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean { page.hover(ev); return super.dispatchGenericMotionEvent(ev) }
     override fun onResume() { super.onResume(); page.resumed() }
+    private companion object { const val WAY = "way" }
     override fun onPause() { page.paused(); super.onPause() }
     override fun onLowMemory() { super.onLowMemory(); page.lowMemory() }
     override fun onDestroy() { feel?.release(); feel = null; page.closed(); super.onDestroy() }

@@ -1986,6 +1986,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Documents you followed links from, newest last, for [followBack] to return to (and where you were in each). */
     private val trail = ArrayList<Pair<String, Float>>()
+    /** [trail] in words, to be kept while the app is closed. */
+    var way: List<String>
+        get() = trail.map { (id, at) -> "$id $at" }
+        set(v) { trail.clear(); for (s in v) s.split(' ').let { p -> p.getOrNull(1)?.toFloatOrNull()?.let { trail.add(p[0] to it) } }; stateChanged() }
     /** A word to bring into view once the document opening now has loaded. */
     private var jumpTo: Long? = null
     /** The word to put a third of the way down once the final layout is there (see displayNow). */

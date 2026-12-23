@@ -67,6 +67,10 @@ data class Template(
     val heightWidth: Double get() = Shape.width(Shape.toHeight(points))
 }
 
+/** Whether two paths are the very same ink (a mark added to a word can move its measured baseline by a hair). */
+internal fun samePath(a: List<Vec>, b: List<Vec>): Boolean =
+    a.size == b.size && a.indices.all { kotlin.math.abs(a[it].x - b[it].x) < 0.01 && kotlin.math.abs(a[it].y - b[it].y) < 0.01 }
+
 /**
  * Every letter sample you've written, kept individually so averages can be rebuilt
  * or bad samples thrown out later. Averages are computed per *variant*: if you
@@ -93,6 +97,12 @@ class LetterLibrary {
     /** False (and nothing stored) for synthetic or degenerate samples. */
     fun add(s: LetterSample): Boolean {
         if (s.synthetic || s.points.size < 2 || s.char.isEmpty()) return false
+        // the same ink again, now with its dot or cross (written after the word was read): it
+        // takes the place of the sample without, or your averages would lose their dots
+        if (s.marks.isNotEmpty() && s.source.isNotEmpty()) {
+            val i = samples.indexOfFirst { it.char == s.char && it.source == s.source && it.word == s.word && it.marks.size < s.marks.size && samePath(it.points, s.points) }
+            if (i >= 0) { samples[i] = s; cache.remove(s.char); version++; return true }
+        }
         samples.add(s)
         val mine = samples.filter { it.char == s.char }
         if (mine.size > maxPerChar) samples.remove(mine.first())

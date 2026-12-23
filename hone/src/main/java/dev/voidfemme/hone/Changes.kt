@@ -9,5 +9,12 @@ object Changes {
         "Redo is there beside undo. Pull either to run through your changes.",
         "The eraser takes away only the ink under it.",
         "Deleted pages are kept for 30 days, under loose pages in the map.",
+    ), listOf(
+        "All seven names on the rail open now: tools, text, insert, page, map, hand and settings.",
+        "Hold a word to choose it, and its keys come to it. Tap between words for the cursor and its keys.",
+        "Hand shows every letter and word Hone has learned from you. Practice teaches it more.",
+        "Page finds and replaces, in typing or in your own handwriting.",
+        "Draw the lines of a table in any order, then press table in insert.",
+        "Dots and crosses written late find their word, and your letters keep them.",
     ))
 }
