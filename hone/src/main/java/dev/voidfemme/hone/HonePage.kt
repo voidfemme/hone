@@ -1455,8 +1455,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val ready = loading == null && l.doc === doc && (revealForce || !showClean || peeking || cleanedFor === doc)
             if (ready) {
                 revealWord = null; revealForce = false
-                val w = doc.find(id) as? DocWord
-                val p = w?.let { ww -> l.flow.placed.firstOrNull { it.key == ww.group.key } }
+                val w = keyOf(id)
+                val p = w?.let { k -> l.flow.placed.firstOrNull { it.key == k } }
                 if (p != null) { scroll = maxOf(0f, p.box.minY.toFloat() - h / 3f); jumped = true } else if (w == null) say("That spot isn't there any more")
             }
         }
@@ -1954,12 +1954,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Scrolls so word [id] is in view, a third of the way down. */
     fun showWord(id: Long) {
-        val w = doc.find(id) as? DocWord ?: return say("That spot isn't there any more")
-        val p = lastFlow?.placed?.firstOrNull { it.key == w.group.key } ?: return
+        val key = keyOf(id) ?: return say("That spot isn't there any more")
+        val p = lastFlow?.placed?.firstOrNull { it.key == key } ?: return
         val h = canvas?.view?.height ?: return
         scroll += p.box.minY.toFloat() - h / 3f
         display()
     }
+
+    private fun keyOf(id: Long): String? = when (val i = doc.find(id)) { is DocWord -> i.group.key; is DocFigure -> Flow.figureKey(i.strokes); else -> null }
 
     /** After following a link: the document you came from, where you were. */
     fun followBack(): Boolean {
@@ -4819,6 +4821,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     private fun loadDoc(id: String) {
         loading = id
+        if (id != prefs.changesDoc) afterLoad = null
         DocIo.open = id
         doc = Doc.empty(id)
         endChapter()
@@ -4845,6 +4848,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             // (placed in displayNow once the layout it will be shown in is ready, so cleanup reflowing the page can't leave it elsewhere)
             jumpTo?.let { w -> jumpTo = null; revealWord = w; handler.removeCallbacks(revealGiveUp); handler.postDelayed(revealGiveUp, 2500) }
             requestClean()
+            afterLoad?.let { afterLoad = null; if (d != null) it() }
             // anything written while it was opening
             if (pending.isNotEmpty()) { handler.removeCallbacks(commitTask); handler.postDelayed(commitTask, 50) }
         }
@@ -4896,13 +4900,74 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         save()
     }
 
-    fun deleteDoc() {
-        val id = doc.id
+    /** [id] is taken away and kept for [KEPT_DAYS] days ([deletedDocs]). When it is the open one, you go back to where you came from, or to the opening document. */
+    fun deleteDoc(id: String = doc.id) {
+        if (id != doc.id) return DocIo.delete(engine.store, id)
+        if (loading != null) return
+        commitPending(); save()
         DocIo.delete(engine.store, id)
-        val ids = docIds()
         doc = Doc.empty("")   // don't save the deleted one back
-        openDoc(ids.lastOrNull() ?: newDocId())
+        trail.removeAll { it.first == id }
+        if (!followBack()) openDoc(rootId(docIds()))
     }
+
+    /** A deleted document, and the days it is still kept. */
+    class DeletedDoc(val id: String, val title: String, val days: Int)
+    fun deletedDocs(done: (List<DeletedDoc>) -> Unit) = DocIo.run({
+        engine.store.forgetOld(KEPT_DAYS)
+        val now = System.currentTimeMillis()
+        engine.store.discarded().map { g -> DeletedDoc(g.id, runCatching { engine.store.loadGone(g).title() }.getOrDefault("Untitled"), (KEPT_DAYS - (now - g.at) / 86_400_000L).toInt()) }
+    }) { done(it.getOrDefault(emptyList())) }
+    fun restoreDoc(id: String, done: () -> Unit = {}) = DocIo.restore(engine.store, id, done)
+    fun forgetDoc(id: String, done: () -> Unit = {}) = DocIo.run({ engine.store.forgetDoc(id) }) { done() }
+
+    /** Every document, its links, and where each lies on the map. New ones are given a place and keep it. */
+    fun graph(done: (Graph) -> Unit) {
+        save()
+        val root = prefs.rootDoc; val cache = activity.cacheDir; val store = engine.store
+        DocIo.run({
+            val all = DocBriefs.all(store, cache, DocIo.ids(store))
+            val kept = store.loadPlaces()
+            val at = dev.voidfemme.hone.core.MapPlaces.place(all.map { it.first }, all.associate { (id, b) -> id to b.links.map { it.target } }, kept, root)
+            // a deleted document's place is kept for as long as it is
+            val still = store.discarded().mapTo(HashSet()) { it.id }
+            val next = kept.filterKeys { it in still && it !in at } + at
+            if (next != kept) store.savePlaces(next)
+            Graph(all.toMap(), at)
+        }) { r -> r.getOrNull()?.let(done) ?: say("The map can't be drawn: ${r.exceptionOrNull()?.message}") }
+    }
+
+    /** Document [id] moved to [to] on the map, or beside what is there. */
+    fun placeOnMap(id: String, to: dev.voidfemme.hone.core.MapPlaces.Cell, done: () -> Unit) =
+        DocIo.run({ engine.store.savePlaces(dev.voidfemme.hone.core.MapPlaces.moved(engine.store.loadPlaces(), id, to)) }) { done() }
+
+    /** The one before or after this, in the order they were made. False when there is none. */
+    fun stepDoc(by: Int): Boolean {
+        val ids = docIds(); val to = ids.getOrNull(ids.indexOf(doc.id) + by)
+        if (to == null || to == doc.id) return false
+        openAt(to); return true
+    }
+
+    fun isRoot(id: String = doc.id) = id == prefs.rootDoc
+    /** The document the app opens on, and **index** goes to. */
+    fun setRoot(id: String) { prefs.rootDoc = id; stateChanged() }
+
+    /** The notes about what changed in Hone: a document like any other, with what is new since last time written at its end. */
+    fun openChanges() {
+        val old = prefs.changesDoc?.takeIf { it in docIds() }
+        val news = Changes.all.drop(if (old == null) 0 else prefs.changesTold)
+        prefs.changesTold = Changes.all.size
+        if (old == null) prefs.changesDoc = openNew("What changed in Hone") else if (old != doc.id) openAt(old)
+        val lines = news.flatten(); if (lines.isEmpty()) return
+        fun write(i: Int) {
+            if (doc.id != prefs.changesDoc || i > lines.lastIndex) return
+            typeIn(lines[i], null, quiet = true, how = "sans") { if (i < lines.lastIndex) paragraphBreak(); write(i + 1) }
+        }
+        val begin = { if (doc.words.isNotEmpty()) { caretAtEnd(); paragraphBreak() }; write(0) }
+        if (loading == null) begin() else afterLoad = begin
+    }
+    /** Done once the document opening now has been read. */
+    private var afterLoad: (() -> Unit)? = null
 
     /** Redraws the document in the order (and roughly the rhythm) you wrote it, at triple speed. */
     fun toggleReplay() {
@@ -5083,6 +5148,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         /** Copied ink: kept while the app runs, so it pastes into any of your documents. */
         private var inkClip: InkClip? = null
         /** Most ink points kept in [recent] for documents other than the one just cleaned. */
+        /** A deleted document is kept this long. */
+        const val KEPT_DAYS = 30
         private const val RECENT_POINTS = 300_000
         /** The inks and highlights on offer (null: the theme's ink, no highlight), and the marks words can be wrapped in. */
         val INKS = listOf(null to "Theme", 0xffd84343.toInt() to "Red", 0xffe08a1e.toInt() to "Orange",

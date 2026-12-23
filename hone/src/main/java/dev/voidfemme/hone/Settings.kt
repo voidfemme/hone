@@ -109,6 +109,7 @@ object Settings {
         boolSetting("grid-squares", "grid mode: show the squares on the page", { it.gridSquares }, { p, v -> p.gridSquares = v }),
         cleanup("history-half-life", "days until old writing counts half", { it.target.halfLifeDays }, { t, v -> t.copy(target = t.target.copy(halfLifeDays = v)) }, 3.0, 180.0),
         cleanup("history-share", "in blend: how much history counts", { it.target.historyWeight }, { t, v -> t.copy(target = t.target.copy(historyWeight = v)) }),
+        boolSetting("start-on-index", "otherwise Hone opens where you left off", { it.startOnIndex }, { p, v -> p.startOnIndex = v }, Effect.NONE),
         boolSetting("hold-page", "one finger on the page doesn't move it; two fingers still do", { it.holdPage }, { p, v -> p.holdPage = v }, Effect.NONE),
         Setting("hold-pause-ms", "after a pause this long, ms, all the kept words go in (1500 to 30000)", { it.holdPauseMs.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in 1500..30000 }?.let { p.holdPauseMs = it; OK } ?: "a whole number from 1500 to 30000" }, Effect.NONE, ValueSpec.Number(1500.0, 30000.0, whole = true)),

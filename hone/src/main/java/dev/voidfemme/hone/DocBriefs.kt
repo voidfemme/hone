@@ -1,6 +1,7 @@
 package dev.voidfemme.hone
 
 import dev.voidfemme.hone.core.Doc
+import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.WordStyle
 import dev.voidfemme.hone.core.headings
 import dev.voidfemme.hone.core.title
@@ -21,7 +22,7 @@ object DocBriefs {
 
     /** Every document in [ids] with its brief, in order. */
     fun all(store: PageStore, cacheDir: File, ids: List<String>): List<Pair<String, Brief>> {
-        val file = File(cacheDir, "doc-briefs.json")
+        val file = File(cacheDir, "doc-briefs-2.json")   // 2: links on drawings too
         val map = kept ?: read(file).also { kept = it }
         var changed = false
         val out = ids.map { id ->
@@ -38,7 +39,8 @@ object DocBriefs {
     }
 
     private fun of(d: Doc, stamp: Long) = Brief(stamp, d.title(), d.headings().map { it.first.id to it.text },
-        d.words.mapNotNull { w -> WordStyle.linkedDoc(w.style.link)?.let { Link(it, w.id, w.text?.text ?: "…") } })
+        d.words.mapNotNull { w -> WordStyle.linkedDoc(w.style.link)?.let { Link(it, w.id, w.text?.text ?: "…") } } +
+            d.items.filterIsInstance<DocFigure>().mapNotNull { f -> WordStyle.linkedDoc(f.link)?.let { Link(it, f.id, if (f.imageFile != null) "a picture" else "a drawing") } })
 
     private fun write(file: File, map: Map<String, Brief>) {
         val root = JSONObject()

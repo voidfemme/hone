@@ -111,7 +111,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         val top = insetT + rule; val low = bottom - rule
         drawer.rowTop = y - top; drawer.rowHeight = row; drawer.keysWidth = px(112f); drawer.mirrored = mirrored
         drawer.covered = maxOf(0, keyboard - (h - low))
-        val wide = minOf(px(448f), pageR - pageL - 2 * rule)
+        val wide = (pageR - pageL - 2 * rule).let { if (drawer.wide) it else minOf(px(448f), it) }
         if (mirrored) put(drawer, pageR - rule - wide, top, pageR - rule, low) else put(drawer, pageL + rule, top, pageL + rule + wide, low)
         put(page.pivots, 0, 0, w, h); put(page.apparatus, 0, 0, w, h)
     }

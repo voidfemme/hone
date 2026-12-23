@@ -128,6 +128,29 @@ open class WordKey(context: Context, private val word: String, name: String = wo
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); info.className = "android.widget.Button" }
 }
 
+/** One of a list: a name, and under it, quieter, something about it. Black while pressed, like any key. */
+@SuppressLint("ViewConstructor")
+class PageRow(context: Context, title: String, under: String, name: String, act: () -> Unit) : LinearLayout(context), Follows {
+    private val a = Parts.words(context, title); private val b = Parts.words(context, under, 13f, quiet = true)
+    init {
+        orientation = VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL
+        minimumHeight = Parts.px(context, 48f); val m = Parts.px(context, 8f); setPadding(m, m / 2, m, m / 2)
+        a.maxLines = 2; a.ellipsize = android.text.TextUtils.TruncateAt.END; addView(a)
+        b.maxLines = 2; b.ellipsize = android.text.TextUtils.TruncateAt.END; if (under.isNotEmpty()) addView(b)
+        contentDescription = name; isClickable = true; isFocusable = true
+        setOnClickListener { act() }
+        follow()
+    }
+    override fun follow() {
+        val t = Ui.theme; val down = isPressed
+        setBackgroundColor(if (down) HexColor.withAlpha(t.text, 0xff) else 0)
+        a.typeface = Ui.sansMedium; a.setTextColor(if (down) HexColor.withAlpha(t.page, 0xff) else t.text)
+        b.setTextColor(if (down) HexColor.withAlpha(t.page, 0xff) else t.labels)
+    }
+    override fun dispatchSetPressed(pressed: Boolean) { super.dispatchSetPressed(pressed); follow() }
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); info.className = "android.widget.Button" }
+}
+
 /** On or off: a square, empty or filled. The whole row presses it. */
 @SuppressLint("ViewConstructor")
 class SwitchRow(context: Context, name: String, about: String, private val get: () -> Boolean, private val set: (Boolean) -> Unit) : LinearLayout(context), Follows {

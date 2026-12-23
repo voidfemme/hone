@@ -23,6 +23,16 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Compress stored files (on or off) | settings, machine | `SettingsDrawerTest.theMachine` |
 | Thin out old checkpoints (on or off) | settings, machine | `SettingsDrawerTest.theMachine` |
 | Mark a moment as slow, and keep or delete timing logs | settings, machine | `SettingsDrawerTest.theMachine` |
+| Go to the previous or next document | map, here, **previous**, **next**; Ctrl+Page Up, Ctrl+Page Down | `MapTest.pinAndTheOpeningPage`, `keysOnAKeyboard` |
+| Go back to where you were before following a link | map, **back** | `MapTest.youWalkIt` |
+| Go to the opening document | map, **index** | `MapTest.findNewAndIndex` |
+| Create a document | map, **new** | `MapTest.findNewAndIndex` |
+| Search all documents by title, tag or word | map, **find**; Ctrl+O | `MapTest.findNewAndIndex` |
+| Pin a document | map, here, **pin** | `MapTest.pinAndTheOpeningPage` |
+| Choose the document the app opens on | map, here, **opening page**, and start on it or where you left off | `MapTest.pinAndTheOpeningPage` |
+| Delete a document | map, here, **delete**; kept 30 days under **loose** | `MapTest.deletedAndPutBack` |
+| List every document that links to this one | map, **here** | `MapTest.youWalkIt`, `aDrawingsLinkCounts` |
+| Notes about what changed in Hone | map, here, **what changed in hone** | `MapTest.whatChanged` |
 
 Left- or right-handed: settings, **right hand / left hand** (`SettingsDrawerTest.theHandMovesTheRail`).
 

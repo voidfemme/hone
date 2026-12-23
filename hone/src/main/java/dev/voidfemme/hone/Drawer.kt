@@ -17,8 +17,10 @@ import kotlin.math.abs
  * One of the keys at the front of a drawer. Its place never changes. Either it does something
  * ([act]), or it shows a part of the drawer ([section]).
  */
-class Quick(val name: () -> String, val lit: () -> Boolean = { false }, val act: (() -> Unit)? = null, val section: (() -> List<View>)? = null) {
-    constructor(name: String, lit: () -> Boolean = { false }, act: (() -> Unit)? = null, section: (() -> List<View>)? = null) : this({ name }, lit, act, section)
+class Quick(val name: () -> String, val lit: () -> Boolean = { false }, val act: (() -> Unit)? = null, val section: (() -> List<View>)? = null,
+            /** Its part takes the whole width of the page. */
+            val wide: Boolean = false) {
+    constructor(name: String, lit: () -> Boolean = { false }, act: (() -> Unit)? = null, section: (() -> List<View>)? = null, wide: Boolean = false) : this({ name }, lit, act, section, wide)
 }
 
 /** What a name on the rail pulls out: up to seven quick keys, in the rail's own rows, and which of them shows first. */
@@ -46,8 +48,10 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
     private var section = -1
     private var aim = -1
 
-    /** How far each piece is out, px. */
+    /** How far each piece is out: the keys in px, the rest as a part of its width, which can change. */
     private var keysOut = 0f; private var bodyOut = 0f
+    /** What shows needs the page's whole width. */
+    val wide get() = shows?.quick?.getOrNull(section)?.wide == true
     private var moving: ValueAnimator? = null
 
     var mirrored = false
@@ -138,7 +142,7 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
     private fun slide() {
         val s = if (mirrored) 1 else -1
         keys.translationX = s * (keysWidth - keysOut)
-        edge.translationX = s * (bodyWidth - bodyOut)
+        edge.translationX = s * bodyWidth * (1 - bodyOut)
         bodyClip.visibility = if (bodyOut > 0f) VISIBLE else INVISIBLE
     }
 
@@ -149,7 +153,7 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
         fun at(f: Float) { keysOut = k0 + (keysTo - k0) * f; bodyOut = b0 + (bodyTo - b0) * f; slide() }
         if (!ValueAnimator.areAnimatorsEnabled() || !isLaidOut || width == 0) {
             // not laid out yet (its first time out): it is there once it is
-            at(1f); if (keysTo > 0f && width == 0) post { keysOut = keysWidth.toFloat(); bodyOut = if (open) bodyWidth.toFloat() else 0f; slide() }
+            at(1f); if (keysTo > 0f && width == 0) post { keysOut = keysWidth.toFloat(); bodyOut = if (open) 1f else 0f; slide() }
             then(); return
         }
         moving = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -171,9 +175,11 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
     /** Out, showing [p]'s part [i]. */
     fun show(p: Pulls, i: Int) {
         take(p); open = true
+        val was = wide
         fill(i)
+        if (wide != was) parent?.requestLayout()
         visibility = VISIBLE
-        glide(keysWidth.toFloat(), bodyWidth.toFloat())
+        glide(keysWidth.toFloat(), 1f)
         changed()
     }
 
@@ -192,7 +198,7 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
         findFocus()?.clearFocus()
         section = i
         body.removeAllViews()
-        shows?.quick?.getOrNull(i)?.section?.invoke()?.forEach { body.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        shows?.quick?.getOrNull(i)?.section?.invoke()?.forEach { body.addView(it, if (wide && it is MapView) LinearLayout.LayoutParams(-1, 0, 1f) else LinearLayout.LayoutParams(-1, -2)) }
         scroll.scrollTo(0, 0)
         follow()
     }

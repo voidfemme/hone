@@ -44,16 +44,23 @@ object DocIo {
         }
     }
 
+    /** Off the shelf, and kept for a while (see [PageStore.discardDoc]) as it was last. */
     fun delete(store: PageStore, id: String) {
-        unsaved.remove(id)
         deleted.add(id)
-        io.execute { if (id in deleted) { store.deleteDoc(id); store.deleteThumb(id) } }   // after any save of it already under way
+        io.execute {   // after any save of it already under way
+            if (id !in deleted) return@execute
+            unsaved.remove(id)?.let { runCatching { store.saveDoc(it) } }
+            store.discardDoc(id); store.deleteThumb(id)
+        }
     }
+
+    /** A deleted document put back where it was. */
+    fun restore(store: PageStore, id: String, done: () -> Unit) = run({ store.restoreDoc(id) }) { deleted.remove(id); done() }
 
     /** Every document, counting ones still waiting to be written for the first time. */
     fun ids(store: PageStore): List<String> = (unsaved.keys + listOfNotNull(writing) + store.docIds()).distinct().filter { it !in deleted }.sorted()
 
-    fun newId(store: PageStore): String = "doc-%06d".format((ids(store).mapNotNull { it.removePrefix("doc-").toIntOrNull() }.maxOrNull() ?: 0) + 1)
+    fun newId(store: PageStore): String = "doc-%06d".format(((ids(store) + deleted + store.discarded().map { it.id }).mapNotNull { it.removePrefix("doc-").toIntOrNull() }.maxOrNull() ?: 0) + 1)
 
     /** The newest version of [id] (one waiting to be written, or from its file). Any thread. */
     fun load(store: PageStore, id: String): Doc = unsaved[id] ?: store.loadDoc(id)

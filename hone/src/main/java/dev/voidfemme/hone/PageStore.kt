@@ -427,6 +427,36 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
 
     fun deleteDoc(id: String) = File(docsDir, "$id.json").delete()
 
+    // ---------------- deleted documents, kept a while ----------------
+
+    private val goneDir = File(root, "deleted")
+
+    /** A deleted document still kept: its file is named for when it was deleted. */
+    data class Gone(val id: String, val at: Long, val file: File)
+
+    fun discarded(): List<Gone> = goneDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
+        val p = f.name.removeSuffix(".json").split('@'); p.getOrNull(1)?.toLongOrNull()?.let { Gone(p[0], it, f) }
+    }.sortedByDescending { it.at }
+
+    /** [id] taken off the shelf and kept. An empty one that was never saved just goes. */
+    fun discardDoc(id: String, now: Long = System.currentTimeMillis()) {
+        val f = File(docsDir, "$id.json"); if (!f.isFile) return
+        goneDir.mkdirs()
+        discarded().filter { it.id == id }.forEach { it.file.delete() }
+        f.renameTo(File(goneDir, "$id@$now.json"))
+    }
+    fun restoreDoc(id: String) { discarded().firstOrNull { it.id == id }?.let { it.file.renameTo(File(docsDir, "$id.json")) } }
+    /** For good: the document and its checkpoints. */
+    fun forgetDoc(id: String) { discarded().filter { it.id == id }.forEach { it.file.delete() }; if (!File(docsDir, "$id.json").isFile) deleteCheckpoints(id) }
+    fun forgetOld(days: Int, now: Long = System.currentTimeMillis()) = discarded().filter { now - it.at > days * 86_400_000L }.forEach { forgetDoc(it.id) }
+    fun loadGone(g: Gone): Doc = loadDocFile(g.file)
+
+    // ---------------- where each document lies on the map ----------------
+
+    private val placesFile = File(root, "map.tsv")
+    fun loadPlaces(): Map<String, dev.voidfemme.hone.core.MapPlaces.Cell> = if (placesFile.isFile) dev.voidfemme.hone.core.MapPlaces.decode(placesFile.readText()) else emptyMap()
+    fun savePlaces(at: Map<String, dev.voidfemme.hone.core.MapPlaces.Cell>) = atomicWrite(placesFile, dev.voidfemme.hone.core.MapPlaces.encode(at))
+
     // ---------------- pictures ----------------
 
     private val imagesDir = File(root, "images")

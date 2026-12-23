@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var erase: ModeKey
     private lateinit var undo: StepKey
     private lateinit var redo: StepKey
+    private lateinit var map: Pulls
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,8 +62,9 @@ class MainActivity : ComponentActivity() {
         undo = StepKey(this, Sign.UNDO, "undo", out, ::step, ::tick)
         redo = StepKey(this, Sign.REDO, "redo", out, { on -> step(!on) }, ::tick)
         drawer = Drawer(this, ::tick, ::refresh)
-        // tools, text, insert, page, map and hand have the rows above settings
-        val names = listOf(null, null, null, null, null, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
+        // the rows, for good: tools, text, insert, page, map, hand, settings
+        map = MapDrawer(page, { drawer }, ::refresh).pulls
+        val names = listOf(null, null, null, null, map, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
         shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer)
         // Android's back: the drawer goes in, then the selection goes, then the app
         onBackPressedDispatcher.addCallback(this, back)
@@ -75,7 +77,7 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(shell)
         refresh()
-        last = page.settings.lastDoc?.takeIf { it in page.docIds() }
+        last = page.settings.lastDoc?.takeIf { it in page.docIds() && !page.settings.startOnIndex }
         shell.post { opened = true; page.open(last) }
     }
 
@@ -144,6 +146,13 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_Z -> { step(!e.isShiftPressed); return true }
             KeyEvent.KEYCODE_Y -> { step(false); return true }
             KeyEvent.KEYCODE_A -> { page.selectAll(); return true }
+            KeyEvent.KEYCODE_O -> { drawer.show(map, 2); return true }
+            KeyEvent.KEYCODE_PAGE_UP -> { page.stepDoc(-1); return true }
+            KeyEvent.KEYCODE_PAGE_DOWN -> { page.stepDoc(1); return true }
+        }
+        when (code) {
+            KeyEvent.KEYCODE_PAGE_UP -> { page.scrollBy(-0.85f * page.viewHeight); return true }
+            KeyEvent.KEYCODE_PAGE_DOWN -> { page.scrollBy(0.85f * page.viewHeight); return true }
         }
         return page.key(code, e) || super.onKeyDown(code, e)
     }

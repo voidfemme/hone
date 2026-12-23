@@ -123,6 +123,19 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("holdPage", false)
         set(v) = sp.edit().putBoolean("holdPage", v).apply()
 
+    /** The app opens on the opening document, not where you were. */
+    var startOnIndex: Boolean
+        get() = sp.getBoolean("startOnIndex", false)
+        set(v) = sp.edit().putBoolean("startOnIndex", v).apply()
+
+    /** The document of notes about what changed, and how many of [Changes.all] are in it. */
+    var changesDoc: String?
+        get() = sp.getString("changesDoc", null)
+        set(v) = sp.edit().putString("changesDoc", v).apply()
+    var changesTold: Int
+        get() = sp.getInt("changesTold", 0)
+        set(v) = sp.edit().putInt("changesTold", v).apply()
+
     /** The document last open. */
     var lastDoc: String?
         get() = sp.getString("lastDoc", null)
