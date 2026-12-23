@@ -766,7 +766,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         hostDot = { apparatus.engine.pinDot() }
         hostTurned = { apparatus.engine.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE }
         // the pen on the circle of an apparatus that leads gears turns them, rather than its own arrow
-        apparatus.penIsPivots = { at -> leadsUnder(at) }
+        // the pen is the pivots' there, or, on the cursor, the word's it stands by
+        apparatus.penIsPivots = { at -> leadsUnder(at) || marksWord(at) }
         onLines = { parts -> apparatusLines(parts) }
         onNumberTap = { p -> host.speedTapped(p) }
         feel = Feel(activity, this).also { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
@@ -2441,7 +2442,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             // a dot or cross over the word: as far up as an i's dot goes, the same as for a word still
             // waiting on screen ([HeldWords.nearPending]). A word with no tall letter ends at the tops
             // of its small ones, so its i's dot is well above it
-            val over = small && inside
+            // (and a little past the last letter, where the dot of a leaning i falls; a quote there is taller)
+            val over = small && (inside || big <= 0.3 * wx && b.centerX > r.maxX && b.centerX <= r.maxX + 0.3 * wx)
             if (b.centerY < r.minY - (if (over) 1.4 else 0.4) * wx || b.centerY > r.maxY + 0.4 * wx) continue
             val beside = b.centerX in (r.minX - 0.6 * wx)..(r.maxX + 0.9 * wx)
             // on the word: up to a letter and a half, or a thin bar (one cross over several t's)
@@ -2459,6 +2461,21 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         edit { doc = doc.update(w.id) { withAdded(it as DocWord, listOf(added)) } }
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
         return true
+    }
+
+    /**
+     * Whether the pen at [at] (the apparatus layer's px), while the apparatus is the cursor, is over
+     * a word where its dots and crosses go: then it writes, and the cursor is left to the finger.
+     * A little past the last letter too, since a dot leans with the writing.
+     */
+    private fun marksWord(at: android.graphics.PointF): Boolean {
+        if (mode != Mode.PEN || apparatus.field != null || apparatus.engine.mode != dev.voidfemme.hone.core.apparatus.Mode.CURSOR) return false
+        val p = toPage(at)
+        val X = docXf().toDouble()
+        return touchFlow?.placed.orEmpty().any { w ->
+            val wx = X * (doc.wordByKey(w.key) ?: return@any false).size
+            p.x in w.box.minX..(w.box.maxX + 0.3 * wx) && p.y in (w.box.minY - 1.4 * wx)..(w.box.maxY + 0.4 * wx)
+        }
     }
 
     /**

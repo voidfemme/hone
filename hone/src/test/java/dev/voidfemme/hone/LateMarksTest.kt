@@ -1,6 +1,7 @@
 package dev.voidfemme.hone
 
 import dev.voidfemme.hone.core.DocWord
+import dev.voidfemme.hone.core.apparatus.Mode as Shape
 import dev.voidfemme.ink.InkStroke
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -103,7 +104,8 @@ class LateMarksTest : OnScreen() {
         }
         picture("late-line")
     }
-    private fun wordAtRaw(raw: Pair<Float, Float>) = words.firstOrNull { w -> w.main.any { m -> m.points.any { abs(it.x - raw.first) < 1.5f && abs(it.y - raw.second) < 1.5f } } }
+    /** Each was written over its own stretch of the line; ink still waiting can slide up or down a little with the page, never along it. */
+    private fun wordAtRaw(raw: Pair<Float, Float>) = words.firstOrNull { w -> w.main.any { m -> raw.first in m.points.minOf { it.x }..m.points.maxOf { it.x } } }
 
     /** Between two lines it is the lower word's dot, even among the upper one's tails; a full stop stays with the word it follows. */
     @Test fun betweenLinesADotIsTheLowerWords() {
@@ -122,6 +124,30 @@ class LateMarksTest : OnScreen() {
         }
         val b = box("gyp"); dot(b.right + 0.3f * letter(), b.top + letter(), 0.12f * letter()); settle()
         assertEquals(listOf(had[0] + 1, had[1]), listOf(marks("gyp"), marks("nun")))
+    }
+    /** The cursor stands by the word: the pen still reaches every letter, and the cursor is still the finger's. */
+    @Test fun theCursorLeavesThePenItsWord() {
+        val e = page.apparatus.engine
+        given("gyp nun"); page.caretAtEnd(); idle(800)
+        assertEquals(Shape.CURSOR, e.mode)
+        for (along in listOf(0.1f, 0.5f, 0.7f, 0.9f, 1f)) {
+            val b = page.shownWords.last().box
+            dot(b.left + along * b.width(), b.top - 0.5f * letter(), 0.12f * letter()); idle(400)
+            assertEquals("$along along", listOf(0, 1), words.map { it.minor.size })
+            assertEquals(Shape.CURSOR, e.mode)
+            page.undoLast(); idle(400)
+        }
+        val b = page.shownWords.last().box
+        bar(b.right - 0.3f * letter(), b.centerY(), 0.7f * letter()); idle(400)
+        assertEquals("a cross on the last letter", 1, words.last().minor.size)
+        page.undoLast(); idle(800); penAway()
+        fun red() = e.currentPose().pivot.let { it.x * d to it.y * d }
+        val was = red()
+        finger().down(was).to(onPage(page.shownWords[0].box.right + 2f, page.shownWords[0].box.centerY()), 12).up(); idle(1500)   // and it has settled there
+        assertTrue("a finger moves it: $was ${red()}", was.first - red().first > letter())
+        assertEquals(Shape.CURSOR, e.mode)
+        tap(red())   // it takes about a second to turn back
+        wait("a finger's tap to turn it back") { e.mode == Shape.A && !page.hasCaret }
     }
     private val ids = HashMap<String, Long>()
 }

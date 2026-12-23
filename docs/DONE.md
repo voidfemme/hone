@@ -32,4 +32,4 @@ The apparatus and the pivots come off the rail and go back to it (`RailTest.theI
 
 ## Fixed: late dots and crosses
 - A dot put over a word already on the page joins it from as high as an i's dot goes (1.4 letters; it was 0.4, so most became items of their own). Tested by pen in `LateMarksTest`: heights, writing sizes, a whole line marked afterwards, and between two lines.
-- Still open: while the text cursor stands by a word, it takes the pen on that word's last letters, so a dot there is lost. That is in `ApparatusLayer.kt`, which is not to be edited.
+- While the text cursor stands by a word, the pen over that word writes on it; a finger still moves and taps the cursor. Done through the layer's own `penIsPivots` question, so `ApparatusLayer.kt` is as it was. Drag the cursor with a finger there: a pen that starts over a word writes.
