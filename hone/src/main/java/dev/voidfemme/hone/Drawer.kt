@@ -19,8 +19,10 @@ import kotlin.math.abs
  */
 class Quick(val name: () -> String, val lit: () -> Boolean = { false }, val act: (() -> Unit)? = null, val section: (() -> List<View>)? = null,
             /** Its part takes the whole width of the page. */
-            val wide: Boolean = false) {
-    constructor(name: String, lit: () -> Boolean = { false }, act: (() -> Unit)? = null, section: (() -> List<View>)? = null, wide: Boolean = false) : this({ name }, lit, act, section, wide)
+            val wide: Boolean = false,
+            /** The part shows from the view with this tag down. */
+            val at: String? = null) {
+    constructor(name: String, lit: () -> Boolean = { false }, act: (() -> Unit)? = null, section: (() -> List<View>)? = null, wide: Boolean = false, at: String? = null) : this({ name }, lit, act, section, wide, at)
 }
 
 /** What a name on the rail pulls out: up to seven quick keys, in the rail's own rows, and which of them shows first. */
@@ -79,7 +81,7 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
         fun fill(p: Pulls) {
             removeAllViews(); rows.clear(); addView(title); title.text = p.name.shown(); title.setTextColor(Ui.theme.text); title.typeface = Ui.display
             p.quick.forEachIndexed { i, q ->
-                val k = q?.let { WordKey(context, it.name(), it.name(), { if (it.section != null) open && section == i else it.lit() }) { fire(i, stay = true) }.oneLine() }
+                val k = q?.let { WordKey(context, it.name(), it.name(), { if (it.section != null) open && section == i else it.lit() }, it.section != null) { fire(i, stay = true) }.oneLine() }
                 rows.add(k); if (k != null) addView(k)
             }
         }
@@ -200,6 +202,7 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
         body.removeAllViews()
         shows?.quick?.getOrNull(i)?.section?.invoke()?.forEach { body.addView(it, if (wide && it is MapView) LinearLayout.LayoutParams(-1, 0, 1f) else LinearLayout.LayoutParams(-1, -2)) }
         scroll.scrollTo(0, 0)
+        shows?.quick?.getOrNull(i)?.at?.let { tag -> scroll.post { body.findViewWithTag<View>(tag)?.let { if (it !== body.getChildAt(0)) scroll.scrollTo(0, it.top) } } }
         follow()
     }
 
@@ -256,7 +259,7 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
 /** A name on the rail. Pressed, its drawer opens or closes; pulled toward the page, the drawer's keys come with it. */
 @SuppressLint("ViewConstructor")
 class NameKey(context: Context, val pulls: Pulls, private val drawer: Drawer, private val outward: () -> Int) :
-    WordKey(context, pulls.name, pulls.name, { drawer.open && drawer.shows === pulls }, { drawer.toggle(pulls) }) {
+    WordKey(context, pulls.name, pulls.name, { drawer.open && drawer.shows === pulls }, act = { drawer.toggle(pulls) }) {
     private var x0 = 0f; private var y0 = 0f
     private var pulling = false
 

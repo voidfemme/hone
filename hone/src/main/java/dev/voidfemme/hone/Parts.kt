@@ -95,7 +95,9 @@ class Wrapping(context: Context) : ViewGroup(context) {
 
 /** A key that is a word: black field while pressed, red while it is what's on. */
 @SuppressLint("ViewConstructor")
-open class WordKey(context: Context, private val word: String, name: String = word, private val lit: () -> Boolean = { false }, private val act: () -> Unit) : TextView(context), Follows {
+open class WordKey(context: Context, private val word: String, name: String = word, private val lit: () -> Boolean = { false },
+                   /** Lit means only that its part is what shows: a bar beside it, not a red field. */
+                   private val shows: Boolean = false, private val act: () -> Unit) : TextView(context), Follows {
     /** Shown as pressed by something other than a touch on it (a pull that has reached it). */
     var aimed = false
         set(v) { if (v != field) { field = v; follow() } }
@@ -120,8 +122,14 @@ open class WordKey(context: Context, private val word: String, name: String = wo
         text = word.shown()
         isSelected = on
         val down = isPressed || aimed
-        setBackgroundColor(if (down) HexColor.withAlpha(t.text, 0xff) else if (on) t.signal else 0)
-        setTextColor(if (down) HexColor.withAlpha(t.page, 0xff) else if (on) t.onSignal else t.text)
+        setBackgroundColor(if (down) HexColor.withAlpha(t.text, 0xff) else if (on && !shows) t.signal else 0)
+        setTextColor(if (down) HexColor.withAlpha(t.page, 0xff) else if (on && !shows) t.onSignal else t.text)
+    }
+
+    private val bar = Paint()
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c)
+        if (shows && isSelected && !isPressed && !aimed) { bar.color = Ui.theme.signal; c.drawRect(0f, 0f, 2f * Ui.heavy(context), height.toFloat(), bar) }
     }
 
     override fun dispatchSetPressed(pressed: Boolean) { super.dispatchSetPressed(pressed); follow() }

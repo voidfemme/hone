@@ -28,15 +28,16 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     /** Seven rows, for good: each name keeps its own, whether or not the others are there. */
     private val nameSlots = ArrayList<NameKey?>()
     private lateinit var drawer: Drawer
+    private lateinit var blade: Blade
+    private lateinit var typist: View
 
     /**
      * The drawer covers the instrument, except while the apparatus is the cursor in one of the
      * drawer's own fields: then it stands over it. Touches go the way things are drawn.
      */
-    override fun getChildDrawingOrder(count: Int, i: Int): Int = when {
-        page.apparatus.field == null || i < count - 2 -> i
-        i == count - 2 -> count - 1
-        else -> count - 2
+    override fun getChildDrawingOrder(count: Int, i: Int): Int {
+        val a = if (page.apparatus.field == null) return i else indexOfChild(page.apparatus)
+        return if (i < a) i else if (i == count - 1) a else i + 1
     }
 
     /** The keyboard's height over the bottom of the screen. */
@@ -54,13 +55,16 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     init { setWillNotDraw(false); clipChildren = false }
 
     /** Puts everything on, back to front. */
-    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer) {
+    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View) {
+        this.blade = blade; this.typist = typist
+        addView(typist)
         addView(page.surface)
         addView(strip)
         addView(home); addView(supply)
         for (k in rail) { slots.add(k); if (k != null) { keys.add(k); addView(k) } }
         for (n in names) { nameSlots.add(n); if (n != null) { this.names.add(n); addView(n) } }
         addView(page.pivots); addView(page.apparatus)
+        addView(blade)
         this.drawer = drawer; addView(drawer)
         isChildrenDrawingOrderEnabled = true
     }
@@ -113,6 +117,8 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         drawer.covered = maxOf(0, keyboard - (h - low))
         val wide = (pageR - pageL - 2 * rule).let { if (drawer.wide) it else minOf(px(448f), it) }
         if (mirrored) put(drawer, pageR - rule - wide, top, pageR - rule, low) else put(drawer, pageL + rule, top, pageL + rule + wide, low)
+        blade.mirrored = mirrored; blade.covered = drawer.covered
+        put(blade, pageL + rule, top, pageR - rule, low); put(typist, pageL + rule, top, pageL + rule + 1, top + 1)
         put(page.pivots, 0, 0, w, h); put(page.apparatus, 0, 0, w, h)
     }
 
@@ -140,7 +146,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     }
 
     /** The theme or what is shown changed: everything drawn again. */
-    fun refresh() { strip.restyle(); invalidate(); for (k in keys) k.invalidate(); for (n in names) n.follow(); drawer.follow() }
+    fun refresh() { strip.restyle(); invalidate(); for (k in keys) k.invalidate(); for (n in names) n.follow(); drawer.follow(); blade.follow() }
 
     /** Under the page: the document's title, and for a few seconds what just happened. Nothing to press. */
     class Strip(context: Context) : ViewGroup(context) {

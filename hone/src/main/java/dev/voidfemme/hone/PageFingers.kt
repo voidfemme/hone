@@ -39,6 +39,12 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
 
     private enum class Doing { NOTHING, MAYBE, SCROLL, CARRY, EXTEND, TWO, ZOOM, LASSO, RUB, SPENT }
     private var doing = Doing.NOTHING
+    /** Something is being selected or carried just now. */
+    val choosing get() = doing == Doing.CARRY || doing == Doing.EXTEND || doing == Doing.LASSO
+    /** A touch is over. */
+    var settled: () -> Unit = {}
+    /** A finger put the cursor somewhere. */
+    var cursorPut: () -> Unit = {}
     private val slop = Ui.dp(context, 8f)
     private var x0 = 0f; private var y0 = 0f
     private var lastX = 0f; private var lastY = 0f
@@ -138,7 +144,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         return true
     }
 
-    private fun end() { doing = Doing.NOTHING; from = null; speed?.recycle(); speed = null }
+    private fun end() { doing = Doing.NOTHING; from = null; speed?.recycle(); speed = null; settled() }
 
     private fun spreadOf(e: MotionEvent) = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)).coerceAtLeast(1f)
 
@@ -189,6 +195,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         if (page.selection.isNotEmpty()) page.selection = emptySet()
         page.apparatus.pageTookCaret()
         page.dropCaret(x, y, true)
+        cursorPut()
     }
 
     // ---------------------------------------------------------------- the pen, rubbing out
@@ -216,7 +223,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     }
 
     private fun grow(x: Float, y: Float) { trail.add(PointF(x, y)); lasso.lineTo(x, y); invalidate() }
-    private fun clearLasso() { lasso.rewind(); trail.clear(); doing = Doing.NOTHING; invalidate() }
+    private fun clearLasso() { lasso.rewind(); trail.clear(); doing = Doing.NOTHING; invalidate(); settled() }
 
     /** Drawn round things: what's inside. Drawn across them: what it crossed. A tap: that one, in or out. */
     private fun choose() {

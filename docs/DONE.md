@@ -33,6 +33,36 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Delete a document | map, here, **delete**; kept 30 days under **loose** | `MapTest.deletedAndPutBack` |
 | List every document that links to this one | map, **here** | `MapTest.youWalkIt`, `aDrawingsLinkCounts` |
 | Notes about what changed in Hone | map, here, **what changed in hone** | `MapTest.whatChanged` |
+| Bold | text, **bold** (one pull); the blade; Ctrl+B | `TextTest.marksOnWhatIsSelected` |
+| Italic | text, **italic**; the blade; Ctrl+I | `TextTest.marksOnWhatIsSelected` |
+| Underline | text, **underline**; the blade; Ctrl+U | `TextTest.marksOnWhatIsSelected` |
+| Strike through | text, more; the blade, more | `TextTest.marksOnWhatIsSelected` |
+| Colour of words: theme colour, red, orange, green, blue, purple | text, **ink**; the blade, ink | `TextTest.marksOnWhatIsSelected` |
+| Highlight words in yellow, green, pink or blue | text, **mark**; the blade, mark | `TextTest.marksOnWhatIsSelected` |
+| Clear all formatting | text, more; the blade, more | `TextTest.marksOnWhatIsSelected` |
+| Heading, three sizes, or plain text | text, **heading** | `TextTest.headingsListsQuotesAndIndent` |
+| Bulleted list | text, **list** | `TextTest.headingsListsQuotesAndIndent` |
+| Numbered list | text, **list** | `TextTest.headingsListsQuotesAndIndent` |
+| Automatic numbering of list items | text, list | `TextTest.returnInAListWritesTheNextNumber` |
+| Quote | text, paragraph; the blade, more | `TextTest.headingsListsQuotesAndIndent` |
+| Indent more or less | text, paragraph; the blade, more | `TextTest.headingsListsQuotesAndIndent` |
+| Wrap words in brackets or quotation marks, or unwrap them | the blade, more | `TextTest.moreForWords` |
+| Join two paragraphs, or start a new paragraph at a word | the blade, more | `TextTest.moreForWords` |
+| Join words that were cut apart, or split words that ran together | the blade, word: join into one, or type a space | `TextTest.whatAWordSays` |
+| Copy, cut and paste handwriting | the blade: copy, cut; the cursor's: paste; Ctrl+C, X, V | `TextTest.theBladeForWords` |
+| Delete the selection | the blade: delete; Delete key | `TextTest.theBladeForWords` |
+| Select all | the blade, more; the cursor's blade; Ctrl+A | `TextTest.theBladeForWords` |
+| Make the selection larger or smaller | the blade, more | `TextTest.moreForWords` |
+| Rewrite selected words by hand | the blade, word: write again | `TextTest.writtenAgainByHand` |
+| Accept or correct what a word was read as | the blade, word: right, another reading, or typed | `TextTest.whatAWordSays` |
+| Add a word to the word list, or remove one | the blade, word | `TextTest.whatAWordSays` |
+| Choose how typed words are set: your own hand, serif, sans, mono, cursive | text, typed words; the blade, word | `TextTest.howTypedWordsAreSet` |
+| Typed letters that vary each time, and the weight of typed words | text, typed words | `TextTest.howTypedWordsAreSet` |
+| Return: a new line or paragraph | the cursor's blade: return; Enter | `TextTest.theBladeForTheCursor` |
+| Delete behind or ahead of the cursor | the cursor's blade (hold to go on); Backspace, Delete | `TextTest.deletesAndHoldingThem` |
+| Cursor position: move by a word, or by a character in typed text | the cursor's blade: back, on; arrow keys; tap | `TextTest.theBladeForTheCursor` |
+| Add an empty line above or below a line of writing, or take one away | the cursor's blade, lines | `TextTest.theBladeForTheCursor` |
+| Type with a keyboard | the cursor's blade, or text: type; a real keyboard just types | `TextTest.typing` |
 
 Left- or right-handed: settings, **right hand / left hand** (`SettingsDrawerTest.theHandMovesTheRail`).
 

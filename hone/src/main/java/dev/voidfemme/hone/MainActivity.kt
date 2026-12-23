@@ -18,8 +18,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var fingers: PageFingers
     private lateinit var drawer: Drawer
     private var feel: Feel? = null
+    private val keys by lazy { TextKeys(page, ::refresh) }
     private val back = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else page.selection = emptySet() }
+        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else page.selection = emptySet() }
     }
 
     /** What the pen does. */
@@ -44,6 +45,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var undo: StepKey
     private lateinit var redo: StepKey
     private lateinit var map: Pulls
+    private lateinit var text: Pulls
+    private lateinit var blade: Blade
+    private lateinit var blades: Blades
+    private lateinit var typist: Typist
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,8 +69,14 @@ class MainActivity : ComponentActivity() {
         drawer = Drawer(this, ::tick, ::refresh)
         // the rows, for good: tools, text, insert, page, map, hand, settings
         map = MapDrawer(page, { drawer }, ::refresh).pulls
-        val names = listOf(null, null, null, null, map, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
-        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer)
+        typist = Typist(this, page) { blades.cursorAsked = false; keepInView(); refresh() }
+        blade = Blade(this, ::refresh)
+        blades = Blades(page, blade, fingers, { drawer.shows != null }, ::type, ::tick, ::refresh)
+        fingers.settled = { blades.update() }
+        fingers.cursorPut = { blades.cursorAsked = true; blades.update() }
+        text = TextDrawer(page, ::type, ::refresh).pulls
+        val names = listOf(null, text, null, null, map, null, SettingsDrawer(page, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
+        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist)
         // Android's back: the drawer goes in, then the selection goes, then the app
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -73,6 +84,7 @@ class MainActivity : ComponentActivity() {
             val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             shell.setInsets(i.left, i.top, i.right, i.bottom)
             shell.keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
+            shell.post(::keepInView)
             WindowInsets.CONSUMED
         }
         setContentView(shell)
@@ -90,6 +102,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun useBefore() = use(before)
+
+    /** The keyboard comes up and types where the cursor is, or at the end. */
+    private fun type() { drawer.close(); page.selection = emptySet(); typist.begin(); if (!page.hasCaret) page.caretAtEnd(); refresh() }
+
+    /** While typing, the cursor's line stays above the keyboard. */
+    private fun keepInView() {
+        if (!typist.isFocused) return
+        val c = page.cursor ?: return
+        val low = page.viewHeight - drawer.covered - c.height()
+        if (c.bottom > low) page.scrollBy(c.bottom - low) else if (c.top < 0) page.scrollBy(c.top - c.height())
+    }
 
     /** One change back, or on again. False when there is none. */
     private fun step(back: Boolean): Boolean {
@@ -114,8 +137,9 @@ class MainActivity : ComponentActivity() {
             val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             c.setSystemBarsAppearance(if (light) bars else 0, bars)
         }
-        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty()
+        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null
         shell.refresh()
+        blades.update()
         moved()
     }
 
@@ -124,6 +148,7 @@ class MainActivity : ComponentActivity() {
         if (!::drawer.isInitialized) return
         undo.quiet = !page.canUndo; redo.quiet = !page.canRedo
         if (titled !== page.document) { titled = page.document; shell.strip.title.text = page.title() }
+        blades.moved()
         shell.invalidate()
     }
 
@@ -138,7 +163,8 @@ class MainActivity : ComponentActivity() {
         }
         override fun shown() = moved()
         override fun busy(label: String?) { say(label ?: "") }
-        override fun strokeDone() { if (once) use(Pen.WRITE) }
+        override fun cursorHeld(at: android.graphics.PointF) { blades.cursorAsked = true; blades.update() }
+        override fun strokeDone() { blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
@@ -146,6 +172,12 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_Z -> { step(!e.isShiftPressed); return true }
             KeyEvent.KEYCODE_Y -> { step(false); return true }
             KeyEvent.KEYCODE_A -> { page.selectAll(); return true }
+            KeyEvent.KEYCODE_C -> { page.copySelection(); return true }
+            KeyEvent.KEYCODE_X -> { page.copySelection(); page.deleteSelection(); return true }
+            KeyEvent.KEYCODE_V -> { blades.paste(); return true }
+            KeyEvent.KEYCODE_B -> { keys.setBold(); return true }
+            KeyEvent.KEYCODE_I -> { keys.setItalic(); return true }
+            KeyEvent.KEYCODE_U -> { keys.setUnderline(); return true }
             KeyEvent.KEYCODE_O -> { drawer.show(map, 2); return true }
             KeyEvent.KEYCODE_PAGE_UP -> { page.stepDoc(-1); return true }
             KeyEvent.KEYCODE_PAGE_DOWN -> { page.stepDoc(1); return true }
@@ -154,7 +186,9 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_PAGE_UP -> { page.scrollBy(-0.85f * page.viewHeight); return true }
             KeyEvent.KEYCODE_PAGE_DOWN -> { page.scrollBy(0.85f * page.viewHeight); return true }
         }
-        return page.key(code, e) || super.onKeyDown(code, e)
+        if (code == KeyEvent.KEYCODE_ESCAPE && back.isEnabled) { back.handleOnBackPressed(); return true }
+        if (page.selection.isNotEmpty() && (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL)) { page.deleteSelection(); return true }
+        return typist.key(code, e) || super.onKeyDown(code, e)
     }
 
     /** Samsung's pen gives touches made with its button held numbers of its own (211 down, 212 up, 213 move, 214 cancel). */

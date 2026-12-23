@@ -3009,6 +3009,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun shiftedInk(ink: List<InkStroke>, dy: Float) = ink.map { s -> s.withPoints(s.points.map { it.copy(y = it.y + dy) }) }
 
     val hasCaret: Boolean get() = caret != null
+    /** Where the cursor stands: its x, and its line's top and bottom (the page's px, as on screen). */
+    val cursor: RectF? get() = if (caret == null) null else wordLayer.caret
 
     /** No caret: new writing goes after the last word again. */
     fun removeCaret() { putInWriting(); caret = null; returns = 0; stateChanged(); display() }
@@ -5147,9 +5149,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     companion object {
         /** Copied ink: kept while the app runs, so it pastes into any of your documents. */
         private var inkClip: InkClip? = null
-        /** Most ink points kept in [recent] for documents other than the one just cleaned. */
         /** A deleted document is kept this long. */
         const val KEPT_DAYS = 30
+        /** Most ink points kept in [recent] for documents other than the one just cleaned. */
         private const val RECENT_POINTS = 300_000
         /** The inks and highlights on offer (null: the theme's ink, no highlight), and the marks words can be wrapped in. */
         val INKS = listOf(null to "Theme", 0xffd84343.toInt() to "Red", 0xffe08a1e.toInt() to "Orange",
