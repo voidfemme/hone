@@ -1,5 +1,5 @@
-# Builds Ink Lab and the handwriting notebook on GitHub's machines, runs the
-# handwriting tests, and offers the APKs as a download on the run's page.
+# Builds Ink Lab and Hone on GitHub's machines, runs the
+# unit tests, and offers the APKs as a download on the run's page.
 #
 # Signing: Android only installs an update signed with the same key as the
 # installed app. Store one debug keystore as the repository secret
@@ -37,23 +37,25 @@ jobs:
             echo "::warning::No DEBUG_KEYSTORE_B64 secret: this build gets a one-off key and won't install over earlier builds."
           fi
 
-      - name: Handwriting tests
+      - name: Unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :handwriting:testDebugUnitTest
+          ./gradlew --parallel --continue :hone-core:testDebugUnitTest :hone:testDebugUnitTest
 
       - name: Build APKs
-        run: ./gradlew :notebook:assembleDebug :lab:assembleDebug
+        run: ./gradlew :hone:assembleDebug :lab:assembleDebug
 
       - uses: actions/upload-artifact@v4
         with:
           name: apks
           path: |
-            notebook/build/outputs/apk/debug/*.apk
+            hone/build/outputs/apk/debug/*.apk
             lab/build/outputs/apk/debug/*.apk
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: test-report
-          path: handwriting/build/reports/tests/
+          path: |
+            hone-core/build/reports/tests/
+            hone/build/reports/tests/

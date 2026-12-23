@@ -2,6 +2,9 @@ title: What changed
 # What changed
 The newest work is first. Each item links to the page that has the detail.
 ## Latest
+- Euclid with the apparatus: a triangle, a line cut in half and a square, step by step. The band above each page watches what you draw and moves on by itself. [[euclid|More]]
+- The red ring and the line between the legs settle where lines cross. The snap key in the tray, or snapping in hone.conf, turns all settling off. [[euclid|More]]
+- New cursor looks. By handwriting it sits under the line and never covers a letter. By typed text it hangs as a plumb line. [[cursor-everywhere|More]]
 - Long gear lines are far lighter: fewer points, and each bit is painted once. [[gears|More]]
 - Pivots joined tip to tip no longer break when one arrow is stretched past the other's dot. The pen can start a gear curve from any arrow. [[gears|More]]
 - Gear pivots, the string ellipse, and sounds for the apparatus and pivots. [[gears|More]]

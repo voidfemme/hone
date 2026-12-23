@@ -7,3 +7,10 @@ local.properties
 .DS_Store
 captures/
 misc/
+
+# local diagnostics: crash traces, timing logs (hone/tools/perf-report.py), screenshots
+/anr.txt
+/perf-logs/
+/file.png
+# Kotlin language server cache
+kls_database.db
