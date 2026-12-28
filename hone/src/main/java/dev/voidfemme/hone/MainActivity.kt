@@ -70,10 +70,11 @@ class MainActivity : ComponentActivity() {
         shell = Shell(this, page)
         feel = Feel(this, shell)
         fingers = PageFingers(this, page)
+        page.surface.onPen = { fingers.stopFling() }
         reading = ReadLayer(this, page) { if (::blades.isInitialized) { blades.moved(); blade.follow() } }
         page.surface.addView(reading, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(fingers, FrameLayout.LayoutParams(-1, -1))
-        cursor = LooseCursor(this, page).apply { use(page.looseCursor) }
+        cursor = LooseCursor(this, page).apply { use(page.looseCursor); penTakes = { pen == Pen.WRITE } }
         handles = Handles(this, page) { shell.strip.say(it) }
         page.surface.addView(cursor, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(handles, FrameLayout.LayoutParams(-1, -1))

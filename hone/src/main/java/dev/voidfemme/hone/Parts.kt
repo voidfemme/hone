@@ -93,10 +93,10 @@ class Wrapping(context: Context) : ViewGroup(context) {
     }
 }
 
-/** A key that is a word: black field while pressed, red while it is what's on. */
+/** A key that is a word: a black field while it is pressed, and on the one of several that is the case. Red while what it opens is out ([opening]). */
 @SuppressLint("ViewConstructor")
 open class WordKey(context: Context, private val word: String, name: String = word, private val lit: () -> Boolean = { false },
-                   /** Lit means only that its part is what shows: a bar beside it, not a red field. */
+                   /** Lit means only that its part is what shows: a red bar beside it, not a field. */
                    private val shows: Boolean = false, private val act: () -> Unit) : TextView(context), Follows {
     /** Shown as pressed by something other than a touch on it (a pull that has reached it). */
     var aimed = false
@@ -117,6 +117,10 @@ open class WordKey(context: Context, private val word: String, name: String = wo
     private var exact = false
     fun exactly() = apply { exact = true; follow() }
 
+    /** Lit means that what it opens is out: its field is red. */
+    private var opens = false
+    fun opening() = apply { opens = true; follow() }
+
     /** On one line whatever the size of the text: it shrinks to its place, which can't grow. */
     fun oneLine() = apply { Parts.oneLine(this, 15) }
 
@@ -126,8 +130,8 @@ open class WordKey(context: Context, private val word: String, name: String = wo
         text = if (exact) word else word.shown()
         isSelected = on
         val down = isPressed || aimed
-        setBackgroundColor(if (down) HexColor.withAlpha(t.text, 0xff) else if (on && !shows) t.signal else 0)
-        setTextColor(if (down) HexColor.withAlpha(t.page, 0xff) else if (on && !shows) t.onSignal else t.text)
+        setBackgroundColor(if (down) HexColor.withAlpha(t.text, 0xff) else if (on && !shows) (if (opens) t.signal else HexColor.withAlpha(t.text, 0xff)) else 0)
+        setTextColor(if (down) HexColor.withAlpha(t.page, 0xff) else if (on && !shows) (if (opens) t.onSignal else HexColor.withAlpha(t.page, 0xff)) else t.text)
     }
 
     private val bar = Paint()
@@ -138,6 +142,60 @@ open class WordKey(context: Context, private val word: String, name: String = wo
 
     override fun dispatchSetPressed(pressed: Boolean) { super.dispatchSetPressed(pressed); follow() }
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); info.className = "android.widget.Button" }
+}
+
+/** The two things a switch can be, in the order they stand in its block, and which of them it is. */
+class Halves(val first: String, val second: String, val onOff: Boolean = false, val isSecond: () -> Boolean) {
+    companion object { fun onOff(on: () -> Boolean) = Halves("off", "on", true, on) }
+}
+
+/** Draws a switch's block: both words, side by side, the one it is now filled. On is red; every other one is black. */
+class HalvesBlock(private val context: Context, val of: Halves) {
+    private val p = Paint(); private val word = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+
+    fun draw(c: Canvas, l: Float, t: Float, r: Float, b: Float, down: Boolean = false) {
+        val th = Ui.theme; val rule = Ui.rule(context).toFloat(); val mid = (l + r) / 2f; val second = of.isSecond()
+        val ink = HexColor.withAlpha(if (down) th.page else th.text, 0xff); val ground = HexColor.withAlpha(if (down) th.text else th.page, 0xff)
+        val red = of.onOff && second
+        p.style = Paint.Style.FILL; p.color = if (red) th.signal else ink
+        c.drawRect(if (second) mid else l, t, if (second) r else mid, b, p)
+        p.color = ink
+        c.drawRect(l, t, r, t + rule, p); c.drawRect(l, b - rule, r, b, p); c.drawRect(l, t, l + rule, b, p); c.drawRect(r - rule, t, r, b, p)
+        val room = (r - l) / 2f - 4 * rule
+        for (i in 0..1) {
+            val s = (if (i == 0) of.first else of.second).shown(); val now = (i == 1) == second
+            word.typeface = Ui.sansMedium; word.textSize = Ui.sp(context, 14f)
+            // whatever the size of the text, the word keeps inside its half
+            val most = minOf(room / word.measureText(s), (b - t) / (word.descent() - word.ascent())); if (most < 1f) word.textSize *= most
+            word.color = if (!now) ink else if (red) th.onSignal else ground
+            c.drawText(s, if (i == 0) (l + mid) / 2f else (mid + r) / 2f, (t + b) / 2f - (word.ascent() + word.descent()) / 2f, word)
+        }
+    }
+
+    companion object { const val HEIGHT = 26f }
+}
+
+/** Something that is one of two: its name, and under it the block with both. A press anywhere on it turns it to the other. */
+@SuppressLint("ViewConstructor")
+class SplitKey(context: Context, word: String, name: String, halves: Halves, act: () -> Unit) : WordKey(context, word, name, act = act) {
+    private val block = HalvesBlock(context, halves)
+    init {
+        gravity = android.view.Gravity.BOTTOM
+        val m = Parts.px(context, 12f); setPadding(m, 0, m, Parts.px(context, HalvesBlock.HEIGHT + 3f))
+        minHeight = Parts.px(context, 56f); minWidth = Parts.px(context, 104f); minimumWidth = minWidth
+        Parts.oneLine(this, 15)
+    }
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c)
+        val m = Ui.dp(context, 8f); val b = height - Ui.dp(context, 2f)
+        block.draw(c, m, b - Ui.dp(context, HalvesBlock.HEIGHT), width - m, b, isPressed || aimed)
+    }
+    override fun follow() { super.follow(); invalidate() }
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info); val h = block.of; val second = h.isSecond()
+        if (h.onOff) { info.className = "android.widget.Switch"; info.isCheckable = true; @Suppress("DEPRECATION") run { info.isChecked = second } }
+        else if (Build.VERSION.SDK_INT >= 30) info.stateDescription = if (second) h.second else h.first
+    }
 }
 
 /** One of a list: a name, and under it, quieter, something about it. Black while pressed, like any key. */
@@ -163,17 +221,17 @@ class PageRow(context: Context, title: String, under: String, name: String, act:
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); info.className = "android.widget.Button" }
 }
 
-/** On or off: a square, empty or filled. The whole row presses it. */
+/** On or off: the block with both at the end of the row. The whole row presses it. */
 @SuppressLint("ViewConstructor")
 class SwitchRow(context: Context, name: String, about: String, private val get: () -> Boolean, private val set: (Boolean) -> Unit) : LinearLayout(context), Follows {
-    private val p = Paint()
     private var on = get()
+    private val block = HalvesBlock(context, Halves.onOff { on })
 
     init {
         orientation = VERTICAL; setWillNotDraw(false)
         gravity = android.view.Gravity.CENTER_VERTICAL
         minimumHeight = Parts.px(context, 48f)
-        setPadding(0, Parts.px(context, 8f), Parts.px(context, 40f), Parts.px(context, 8f))
+        setPadding(0, Parts.px(context, 8f), Parts.px(context, WIDE + 12f), Parts.px(context, 8f))
         addView(Parts.words(context, name.shown()))
         if (about.isNotEmpty()) addView(Parts.words(context, about, 13f, quiet = true))
         contentDescription = name; isClickable = true; isFocusable = true
@@ -183,12 +241,10 @@ class SwitchRow(context: Context, name: String, about: String, private val get: 
     override fun follow() { on = get(); isSelected = on; invalidate() }
 
     override fun onDraw(c: Canvas) {
-        val t = Ui.theme; val s = Ui.dp(context, 20f); val r = Ui.rule(context).toFloat()
-        val l = width - s - r; val top = Ui.dp(context, 10f)
-        p.color = t.text; p.style = Paint.Style.STROKE; p.strokeWidth = r
-        c.drawRect(l, top, l + s, top + s, p)
-        if (on) { p.style = Paint.Style.FILL; p.color = t.signal; c.drawRect(l + 2 * r, top + 2 * r, l + s - 2 * r, top + s - 2 * r, p) }
+        val top = Ui.dp(context, 6f)
+        block.draw(c, width - Ui.dp(context, WIDE), top, width.toFloat(), top + Ui.dp(context, HalvesBlock.HEIGHT), isPressed)
     }
+    override fun dispatchSetPressed(pressed: Boolean) { super.dispatchSetPressed(pressed); invalidate() }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
@@ -196,6 +252,8 @@ class SwitchRow(context: Context, name: String, about: String, private val get: 
         @Suppress("DEPRECATION")
         info.isChecked = on
     }
+
+    private companion object { const val WIDE = 80f }
 }
 
 /** Something typed: a heavy underline and no box. It goes in with the keyboard's done, or when the field is left. */

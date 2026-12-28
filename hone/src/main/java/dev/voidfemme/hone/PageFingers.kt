@@ -55,6 +55,8 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     private var onSelected = false
     private var spread0 = 0f; private var spread = 0f
     private var mid0 = PointF(); private var midX = 0f; private var midY = 0f
+    /** Where the page was when this touch came down: a touch that turns out to be a hand puts it back there. */
+    private var was: HonePage.Lie? = null
     /** The page keeps to up and down: the drag set off nearly straight, or there is nothing to either side. */
     private var upright = true
     private var speed: VelocityTracker? = null
@@ -82,7 +84,8 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         }
     }
 
-    private fun stopFling() { scroller.forceFinished(true); removeCallbacks(fling) }
+    /** The page stops where it is: the pen is near, and it is about to be written on. */
+    fun stopFling() { scroller.forceFinished(true); removeCallbacks(fling) }
 
     /** The word whose box (a little wider) is under the touch. */
     private fun under(x: Float, y: Float): ShownWord? = page.wordAt(x, y)?.takeIf {
@@ -103,7 +106,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
             }
             if (pen && !penSelects) return false
             if (!pen && page.controlAt(e.x, e.y) != null) return false
-            x0 = e.x; y0 = e.y; lastX = x0; lastY = y0; downAt = e.eventTime
+            x0 = e.x; y0 = e.y; lastX = x0; lastY = y0; downAt = e.eventTime; was = page.lie
             if (pen) {
                 doing = Doing.LASSO; trail.clear(); trail.add(PointF(x0, y0)); lasso.rewind(); lasso.moveTo(x0, y0)
                 return true
@@ -117,6 +120,13 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         }
         if (doing == Doing.LASSO) { lassoed(e); return true }
         if (doing == Doing.RUB) { rubbed(e); return true }
+        // Android's own palm rejection takes a finger back by lifting it as "canceled"
+        val takenBack = e.flags and CANCELED != 0 && (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_POINTER_UP)
+        if (e.actionMasked == MotionEvent.ACTION_CANCEL || takenBack) {
+            calledOff(e, takenBack)
+            if (e.actionMasked == MotionEvent.ACTION_POINTER_UP) doing = Doing.SPENT else end()
+            return true
+        }
         speed?.addMovement(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && (doing == Doing.MAYBE || doing == Doing.SCROLL)) {
@@ -135,17 +145,24 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
                 else -> Unit
             }
             MotionEvent.ACTION_UP -> { removeCallbacks(hold); lifted(e); end() }
-            MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(hold)
-                when (doing) {
-                    Doing.CARRY -> page.dragSelection(0f, 0f, true)
-                    Doing.ZOOM -> page.zoomCancel()
-                    else -> Unit
-                }
-                end()
-            }
         }
         return true
+    }
+
+    /**
+     * The touch is off. What a hand did is undone: one Android took back ([takenBack]), one that spread to
+     * a palm's size, or one the pen cut short soon after it began. A page moved on purpose, which
+     * you then reach to write on, stays where you moved it.
+     */
+    private fun calledOff(e: MotionEvent, takenBack: Boolean) {
+        removeCallbacks(hold); stopFling()
+        val hand = takenBack || PalmGuard.calledOffAsPalm || e.eventTime - e.downTime < UNDO_WITHIN_MS
+        when (doing) {
+            Doing.CARRY -> page.dragSelection(0f, 0f, true)
+            Doing.ZOOM -> if (hand) page.zoomCancel() else page.zoomDone()
+            else -> Unit
+        }
+        if (hand && (doing == Doing.SCROLL || doing == Doing.TWO || doing == Doing.ZOOM)) was?.let { page.lie = it }
     }
 
     private fun end() { doing = Doing.NOTHING; from = null; speed?.recycle(); speed = null; settled() }
@@ -153,7 +170,9 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     private fun spreadOf(e: MotionEvent) = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)).coerceAtLeast(1f)
 
     private fun moved(e: MotionEvent) {
-        if (doing == Doing.MAYBE && hypot(e.x - x0, e.y - y0) > slop) {
+        // just after writing, a hand settling on the page looks like a short drag: it takes a longer one
+        val far = if (PalmGuard.Pen.near(e.eventTime, PEN_RECENT_MS)) 3 * slop else slop
+        if (doing == Doing.MAYBE && hypot(e.x - x0, e.y - y0) > far) {
             removeCallbacks(hold)
             doing = if (onSelected) Doing.CARRY else if (page.settings.holdPage || still) Doing.SPENT else Doing.SCROLL
             val (a, b) = page.sidewaysReach
@@ -177,7 +196,8 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
 
     private fun lifted(e: MotionEvent) {
         when (doing) {
-            Doing.MAYBE -> tapped(e.x, e.y)
+            // a hand that slid a little, just after writing, is no tap
+            Doing.MAYBE -> if (hypot(e.x - x0, e.y - y0) <= slop) tapped(e.x, e.y)
             Doing.CARRY -> page.dragSelection(e.x - x0, e.y - y0, true)
             Doing.SCROLL -> speed?.let { v ->
                 v.computeCurrentVelocity(1000)
@@ -277,6 +297,12 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); stopFling(); removeCallbacks(hold) }
 
     companion object { const val TWO_TAP_MS = 300L
+        /** A touch the pen cut short within this of its start was the hand coming down with it. */
+        const val UNDO_WITHIN_MS = 900L
+        /** For this long after the pen was near, one finger has to go three times as far to move the page. */
+        const val PEN_RECENT_MS = 1500L
+        /** MotionEvent.FLAG_CANCELED, which has a name only from API 33. */
+        private const val CANCELED = 0x20
         /** Sideways for each px up or down: less than this is a straight drag by a hand that isn't a ruler. */
         private const val STRAIGHT = 0.6f
     }

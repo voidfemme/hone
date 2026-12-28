@@ -33,7 +33,10 @@ class TextKeys(private val page: HonePage, private val changed: () -> Unit) {
     fun setUnderline() = act { ids -> val on = !underline(); page.style(ids) { it.copy(underline = on) } }
 
     fun key(word: String, name: String = word, lit: () -> Boolean = { false }, act: () -> Unit) = WordKey(c, word, name, lit, false, act)
-    fun marks() = listOf(key("bold", lit = bold, act = ::setBold), key("italic", lit = italic, act = ::setItalic), key("underline", lit = underline, act = ::setUnderline))
+    private fun switch(word: String, on: () -> Boolean, name: String = word, act: () -> Unit): WordKey = SplitKey(c, word, name, Halves.onOff(on), act)
+    /** On the blade there is only room for the words. */
+    fun shortMarks() = listOf(key("bold", lit = bold, act = ::setBold), key("italic", lit = italic, act = ::setItalic), key("underline", lit = underline, act = ::setUnderline))
+    fun marks() = listOf(switch("bold", bold, act = ::setBold), switch("italic", italic, act = ::setItalic), switch("underline", underline, act = ::setUnderline))
 
     fun inks(): List<View> = HonePage.INKS.map { (colour, name) ->
         InkKey(c, name.lowercase(), "ink: ${name.lowercase()}", { colour ?: Ui.theme.ink }, { all { it.ink == colour } }) { act { ids -> page.style(ids) { it.copy(ink = colour) } } }
@@ -54,13 +57,13 @@ class TextKeys(private val page: HonePage, private val changed: () -> Unit) {
     fun lists(): List<View> = listOf(
         key("bullets", "bulleted list", { list(Lists.Kind.BULLET) }) { act { page.setList(it, Lists.Kind.BULLET) } },
         key("numbers", "numbered list", { list(Lists.Kind.NUMBER) }) { act { page.setList(it, Lists.Kind.NUMBER) } },
-        key("check boxes", "check box items", { page.hasChecks(page.target()) }) { page.setChecks(page.target()); changed() })
+        switch("check boxes", { page.hasChecks(page.target()) }, "check box items") { page.setChecks(page.target()); changed() })
     fun paragraph(): List<View> = listOf(
-        key("quote", lit = { all { it.quote } }) { act { page.quote(it) } },
+        switch("quote", { all { it.quote } }) { act { page.quote(it) } },
         key("further in", "indent more") { act { page.indent(it, 1) } },
         key("further out", "indent less") { act { page.indent(it, -1) } })
     fun rest(): List<View> = listOf(
-        key("strike through", lit = strike) { act { ids -> val on = !strike(); page.style(ids) { it.copy(strike = on) } } },
+        switch("strike through", strike) { act { ids -> val on = !strike(); page.style(ids) { it.copy(strike = on) } } },
         key("clear all", "clear all formatting") { act { page.clearStyle(it) } })
 
     fun fonts(name: String, lit: (String) -> Boolean, set: (String) -> Unit): List<View> = page.fonts.map { (id, word) -> key(word.lowercase(), "$name: ${word.lowercase()}", { lit(id) }) { set(id); changed() } }
@@ -73,7 +76,7 @@ class TextDrawer(private val page: HonePage, private val type: () -> Unit, priva
     private fun part(name: String, at: String) = Quick(name, section = ::everything, at = at)
 
     val pulls = Pulls("text", listOf(
-        Quick("bold", keys.bold, act = keys::setBold), Quick("italic", keys.italic, act = keys::setItalic), Quick("underline", keys.underline, act = keys::setUnderline),
+        Quick("bold", Halves.onOff(keys.bold), keys::setBold), Quick("italic", Halves.onOff(keys.italic), keys::setItalic), Quick("underline", Halves.onOff(keys.underline), keys::setUnderline),
         part("ink", "ink"), part("mark", "mark"), part("heading", "heading"), part("list", "list"),
     ), first = 3)
 

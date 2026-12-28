@@ -20,7 +20,7 @@ Folded, it reads as an H. Flat colour, sharp edges, no shadows, no bounce. It is
 
 The engine's names (`Mode`) are in brackets.
 
-**Folded (A).** Either in storage or parked on the page. Only the red dot picks it up. Dragging the dot out of storage unfolds it as it goes. A finger tap on the folded body (not the dot) is reported to you (`foldedTapped`).
+**Folded (A).** In storage; or parked on the page, which Hone Next never does (it turns on `engine.staysOpen`). Only the red dot picks it up. Dragging the dot out of storage unfolds it as it goes. A finger tap on the folded body (not the dot) is reported to you (`foldedTapped`).
 
 **Open and free, legs closed (B).**
 - Drag the red dot: carry the whole thing.

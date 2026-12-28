@@ -84,8 +84,9 @@ class FoldTest : WithInstruments() {
 /** At night, with large text and the left hand. */
 @Config(qualifiers = OnScreen.UPRIGHT, fontScale = 1.6f)
 class FoldLargeTest : WithInstruments() {
-    override fun before(prefs: Prefs) { prefs.leftHanded = true; prefs.sp.edit().putBoolean(Trial.FOLD.key, true).apply() }
+    override fun before(prefs: Prefs) { prefs.leftHanded = true }
     @Test fun looks() {
+        page.set(Trial.FOLD.key, "on")
         page.setNight(true); val p = pivot(Vec2(300f, 450f)); val q = pivot(Vec2(420f, 600f)); drag(chain.tip(p), q.centre.value); drag(chain.tip(q), p.centre.value, hold = 900)
         val m = chain.pivots.single(); val at = (0 until 24).map { m.centre.value + Vec2.fromAngle(it * PI.toFloat() / 12) * 34f }.first { page.trials.machines.named(it) === m }; touch(at); picture("large-fold")
         for (v in views()) if (v is WordKey) assertTrue("${v.contentDescription} is large enough", v.height >= 47 * d && v.width >= 47 * d)

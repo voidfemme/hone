@@ -33,7 +33,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
         Quick("find", act = { find(); drawer().close() }),
         Quick("headings", section = ::headings),
         Quick("title, tags", section = ::title),
-        Quick("as written", { !page.showClean }, act = { page.toggleClean(); changed() }),
+        Quick("as written", Halves.onOff { !page.showClean }) { page.toggleClean(); changed() },
         Quick("history", section = ::history),
         Quick("paper", section = ::paper),
         Quick("export", section = ::export),

@@ -394,7 +394,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The cursor stretched taller or shorter by [ratio] of its height when the stretch began. */
     private var stretchFrom: Float? = null
 
-    private fun stretchCursor(ratio: Float, done: Boolean) {
+    internal fun stretchCursor(ratio: Float, done: Boolean) {
         val from = stretchFrom ?: prefs.docXhDp.also { stretchFrom = it }
         letterSize(from * ratio)
         // on paper nothing changed (letterSize said why): don't say a size was set
@@ -735,6 +735,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     internal fun looseLine(): CaretLine? {
         if (!looseCursor || !host.cursorAllowed()) return null
+        return cursorLine()
+    }
+    private fun cursorLine(): CaretLine? {
         val at = wordLayer.caret ?: return null; val flow = lastFlow ?: return null
         return caretLineAt(flow, at) ?: CaretLine(lineRound(at.bottom, docXf(), textSpot() != null).apply { left = at.left; right = at.left }, 0f, textSpot() != null)
     }
@@ -774,7 +777,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     internal fun looseEnds(): LooseEnds? {
-        if (!looseCursor || selectionEnds() == null) return null
+        if (!looseCursor) return null
+        return textEnds()
+    }
+    private fun textEnds(): LooseEnds? {
+        if (selectionEnds() == null) return null
         val flow = lastFlow ?: return null
         val picked = inReadingOrder().filter { it.key in wordLayer.selected }
         fun end(w: ShownWord, x: Float): RectF? {
@@ -796,15 +803,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
         storageRect = { host.storage()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
         caretRect = {
-            if (!host.cursorAllowed() || looseCursor) null else wordLayer.caret?.let { c ->
+            if (!host.cursorAllowed() || looseCursor) null else cursorLine()?.box?.let { c ->
                 val r = rectIn(wordLayer)
-                // never shorter than a line of the page's writing
-                val min = 2.2f * docXf()
-                val h = maxOf(c.height(), min)
-                val top = c.centerY() - h / 2f
-                RectF(c.left + r.left, top + r.top, c.left + r.left, top + h + r.top)
+                RectF(c.left + r.left, c.top + r.top, c.left + r.left, c.bottom + r.top)
             }
         }
+        caretTall = { if (looseCursor) 0f else cursorLine()?.tall ?: 0f }
+        caretTyped = { looseCursor || cursorLine()?.typed == true }
+        figured = true
+        engine.staysOpen = true
         onCursorOn = { at ->
             val p = toPage(at)
             if (caret == null) {
@@ -817,7 +824,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         onCursorDrag = { at, done -> val p = toPage(at); if (p.y >= 0 || done) dropCaret(p.x, p.y, done) }
         onCursorHold = { at -> host.cursorHeld(toPage(at)) }
         onCursorStretch = { ratio, done -> stretchCursor(ratio, done) }
-        pageSelection = { selectionEnds() }
+        pageSelection = {
+            textEnds()?.let { e ->
+                val r = rectIn(wordLayer)
+                fun here(b: RectF?) = b?.let { RectF(it).apply { offset(r.left, r.top) } }
+                ApparatusLayer.SelectionEnds(here(e.start), here(e.end), e.typed)
+            }
+        }
         onSelectionDrag = { start, at, done -> dragSelectionEnd(start, toPage(at), done) }
         hostCursor = { host.cursorAllowed() && !looseCursor }
         onFieldTextSize = { f, px -> host.fieldTextSize(f, px) }
@@ -1913,6 +1926,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** The page moved so [y] (px from the document's top) is at the top of the view. */
     fun scrollTo(y: Float) { scroll = y.coerceAtLeast(0f); display() }
+
+    /** Where the page lies: how far down, how far across, and how near. */
+    class Lie internal constructor(internal val scroll: Float, internal val across: Float, internal val zoom: Float)
+    var lie: Lie
+        get() = Lie(scroll, across, zoom)
+        set(v) {
+            if (v.zoom != zoom) { zoomTo(v.zoom); zoomJust = true }
+            scroll = v.scroll; across = v.across; display()
+        }
 
     /** The page moved up the screen by [dy] px and to the left by [dx]. While magnified it moves as far as asked on the glass. */
     fun scrollBy(dy: Float, dx: Float = 0f) {
@@ -4126,6 +4148,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             .onSuccess { say("Saved ${f.name}") }.onFailure { say("Couldn't write it there") }
     }
 
+    private val pickBringIn = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        chosen(r)?.let { uri -> bringIn({ activity.contentResolver.openInputStream(uri) ?: throw BringIn.BadFile("That file can't be opened.") }) }
+    }
+
     /** A copy saved in a place you choose. */
     fun saveCopy(how: Export) {
         val f = export(how); copyToSave = f
@@ -5209,6 +5235,68 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     fun docIds(): List<String> = DocIo.ids(engine.store)
+
+    // ---------- another Hone's documents, letters and words ----------
+
+    /** Something is being brought in now. */
+    var bringing = false
+        private set
+
+    /** Asks for the copy of another Hone's files, and brings in what it holds. */
+    fun chooseBringIn() {
+        if (bringing) return
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        runCatching { pickBringIn.launch(i) }.onFailure { say("No app here offers files") }
+    }
+
+    /**
+     * Brings in the documents, letters and words in the copy that [open] reads ([BringIn]), off the
+     * screen's thread. The page can be written on meanwhile. [done] is told once all of it is here.
+     */
+    fun bringIn(open: () -> java.io.InputStream, done: (Result<BringIn.Told>) -> Unit = {}) {
+        if (bringing) return
+        bringing = true; say("Bringing it in. This can take a minute."); save()
+        val store = engine.store; val root = activity.filesDir; val staging = java.io.File(activity.cacheDir, "bring-in")
+        fun over(r: Result<BringIn.Told>) {
+            bringing = false; DocIo.background({ staging.deleteRecursively() }) {}
+            say(r.fold({ it.say() }, { if (it is BringIn.BadFile) it.message!! else "It couldn't be brought in: ${it.message}. Nothing you have was changed." }))
+            stateChanged(); host.changed(); done(r)
+        }
+        DocIo.background({ open().use { BringIn.unpack(it, staging) } }) { u ->
+            val got = u.getOrElse { over(Result.failure(it)); return@background }
+            DocIo.run({ BringIn.docs(got.files, root, store, DocIo.waiting() + setOfNotNull(DocIo.open)) }) { r ->
+                val docs = r.getOrElse { over(Result.failure(it)); return@run }
+                engine.run({ engine.bringIn(got.files, docs.ids) }, urgent = true, name = "engine.bring_in") { l ->
+                    val (letters, words) = l.getOrElse { over(Result.failure(it)); return@run }
+                    DocIo.run({ adopt(got.prefs, docs) }) { a -> refreshLibrary(); a.getOrNull()?.let(::startFrom); over(Result.success(BringIn.Told(docs.added, docs.updated, docs.beside, docs.same, letters, words, docs.unreadable))) }
+                }
+            }
+        }
+    }
+
+    /** The other Hone's opening page and its pins, and how its pages looked where nothing was chosen here. An index of your own stays the opening page. The empty one it took the place of, if it did. */
+    private fun adopt(from: Map<String, Any>, docs: BringIn.Docs): String? {
+        val sp = prefs.sp
+        (from["pinnedDocs"] as? Set<*>)?.mapNotNull { docs.ids[it] }?.let { if (it.isNotEmpty()) prefs.pinned = prefs.pinned + it }
+        val e = sp.edit()
+        for (k in BringIn.LOOKS) if (!sp.contains(k)) when (val v = from[k]) {
+            is String -> e.putString(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v); is Float -> e.putFloat(k, v); is Boolean -> e.putBoolean(k, v)
+        }
+        e.apply()
+        val theirs = docs.ids[from["rootDoc"]] ?: return null
+        val mine = prefs.rootDoc
+        if (mine == theirs || mine != null && runCatching { DocIo.load(engine.store, mine) }.getOrNull()?.let(::blank) != true) return null
+        prefs.rootDoc = theirs
+        return mine
+    }
+
+    private fun blank(d: Doc) = d.items.isEmpty() && d.boxes.isEmpty() && d.controls.isEmpty()
+
+    /** The index brought in takes the place of the empty one ([empty]) this Hone made when it was new, if that is still empty. */
+    private fun startFrom(empty: String) {
+        if (doc.id == empty) { if (loading != null || !blank(doc) || pending.isNotEmpty()) return; openDoc(prefs.rootDoc!!) }
+        DocIo.delete(engine.store, empty)
+    }
 
     private fun newDocId(): String = DocIo.newId(engine.store)
 

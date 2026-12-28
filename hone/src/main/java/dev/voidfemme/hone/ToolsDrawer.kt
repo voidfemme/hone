@@ -25,7 +25,7 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
         Quick("colour", section = ::pen, at = "colour"),
         Quick("line", section = ::pen, at = "line"),
         Quick("layers", section = ::layers),
-        Quick("snapping", { page.snapping }, act = { page.snapping = !page.snapping; page.host.say(if (page.snapping) "The instruments settle on lines and crossings, and turn in steps." else "Everything goes exactly where you put it."); changed() }),
+        Quick("snapping", Halves.onOff { page.snapping }) { page.snapping = !page.snapping; page.host.say(if (page.snapping) "The instruments settle on lines and crossings, and turn in steps." else "Everything goes exactly where you put it."); changed() },
     ), first = 0)
 
     private fun lessons(): List<View> {

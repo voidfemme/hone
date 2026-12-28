@@ -69,6 +69,7 @@ class PalmGuard(context: Context) : FrameLayout(context) {
             val pens = (0 until e.pointerCount).count { isPen(e, it) }
             val penLifting = e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL ||
                 (e.actionMasked == MotionEvent.ACTION_POINTER_UP && isPen(e, e.actionIndex))
+            if (penLifting) Pen.liftedAt = e.eventTime
             Pen.down = !(penLifting && (e.actionMasked != MotionEvent.ACTION_POINTER_UP || pens == 1))
         }
 
@@ -258,6 +259,11 @@ class PalmGuard(context: Context) : FrameLayout(context) {
         @Volatile var down = false
         /** When the pen was last seen (event time, uptime ms); 0: never. */
         @Volatile var seenAt = 0L
+        /** When it last left the glass (event time); 0: never. */
+        @Volatile var liftedAt = 0L
+        /** It is writing: a dot or a bar put down now belongs to the word, even right beside the cursor. */
+        fun writing(now: Long = SystemClock.uptimeMillis()) = liftedAt > 0 && now - liftedAt < WRITING_MS
+        private const val WRITING_MS = 1500L
         /** Near the screen: hovering, touching, or seen in the last [graceMs]. */
         fun near(now: Long = SystemClock.uptimeMillis(), graceMs: Long = 600L) =
             hovering || down || (seenAt > 0 && now - seenAt <= graceMs)

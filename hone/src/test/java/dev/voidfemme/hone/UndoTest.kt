@@ -58,11 +58,11 @@ class UndoTest : WithInstruments() {
         drag(home, Vec2(420f, 600f)); val t = tip; drag(t, t + Vec2(0f, 70f)); assertTrue(engine.compass); val out = tip
         fun leg(i: Int) = engine.barPolygon(i).let { q -> q.reduce { x, y -> x + y } / q.size.toFloat() }
         val l = leg(0); drag(l, l + (l - engine.pivot.value).normalized() * 90f); val e = engine.bars[0].ext.value; assertTrue(e > 50f)
-        drag(engine.pivot.value, Vec2(300f, 800f)); touch(engine.pivot.value); idle(800); assertEquals(Shape.A, engine.mode)
+        drag(engine.pivot.value, Vec2(300f, 800f)); touch(engine.pivot.value); idle(800); assertEquals(Shape.B, engine.mode)
         undo(); assertEquals(Shape.B1, engine.mode); near(Vec2(300f, 800f), engine.pivot.value, 1f); assertEquals(e, engine.bars[0].ext.value, 1f)
         undo(); near(Vec2(420f, 600f), engine.pivot.value, 1f); undo(); assertEquals(Shape.B, engine.mode); near(out, tip, 1f)
         undo(); undo(); assertEquals(Shape.A, engine.mode); near(home, engine.pivot.value, 1f); assertFalse(page.canUndo)
-        repeat(5) { redo() }; assertEquals(Shape.A, engine.mode); assertTrue(engine.parked)
+        repeat(5) { redo() }; assertEquals(Shape.B, engine.mode); assertFalse(engine.deployed); near(Vec2(300f, 800f), engine.pivot.value, 1f)
     }
 
     @Test fun aLegOnTheWallComesBack() {
@@ -71,7 +71,7 @@ class UndoTest : WithInstruments() {
         val side = if (l.x < engine.pivot.value.x) 0 else 1; val from = engine.barPolygon(side).let { q -> q.reduce { x, y -> x + y } / 4f }
         val to = if (from.x < engine.pivot.value.x) wall + 1f else page.surface.right / d - 1f
         drag(from, Vec2(to, from.y)); assertEquals(Shape.C, engine.mode); val at = engine.pivot.value
-        touch(at); idle(900); assertEquals(Shape.A, engine.mode); undo(); assertEquals(Shape.C, engine.mode); near(at, engine.pivot.value, 1f)
+        touch(at); idle(900); assertEquals(Shape.B, engine.mode); undo(); assertEquals(Shape.C, engine.mode); near(at, engine.pivot.value, 1f)
         undo(); assertEquals(Shape.B, engine.mode); assertEquals(0, engine.bars.count { it.anchored })
     }
 }

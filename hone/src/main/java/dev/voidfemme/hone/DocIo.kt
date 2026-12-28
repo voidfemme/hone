@@ -57,6 +57,9 @@ object DocIo {
     /** A deleted document put back where it was. */
     fun restore(store: PageStore, id: String, done: () -> Unit) = run({ store.restoreDoc(id) }) { deleted.remove(id); done() }
 
+    /** Documents with a version still to be written. */
+    fun waiting(): Set<String> = unsaved.keys.toSet() + setOfNotNull(writing)
+
     /** Every document, counting ones still waiting to be written for the first time. */
     fun ids(store: PageStore): List<String> = (unsaved.keys + listOfNotNull(writing) + store.docIds()).distinct().filter { it !in deleted }.sorted()
 

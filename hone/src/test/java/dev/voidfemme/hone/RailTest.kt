@@ -139,7 +139,7 @@ class PageTouchTest : OnScreen() {
         given("alpha beta gamma delta")
         tap(onWord("beta")); idle(500)
         assertTrue(page.hasCaret)
-        assertEquals(Shape.CURSOR, page.apparatus.engine.mode)
+        assertEquals("the apparatus stays in its tray", Shape.A, page.apparatus.engine.mode)
         // (the cursor stands by "beta" and its touches are its own)
         val f = finger().down(onWord("gamma")); idle(500)
         assertEquals("gamma", page.selectedText())

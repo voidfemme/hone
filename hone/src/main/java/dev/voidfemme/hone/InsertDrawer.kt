@@ -33,7 +33,7 @@ class InsertDrawer(private val page: HonePage, private val drawer: () -> Drawer,
         Quick("table", section = ::table),
         Quick("link", section = ::link),
         Quick("control", section = ::control),
-        Quick("check box", { page.hasChecks(page.target()) }, act = { page.setChecks(page.target()); changed() }),
+        Quick("check box", Halves.onOff { page.hasChecks(page.target()) }) { page.setChecks(page.target()); changed() },
         Quick("write large", act = { large(); drawer().close() }),
     ), first = 0)
 

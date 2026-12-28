@@ -21,8 +21,12 @@ class Quick(val name: () -> String, val lit: () -> Boolean = { false }, val act:
             /** Its part takes the whole width of the page. */
             val wide: Boolean = false,
             /** The part shows from the view with this tag down. */
-            val at: String? = null) {
+            val at: String? = null,
+            /** It is one of two: the block with both stands under its name. */
+            val halves: Halves? = null) {
     constructor(name: String, lit: () -> Boolean = { false }, act: (() -> Unit)? = null, section: (() -> List<View>)? = null, wide: Boolean = false, at: String? = null) : this({ name }, lit, act, section, wide, at)
+    /** A switch: on or off, or one of two that have names of their own. */
+    constructor(name: String, halves: Halves, act: () -> Unit) : this({ name }, act = act, halves = halves)
 }
 
 /** What a name on the rail pulls out: up to seven quick keys, in the rail's own rows, and which of them shows first. */
@@ -81,7 +85,10 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
         fun fill(p: Pulls) {
             removeAllViews(); rows.clear(); addView(title); title.text = p.name.shown(); title.setTextColor(Ui.theme.text); title.typeface = Ui.display
             p.quick.forEachIndexed { i, q ->
-                val k = q?.let { WordKey(context, it.name(), it.name(), { if (it.section != null) open && section == i else it.lit() }, it.section != null) { fire(i, stay = true) }.oneLine() }
+                val k = q?.let {
+                    if (it.halves != null) SplitKey(context, it.name(), it.name(), it.halves) { fire(i, stay = true) }
+                    else WordKey(context, it.name(), it.name(), { if (it.section != null) open && section == i else it.lit() }, it.section != null) { fire(i, stay = true) }.oneLine()
+                }
                 rows.add(k); if (k != null) addView(k)
             }
         }
@@ -263,7 +270,7 @@ class NameKey(context: Context, val pulls: Pulls, private val drawer: Drawer, pr
     private var x0 = 0f; private var y0 = 0f
     private var pulling = false
 
-    init { oneLine() }
+    init { oneLine(); opening() }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {

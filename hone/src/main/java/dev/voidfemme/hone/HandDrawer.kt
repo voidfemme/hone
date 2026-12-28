@@ -29,8 +29,8 @@ class HandDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
 
     val pulls = Pulls("hand", listOf(
         Quick("read now", act = { page.requestRead(manual = true) }),
-        Quick("readings", { page.showText }, act = { page.showText = !page.showText; changed() }),
-        Quick("letter edges", { page.showLetters }, act = { page.toggleLetters(); changed() }),
+        Quick("readings", Halves.onOff { page.showText }) { page.showText = !page.showText; changed() },
+        Quick("letter edges", Halves.onOff { page.showLetters }) { page.toggleLetters(); changed() },
         Quick("tidying", section = ::tidying),
         Quick("letters", section = ::letters, wide = true),
         Quick("words", section = ::words, wide = true),

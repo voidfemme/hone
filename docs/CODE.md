@@ -26,6 +26,7 @@ What to call, by subject. The file is in the same order:
 - Placed controls: `placeControl`, `bindControl`, `moveControlBy`, `stretchControl`, `controlAt`, `setControlKind`, `nameControl`, `setControlRange`
 - The instrument: `setCaliperWidth`, `caliperWidth`, `pasteUnderLegs`, `pickUnderLegs`, `foldAway`, `setSpeed`, `snapping`
 - The other experiments: `Trials.kt` holds the switches and connects each to a hook that is null or false while it is off. `Machines.kt` and `Machine.kt` fold chains and turn ink into them, `Linkage.kt` is rods, `Track.kt` and `Curves.kt` are lines as rails, `Moves.kt` is undo, `Feels.kt` the clicks, `LooseCursor.kt` the cursor, drawn as `CursorFigure.kt` says. Branches and straight tracks are inside `PivotChain.kt` (`branches`, `racks`)
+- Another Hone's files: `chooseBringIn`, `bringIn`; `BringIn.kt` only reads the copy it is given
 - Reading construction (an experiment): `construction`, `constructionAt`, `readKey`, `keepRead`, `inkRead`, `resizeRead`, `keptShown`; the kept lines are `Doc.kept`
 - Constructions: `startChapter`, `chapter`, `endChapter`
 - Writing: `setMode`, `compose` / `putIn`, `putInWriting`, `requestRead`, `toggleClean`, `toggleLetters`, `peek`, `showText`

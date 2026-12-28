@@ -1,6 +1,6 @@
 # The apparatus and pivots: a review, and experiments
 
-From reading the code and running its tests, not from holding it. The review was written before the experiments were built. All of them are built now, each off until it is turned on in **tools, width**.
+From reading the code and running its tests, not from holding it. The review was written before the experiments were built. All of them are built now, each with a switch in **tools, width**. Since 23 December 2026 they start on, except the tap sign, and "fold where it stands" is gone: out of its tray the apparatus is never folded, and a tap on the red dot only slides its legs and arrow in.
 
 ## What is strong
 - **One rule of the hand.** Finger moves, pen draws. It needs no tool switching and should stay untouched.
@@ -29,7 +29,7 @@ Checked in `PivotChain.kt`:
 A set of parts composes without limit when **what you build is the same kind of thing as what you built it from**. A pivot is a dot, a tip and a path. So let a whole assembly also be a dot, a tip and a path, and every existing rule applies to it unchanged. Machines of machines follow, with nothing new to learn.
 
 ## Experiments, in the order I would build them
-Same shapes, same look. Each has its own switch in **tools, experiments**, all off by default.
+Same shapes, same look. Each has its own switch in **tools, width**.
 
 1. **Fold an assembly into one pivot.** Drag the last triangle back to the first dot and hold it there: the chain folds into a single pivot that draws the whole chain's curve. It goes in the supply beside the plain one, with a name. Pull out as many copies as you like; open it again from its blade (its number is already for typing a speed). *This is the one that turns tools into parts.*
 2. **Every curve is a rail.** A tip can meet, and the pen can ride, a drawn line, a construction line, or the curve a chain is about to draw.

@@ -120,7 +120,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private fun cut() = key("cut") { page.copySelection(); page.deleteSelection() }
     private fun delete() = key("delete", "delete the selection") { page.deleteSelection() }
 
-    private fun wordKeys(): List<BladeKey> = listOf(copy(), cut(), delete()) + text.marks().map { v -> BladeKey("", view = { v }) } + listOf(
+    private fun wordKeys(): List<BladeKey> = listOf(copy(), cut(), delete()) + text.shortMarks().map { v -> BladeKey("", view = { v }) } + listOf(
         BladeKey("ink", part = { listOf(keysOf(text.inks())) }), BladeKey("mark", part = { listOf(keysOf(text.highlights())) }),
         BladeKey("link", part = ::link), BladeKey("word", part = ::word), BladeKey("more", part = ::more))
 

@@ -14,8 +14,9 @@ import kotlin.math.PI
 import kotlin.math.abs
 import dev.voidfemme.hone.core.apparatus.Mode as Shape
 
-/** The instruments worked by touch, with experiments turned on where the user turns them on. */
+/** The instruments worked by touch, one experiment at a time: all are off until a test turns them on, as a user would. */
 abstract class WithInstruments : Drawers() {
+    @org.junit.Before fun allOff() = Trial.entries.forEach { assertNull(page.set(it.key, "off")) }
     protected val engine get() = page.apparatus.engine
     protected val chain get() = page.pivots.chain
     protected fun px(v: Vec2) = v.x * d to v.y * d
@@ -41,9 +42,14 @@ abstract class WithInstruments : Drawers() {
 }
 
 class TrialsTest : WithInstruments() {
-    @Test fun allOffUntilTurnedOnAndOffAgain() {
+    @Test fun onToBeginWithButForTheSign() {
+        page.settings.sp.edit().clear().commit()
+        for (t in Trial.entries) assertEquals(t.key, t != Trial.TAP_SIGN, page.settings.tries(t))
+    }
+
+    @Test fun eachTurnsOnAndOffAgain() {
         for (t in Trial.entries) assertFalse(t.key, page.settings.tries(t))
-        assertNull(chain.reachMatch); assertNull(engine.evenClicks); assertNull(engine.changeOfMind); assertFalse(engine.foldsInPlace); assertNull(page.apparatus.over); assertNull(page.pivots.over)
+        assertNull(chain.reachMatch); assertNull(engine.evenClicks); assertNull(engine.changeOfMind); assertNull(page.apparatus.over); assertNull(page.pivots.over)
         press("tools"); idle(200); press("width"); idle(200)
         for (t in Trial.entries) { pressIn(t.label); assertTrue(t.key, page.settings.tries(t)) }
         picture("trials-drawer")
@@ -81,18 +87,12 @@ class TrialsTest : WithInstruments() {
         drag(tip, o + (tip - o).normalized() * (2 * r + 3f)); assertEquals(2 * r, engine.kin.tipDistance(engine.currentPose()), 0.1f)
     }
 
-    @Test fun foldsWhereItStands() {
-        compass(Vec2(300f, 900f)); touch(engine.pivot.value); idle(600)
-        assertEquals(Shape.A, engine.mode); assertTrue("off: to the middle", engine.pivot.value.distanceTo(Vec2(300f, 900f)) > 100f)
-        turnOn(Trial.IN_PLACE)
-        compass(Vec2(300f, 900f)); val at = engine.pivot.value; touch(at); idle(600)
-        assertEquals(Shape.A, engine.mode); assertTrue(engine.parked); near(at, engine.pivot.value)
-    }
 
     @Test fun theSignSaysWhatATapDoes() {
         given("some words"); turnOn(Trial.TAP_SIGN); assertNull(page.trials.nextTap())
-        compass(); assertEquals(Trials.Tap.FOLD, page.trials.nextTap()); picture("sign-fold")
-        touch(engine.pivot.value); idle(600); assertEquals(Shape.A, engine.mode)
+        compass(); assertEquals(Trials.Tap.PULL_IN, page.trials.nextTap()); picture("sign-fold")
+        touch(engine.pivot.value); idle(600); assertEquals(Shape.B, engine.mode)
+        page.set(Trial.CURSOR.key, "on"); assertNull("with a cursor of its own a tap does nothing more", page.trials.nextTap()); page.set(Trial.CURSOR.key, "off")
         assertEquals(Trials.Tap.CURSOR, page.trials.nextTap()); picture("sign-cursor")
         touch(engine.pivot.value); idle(800); assertEquals(Shape.CURSOR, engine.mode); assertNull(page.trials.nextTap())
     }
@@ -108,8 +108,7 @@ class TrialsTest : WithInstruments() {
             return turned to r
         }
         assertEquals("off: a pull stays a pull", 0f, go(Vec2(420f, 600f)).first, 0.01f)
-        // its arrow went in: out again, so a tap folds it rather than making it the cursor
-        engine.pivot.value.let { o -> drag(tip, o + (tip - o).normalized() * 150f) }; touch(engine.pivot.value); idle(800); assertEquals(Shape.A, engine.mode)
+        page.foldAway(); idle(1200); assertEquals(Shape.A, engine.mode)
         turnOn(Trial.CHANGE)
         val (turned, r) = go(Vec2(350f, 800f)); assertTrue("$turned", turned > 0.7f); assertEquals("and it is still as far out", 60f, r, 8f)
         // and back to a pull

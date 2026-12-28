@@ -298,6 +298,18 @@ class Engine private constructor(context: Context) {
         return m
     }
 
+    /**
+     * Worker side. What another Hone learned, from its files unpacked in [from], added to what is
+     * here ([BringIn.learned]). What is in memory is written out first and read again after.
+     */
+    fun bringIn(from: File, ids: Map<String, String>): Pair<Int, Int> {
+        saveNow()
+        return BringIn.learned(from, appContext.filesDir, ids, store.compress()).also {
+            lib = null; wordLib = null; hist = null; vocab = null; misreadsVal = null; dict = null; returnsLoaded = false; wordIndex = null; wordIndexOf = null
+            loadReturns()
+        }
+    }
+
     /** Writes any pending changes now (when you leave the app). */
     fun flush() {
         main.removeCallbacks(saveSoon)

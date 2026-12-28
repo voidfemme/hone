@@ -298,6 +298,7 @@ class ConstructionTest {
         takeOut(); walls(); rule(Vec2(60f, dot.y), Vec2(400f, dot.y))
         val end = drawn.lines[0].b
         reopen()
+        drag(dot, end + Vec2(-60f, 80f))
         page.snapping = false
         assertEquals("off", page.get("snapping"))
         assertFalse(engine.snapping); assertFalse(page.pivots.chain.ringClicks)

@@ -39,7 +39,7 @@ abstract class OnScreen {
 
     @Before fun open() {
         Engine::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
-        PalmGuard.Pen.hovering = false; PalmGuard.Pen.down = false; PalmGuard.Pen.seenAt = 0
+        PalmGuard.Pen.hovering = false; PalmGuard.Pen.down = false; PalmGuard.Pen.seenAt = 0; PalmGuard.Pen.liftedAt = 0
         val app = RuntimeEnvironment.getApplication()
         runCatching { com.google.mlkit.common.MlKit.initialize(app) }
         Prefs(app).also { it.mlKit = false; before(it) }

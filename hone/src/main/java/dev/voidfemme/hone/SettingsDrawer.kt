@@ -17,9 +17,9 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
     private fun flip(key: String) { page.set(key, if (on(key)) "off" else "on"); changed() }
 
     val pulls = Pulls("settings", listOf(
-        Quick({ if (on("left-handed")) "left hand" else "right hand" }, act = { flip("left-handed") }),
-        Quick({ if (Ui.theme.dark) "night" else "day" }, act = { page.setNight(!Ui.theme.dark); changed() }),
-        Quick("hold page", { on("hold-page") }, act = { flip("hold-page") }),
+        Quick("write with", Halves("left", "right") { !on("left-handed") }) { flip("left-handed") },
+        Quick("colours", Halves("day", "night") { Ui.theme.dark }) { page.setNight(!Ui.theme.dark); changed() },
+        Quick("hold page", Halves.onOff { on("hold-page") }) { flip("hold-page") },
         Quick("palm", section = ::palm),
         Quick("fit to you", section = ::fit),
         Quick("theme", section = ::theme),
@@ -68,6 +68,9 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
     }
 
     private fun machine() = listOf(
+        Parts.heading(c, "your other hone"),
+        Parts.note(c, "Its documents, letters and words, from a copy of its files. It isn't changed, and nothing here is replaced."),
+        Parts.keys(c, listOf(WordKey(c, "bring in", "bring in another Hone's documents, letters and words", { page.bringing }) { page.chooseBringIn() })),
         Parts.heading(c, "ink"), setting("renderer", "how ink is drawn"),
         Parts.heading(c, "storage"), setting("analysis-cache", "keep worked-out letters"), setting("analysis-cache-ram-mb", "in memory"), setting("analysis-cache-disk-mb", "in storage"),
         setting("compress-files", "compress files"), setting("thin-checkpoints", "thin out old checkpoints"),

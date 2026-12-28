@@ -202,6 +202,9 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
         return loadDocFile(f)
     }
 
+    /** The document saved in [f], wherever that is. */
+    fun readDoc(f: File): Doc = loadDocFile(f)
+
     private fun loadDocFile(f: File): Doc {
         val id = f.name.removeSuffix(".json")
         val root = Perf.part("read") { JSONObject(dev.voidfemme.hone.core.Packed.read(f)) }

@@ -142,7 +142,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Analyse the rhythm, speed, position and Fourier makeup of ink, with the number of harmonics and seconds shown | hand, practice: open the graphs | `HandTest.graphsOfTheWriting` |
 | Recognise drawn gestures, shapes and emoji, to test the recogniser | settings, machine: try it | `HandTest.theRecogniserIsTried` |
 
-Left- or right-handed: settings, **right hand / left hand** (`SettingsDrawerTest.theHandMovesTheRail`).
+Left- or right-handed: settings, **write with** (`SettingsDrawerTest.theHandMovesTheRail`).
 
 The eraser: **erase**, held or lit, or the pen's own button with any key lit. Only the ink under it goes; one rub is one undo; locked layers and pictures are left (`EraserTest`).
 
@@ -150,13 +150,21 @@ The apparatus and the pivots come off the rail and go back to it (`RailTest.theI
 
 After Android has ended and reopened Hone: the page, ink still on its way in, the colours and the way back are all there. Turned sideways and back, and with the keyboard up and down: `AgainTest`.
 
-## Experiments, each off until it is turned on
+## Added on 23 December 2026
+| What | How | Test |
+|---|---|---|
+| Bring in the documents, letters and words of another Hone, from a copy of its files; again later, for what is new | settings, machine: bring in | `BringInTest` |
+| The page goes back when a hand moved it, stops coasting when the pen comes near, and takes a longer drag just after writing | nothing to do | `StillTest` |
+| The apparatus is never folded out of its tray; a tap on the red dot slides its legs and arrow in | tap the red dot | `OpenTest` |
+| The cursor as picked, in fields too; the pen carries it from right on it, and the plumb line's foot sizes the letters | | `OpenTest`, `CursorTest` |
+| Switches show both choices, the current one filled | | `TrialsTest` (picture `trials-drawer`) |
+
+## Experiments, each with a switch, on to begin with except the tap sign
 | What | How | Test |
 |---|---|---|
 | Read any line of construction, keep it without ink, or ink it exactly | tools, width, experiments: read construction; then tap a line | `ReadTest`, `ReadLargeTest`, `LocusTest` |
 | A pulled arrow clicks where its circle equals another, half of it or double | click at matching reaches | `TrialsTest.reachesMatch`, `FeelsTest` |
-| A tap folds the apparatus where it is | fold where it stands | `TrialsTest.foldsWhereItStands` |
-| A sign beside the red dot: a box when a tap folds it, a cursor when a tap makes it one | show what a tap does | `TrialsTest.theSignSaysWhatATapDoes` |
+| A sign beside the red dot: a box when a tap slides its parts in, a cursor when a tap makes it one | show what a tap does | `TrialsTest.theSignSaysWhatATapDoes` |
 | Pulling the arrow turns into turning it, or back, without letting go | pull and turn in one drag | `TrialsTest.pullThenTurnInOneDrag`, `FeelsTest` |
 | Undo and redo go over the instruments' moves too, in the order it all happened | undo the instruments too | `UndoTest` |
 | A chain folds into one pivot, is kept on the rail, named, pulled out again, linked like any pivot, and opened | fold a chain into one pivot; hold its last tip on its first dot | `FoldTest`, `FoldLargeTest`, `MachineTest` |

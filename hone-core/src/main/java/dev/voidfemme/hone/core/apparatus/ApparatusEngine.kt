@@ -122,6 +122,13 @@ class ApparatusEngine {
      */
     var parkOnPage = true
 
+    /**
+     * Out of its storage it is always open. A tap on the red dot slides the legs and the arrow in and leaves it
+     * where it stands; the cursor grows back into the open apparatus; and one let go on its way home opens
+     * there. It folds only as it goes into storage. Off (the default), a tap folds it on the page.
+     */
+    var staysOpen = false
+
     /** Pages that have nowhere to keep the apparatus's lines turn this off: the pen on it then draws nothing. */
     var drawsInk = true
 
@@ -459,6 +466,19 @@ class ApparatusEngine {
     /** 0 = full apparatus, 1 = text cursor. */
     var cursorT = 0f
         private set
+    /** How long turning into the cursor and back takes, seconds; the host sets them to the drawn cursor's motion. */
+    var enterSeconds = Cfg.CURSOR_SECONDS
+    var leaveSeconds = Cfg.CURSOR_SECONDS
+
+    /** Whether a press is on the cursor as the host draws it (see [CursorFigure]); unset: on the engine's own plain one. */
+    var cursorTouch: ((p: Vec2, device: InputDevice) -> Boolean)? = null
+
+    /** Leaving the cursor: the apparatus it is turning back into, as it is now. */
+    fun outPose(): Pose {
+        val s = entry ?: return currentPose()
+        return keepClear(Pose(pivot.target, s.angle, s.triAngle, s.triExt, s.ext0, s.ext1, unfold.value, opening = unfold.target >= 0.5f))
+    }
+
     private var cursorDir = 0           // +1 entering, -1 leaving, 0 resting
     private var cursorFrom = Mode.B
     private var entry: Pose? = null
@@ -514,8 +534,9 @@ class ApparatusEngine {
         }
         val e = entry ?: s
         // it folds as it grows: back to State A, in the middle of the page or (hosts without room for it there) its storage
-        unfold.target = 0f
-        val dest = to ?: if (parkOnPage) pageCentre() else bounds?.let { homePosition(it) }
+        val opens = staysOpen && park
+        unfold.target = if (opens) 1f else 0f
+        val dest = to ?: if (parkOnPage) pageCentre(if (opens) 1f else 0f) else bounds?.let { homePosition(it) }
         parkAfterCursor = park
         if (!parkAfterCursor) scale.target = 1f
         pivot.target = dest ?: clampTranslation(pivot.target, e.copy(pivot = pivot.target))
@@ -528,14 +549,17 @@ class ApparatusEngine {
     private fun finishLeavingCursor() {
         entry = null
         restoring?.let { restoring = null; settleAt(it); return }
-        if (parkAfterCursor) { parkAfterCursor = false; mode = Mode.A; unfold.target = 0f; return }
+        if (parkAfterCursor) {
+            parkAfterCursor = false
+            if (!staysOpen) { mode = Mode.A; unfold.target = 0f; return }
+        }
         mode = Mode.B
         evaluateState()      // storage square -> fold to A, otherwise B or B.1 by bar length
     }
 
     private fun stepCursor(dt: Float) {
         if (cursorDir == 0) return
-        cursorT += cursorDir * dt / Cfg.CURSOR_SECONDS
+        cursorT += cursorDir * dt / (if (cursorDir > 0) enterSeconds else leaveSeconds)
         if (cursorT >= 1f) { cursorT = 1f; cursorDir = 0 }
         else if (cursorT <= 0f) { cursorT = 0f; cursorDir = 0; finishLeavingCursor() }
     }
@@ -658,7 +682,7 @@ class ApparatusEngine {
     /** Where the apparatus is now (or, on its way somewhere, where it is going), to come back to later with [returnTo]. */
     fun place(): Place {
         val b = bounds
-        fun at(kind: Place.Kind, m: Mode, p: Vec2) = Place(kind, m, restPose(p), listOf(null, null), scale.target, kin.dims.scale, b)
+        fun at(kind: Place.Kind, m: Mode, p: Vec2) = opened(Place(kind, m, restPose(p), listOf(null, null), scale.target, kin.dims.scale, b))
         if (mode == Mode.CURSOR) {
             if (cursorDir >= 0) return at(Place.Kind.CURSOR, Mode.CURSOR, pivot.target)
             // on its way back already: where it's going
@@ -679,14 +703,19 @@ class ApparatusEngine {
         return Place(Place.Kind.OUT, mode, pose, anchors, scale.target, kin.dims.scale, b)
     }
 
+    /** [p], or, where it [staysOpen] and [p] was folded on the page, the same spot with it open. */
+    private fun opened(p: Place): Place = if (!staysOpen || p.kind != Place.Kind.PARKED) p
+        else Place(Place.Kind.OUT, Mode.B, restPose(p.pose.pivot, 1f), p.anchors, p.scale, p.dimsScale, p.bounds)
+
     /**
-     * Out of cursor mode, back to [p] exactly (see [place]): storage, the same parked spot, or
+     * Out of cursor mode, back to [place] exactly (see [ApparatusEngine.place]): storage, the same parked spot, or
      * out on the page in the same pose. Does nothing outside cursor mode. A page cursor
      * ([Place.Kind.CURSOR]) has no place of its own to go back to: it grows back as from a tap.
      */
-    fun returnTo(p: Place) {
+    fun returnTo(place: Place) {
         val b = bounds ?: return
         if (mode != Mode.CURSOR) return
+        val p = opened(place)
         drag = null
         when (p.kind) {
             Place.Kind.STORED -> goHome()
@@ -699,8 +728,9 @@ class ApparatusEngine {
         }
     }
 
-    /** To [p] from wherever it is, gliding, for the instruments' undo. As the cursor it swings back as it does when it was lent. */
-    fun glideTo(p: Place) {
+    /** To [place] from wherever it is, gliding, for the instruments' undo. As the cursor it swings back as it does when it was lent. */
+    fun glideTo(place: Place) {
+        val p = opened(place)
         if (bounds == null || p.kind == Place.Kind.CURSOR) return
         if (mode == Mode.CURSOR) { returnTo(p); return }
         drag = null
@@ -855,6 +885,7 @@ class ApparatusEngine {
 
         if (mode == Mode.A && !first && wasParked) {
             pageCentre()?.let { pivot.snap(it) }
+            if (staysOpen) evaluateState()
             return
         }
         if (first || mode == Mode.A) {
@@ -936,6 +967,7 @@ class ApparatusEngine {
      */
     fun putAway() {
         if (bounds == null || mode == Mode.CURSOR) return
+        if (staysOpen) { pullIn(); return }
         if (!parkOnPage) { goHome(); return }
         drag = null
         for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
@@ -947,6 +979,17 @@ class ApparatusEngine {
         unfold.target = 0f
         if (foldsInPlace) pivot.target = clampInside(pivot.target, restPose(pivot.target))
         else pageCentre()?.let { pivot.target = it }
+    }
+
+    /** The legs let go of the walls and slide in, and the arrow too; it stays open, where and as it stands. */
+    fun pullIn() {
+        if (bounds == null || mode == Mode.CURSOR || mode == Mode.A) return
+        drag = null
+        for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
+        evaluateState()      // off the walls the arrow is free again, and goes back to its resting side
+        for (bar in bars) bar.ext.target = 0f
+        triExt.target = 0f
+        evaluateState()
     }
 
     /** Out of State A (storage or parked) to the middle of the page, open. */
@@ -1132,13 +1175,15 @@ class ApparatusEngine {
         // the red dot lags the pen a little: the line goes on until it has caught up with where the pen lifted
         if (inkSource == InkSource.PIVOT) inkTrail = true
         if (d != null && d.target == DragTarget.PIVOT && d.travel < Cfg.tapSlop(d.device) && pivotPressCanTap(d)) {
-            // pulled out, a tap puts everything away (the closed apparatus, mid-page);
+            // pulled out, a tap puts everything away (the closed apparatus, mid-page; where it
+            // [staysOpen], only its legs and arrow go in);
             // closed or in storage, a tap makes it the cursor; a tap on the cursor brings it back.
             when {
                 mode == Mode.CURSOR -> toggleCursorMode()
                 deployed -> putAway()
                 cursorEnabled -> toggleCursorMode()
             }
+            if (staysOpen) evaluateState()
             return false
         }
         evaluateState()
@@ -1191,7 +1236,7 @@ class ApparatusEngine {
      * on a bar falls through to the page.
      */
     fun hitTest(p: Vec2, device: InputDevice = InputDevice.TOUCH, lines: Boolean = true): DragTarget? {
-        if (mode == Mode.CURSOR) return if (hitCursor(p)) DragTarget.PIVOT else null
+        if (mode == Mode.CURSOR) return if (cursorTouch?.invoke(p, device) ?: hitCursor(p)) DragTarget.PIVOT else null
         val pose = currentPose()
         val slop = Cfg.HIT_SLOP
         if (p.distanceTo(pose.pivot) <= kin.pivotRadius(pose) + slop) return DragTarget.PIVOT
@@ -1777,10 +1822,14 @@ class ApparatusEngine {
         if (mode == Mode.A) {
             if (!b.storageContains(pivot.target, Cfg.STORAGE_HYSTERESIS)) {
                 // parked on the page: it stays folded until it's picked up
-                if (drag == null) return
+                if (drag == null && !staysOpen) return
                 mode = Mode.B
                 unfold.target = 1f
-            } else return
+            } else {
+                // let go at the edge of storage, it goes all the way in
+                if (staysOpen && drag == null) pivot.target = homePosition(b)
+                return
+            }
         } else if (b.storageContains(pivot.target, -Cfg.STORAGE_HYSTERESIS)) {
             fold()
             return

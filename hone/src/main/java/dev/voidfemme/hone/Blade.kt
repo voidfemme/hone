@@ -69,7 +69,7 @@ class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(conte
         if (kind != this.kind) {
             this.kind = kind; this.about = about; openPart = left?.takeIf { it.first == kind && android.os.SystemClock.uptimeMillis() - leftAt < 300 }?.second
             this.keys = keys(); row.removeAllViews(); rowScroll.scrollTo(0, 0)
-            for (k in this.keys) row.addView(k.view?.invoke() ?: WordKey(context, k.word, k.word, { openPart == k.word }) { open(if (openPart == k.word) null else k.word) })
+            for (k in this.keys) row.addView(k.view?.invoke() ?: WordKey(context, k.word, k.word, { openPart == k.word }) { open(if (openPart == k.word) null else k.word) }.opening())
             fill(); slide(1f)
         } else if (about != this.about) { this.about = about; fill(); if (out < 1f && moving == null) slide(1f) }
         panel.visibility = VISIBLE

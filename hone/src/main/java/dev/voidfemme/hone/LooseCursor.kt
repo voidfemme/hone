@@ -19,10 +19,11 @@ import dev.voidfemme.hone.core.apparatus.CursorMotion
 import dev.voidfemme.hone.core.apparatus.CursorSpot
 import dev.voidfemme.hone.core.apparatus.Shapes
 import dev.voidfemme.hone.core.apparatus.Vec2
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * A cursor of its own (an experiment): the apparatus stays an instrument, and this marks the place in the writing.
+ * A cursor of its own: the apparatus stays an instrument, and this marks the place in the writing.
  * [CursorFigure] says how it looks and moves, as picked in the cursor studies: under the line in handwriting, where the
  * circle leads; a plumb line in typed text, over in one stroke, that beside a drawing only grows longer. Round a selection it comes apart.
  */
@@ -96,13 +97,13 @@ class LooseCursor(context: Context, private val page: HonePage) : View(context) 
         val to = when {
             e != null -> CursorFigure.selection(look, e.start?.let { spotOf(it) }, e.end?.let { spotOf(it) }, DOT)
             l == null || l.box.centerY() !in 0f..height.toFloat() -> null
-            held == Hold.WHOLE && moved -> CursorFigure.carried(look, spotOf(RectF(l.box).apply { offsetTo(finger.x, finger.y - height() / 2) }))
+            held == Hold.WHOLE && moved && !stretching -> CursorFigure.carried(look, spotOf(RectF(l.box).apply { offsetTo(finger.x, finger.y - height() / 2) }))
             else -> CursorFigure.resting(look, spotOf(l.box, l.tall))
         }
         if (to != null) {
             // out of nothing, and back into it
             if (figure.state == null) figure.toward(CursorFigure.gone(to))
-            figure.toward(to, along || held == Hold.WHOLE && moved); last = to
+            figure.toward(to, along || stretching || held == Hold.WHOLE && moved); last = to
         } else if (figure.state != null) {
             if (figure.state != CursorFigure.State.GONE) last?.let { figure.toward(CursorFigure.gone(it)) } else if (!figure.moving) figure.clear()
         }
@@ -157,7 +158,10 @@ class LooseCursor(context: Context, private val page: HonePage) : View(context) 
     /** The middle of the circle to drag at one end of what is selected, px, or null while it is out of sight. */
     fun grip(start: Boolean): PointF? = (if (start) ends?.start else ends?.end)?.let { r -> look.grip(spotOf(r), start, DOT).first.let { PointF(it.x * d, it.y * d) } }
 
-    private fun take(x: Float, y: Float): Hold? {
+    /** Whether a pen takes hold of it, when it is right on it: not while the pen selects, erases or draws. */
+    var penTakes: () -> Boolean = { true }
+
+    private fun take(x: Float, y: Float, pen: Boolean): Hold? {
         if (ends != null) {
             fun far(p: PointF?) = p?.let { hypot(x - it.x, y - it.y) } ?: Float.MAX_VALUE
             val a = far(grip(true)); val b = far(grip(false))
@@ -165,31 +169,36 @@ class LooseCursor(context: Context, private val page: HonePage) : View(context) 
         }
         val off = figure.shown()?.distanceTo(Vec2(x / d, y / d)) ?: return null
         beside = off > BESIDE
-        return if (off <= NEAR) Hold.WHOLE else null
+        return if (off <= if (pen) PEN_NEAR else NEAR) Hold.WHOLE else null
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // the pen writes, wherever it is
-                if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) return false
-                val h = take(e.x, e.y) ?: return false
+                // beside it, the pen writes
+                val pen = PalmGuard.isPen(e, 0)
+                if (pen && (!penTakes() || PalmGuard.Pen.writing(e.eventTime) || e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || e.buttonState != 0)) return false
+                val h = take(e.x, e.y, pen) ?: return false
                 val r = (when (h) { Hold.WHOLE -> line?.box; Hold.START -> ends?.start; Hold.END -> ends?.end }) ?: return false
                 // the point in the text follows the finger from the middle of the line, not from the circle
                 grab.set(r.left - e.x, r.centerY() - e.y); finger.set(r.left, r.centerY())
                 held = h; moved = false; opened = false; down.set(e.x, e.y)
+                foot = h == Hold.WHOLE && look == CursorLook.PLUMB && e.y >= r.top + r.height() * 0.6f; tall0 = r.height(); stretching = false
                 parent?.requestDisallowInterceptTouchEvent(true)
                 if (h == Hold.WHOLE) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
                 if (held == null) return false
-                if (hypot(e.x - down.x, e.y - down.y) > slop) { moved = true; removeCallbacks(hold) }
-                if (moved && !opened) carry(e, false)
+                if (!moved && hypot(e.x - down.x, e.y - down.y) > slop) {
+                    moved = true; removeCallbacks(hold)
+                    stretching = foot && !opened && abs(e.y - down.y) > 2 * abs(e.x - down.x)
+                }
+                if (moved && !opened) { if (stretching) stretch(e, false) else carry(e, false) }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val h = held ?: return false
-                if (moved && !opened) carry(e, true)
+                if (moved && !opened) { if (stretching) stretch(e, true) else carry(e, true) }
                 else if (!opened && h == Hold.WHOLE && e.actionMasked == MotionEvent.ACTION_UP) {
                     performClick()
                     // a near miss is a tap in the text beside it
@@ -203,7 +212,16 @@ class LooseCursor(context: Context, private val page: HonePage) : View(context) 
         return true
     }
     override fun performClick(): Boolean { super.performClick(); return true }
-    private fun drop() { held = null; moved = false; removeCallbacks(hold); if (lensUp) { lens.dismiss(); lensUp = false }; movedAt = SystemClock.uptimeMillis() }
+    private fun drop() { held = null; moved = false; stretching = false; removeCallbacks(hold); if (lensUp) { lens.dismiss(); lensUp = false }; movedAt = SystemClock.uptimeMillis() }
+
+    /** The plumb line pulled straight up or down by its foot: the letters' size goes with it. */
+    private var foot = false
+    private var stretching = false
+    private var tall0 = 1f
+    private fun stretch(e: MotionEvent, done: Boolean) {
+        val least = 8f * d
+        page.stretchCursor(maxOf(least, tall0 + e.y - down.y) / maxOf(least, tall0), done)
+    }
 
     private fun carry(e: MotionEvent, done: Boolean) {
         finger.set((e.x + grab.x).coerceIn(0f, width.toFloat()), (e.y + grab.y).coerceIn(0f, height.toFloat()))
@@ -226,7 +244,8 @@ class LooseCursor(context: Context, private val page: HonePage) : View(context) 
         const val DOT = 9f
         const val REACH = 24f
         /** How near it a finger takes hold of it, and how near a tap still counts as on it, dp. */
-        const val NEAR = 20f
+        const val NEAR = 14f
+        const val PEN_NEAR = 5f
         const val BESIDE = 5f
         const val BLINK_AFTER = 600L
         /** Whole blinks before it rests, about 20 s. */

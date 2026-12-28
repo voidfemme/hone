@@ -3,12 +3,7 @@
     "deny": [
       "Read(~/programs/android/hone/**)",
       "Edit(~/programs/android/hone/**)",
-      "Edit(/hone-core/src/main/java/dev/voidfemme/hone/core/apparatus/**)",
       "Edit(/hone-core/src/test/java/dev/voidfemme/hone/core/apparatus/**)",
-      "Edit(/hone/src/main/java/dev/voidfemme/hone/ApparatusLayer.kt)",
-      "Edit(/hone/src/main/java/dev/voidfemme/hone/PivotLayer.kt)",
-      "Edit(/hone/src/main/java/dev/voidfemme/hone/WetInk.kt)",
-      "Edit(/hone/src/main/java/dev/voidfemme/hone/Feel.kt)",
       "Edit(/hone/src/test/java/dev/voidfemme/hone/InstrumentUnchangedTest.kt)",
       "Edit(/hone/src/test/java/dev/voidfemme/hone/Places.kt)",
       "Edit(/hone/src/test/resources/instrument/**)"
