@@ -43,6 +43,20 @@ class InkStroke(
         floatArrayOf(a, b, c, d)
     }
 
+    /**
+     * The box round each [RUN] pieces of the line, one after another, four numbers each as in [extent], worked out once:
+     * whoever looks for the part of a long line that is near something need not look at all of it.
+     */
+    val runs: FloatArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        FloatArray(4 * ((points.size + RUN - 2) / RUN)).also { out ->
+            for (r in 0 until out.size / 4) {
+                var a = Float.POSITIVE_INFINITY; var b = a; var c = Float.NEGATIVE_INFINITY; var d = c
+                for (i in r * RUN..minOf((r + 1) * RUN, points.size - 1)) { val p = points[i]; if (p.x < a) a = p.x; if (p.x > c) c = p.x; if (p.y < b) b = p.y; if (p.y > d) d = p.y }
+                out[4 * r] = a; out[4 * r + 1] = b; out[4 * r + 2] = c; out[4 * r + 3] = d
+            }
+        }
+    }
+
     val durationMs: Long
         get() = if (points.size < 2) 0 else points.last().timeMs - points.first().timeMs
 
@@ -55,6 +69,8 @@ class InkStroke(
         InkStroke(newPoints, color, width, id, newTags)
 
     companion object {
+        /** Pieces of a line (from one point to the next) to a box in [runs]. Run r goes from point r * RUN to the next one's first. */
+        const val RUN = 32
         private val counter = AtomicLong(System.currentTimeMillis() shl 8)
         fun nextId(): Long = counter.incrementAndGet()
     }

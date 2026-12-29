@@ -182,7 +182,8 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Feature | Where, and how |
 |---|---|
 | Colour of new drawings: theme colour, red, orange, green, blue, purple, or any picked or typed colour | tools, quick: colour |
-| Pen line width | tools, quick: line |
+| Pen line width | tools, quick: colour, under line |
+| Keep colours in palettes, with names; name, change, add and take out | tools, quick: palettes; and wherever a colour is picked |
 | Add and rename drawing layers | tools, quick: layers |
 | Hide, lock, reorder, merge or delete a drawing layer | tools, quick: layers |
 | Change a drawing's colour | drawing blade |

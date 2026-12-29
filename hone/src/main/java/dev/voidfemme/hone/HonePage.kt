@@ -5771,8 +5771,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (l.doc !== doc) return emptyList()
         val byId = l.strokes.associateBy { it.id }
         return doc.boxes.flatMap { it.items }.filterIsInstance<DocFigure>().filter { it.imageFile == null && doc.isEditable(it.id) }.mapNotNull { f ->
-            val st = f.strokes.mapNotNull { byId[it.id] }.map { q -> q.withPoints(q.points.map { it.copy(x = it.x - across, y = it.y - scroll) }) }
-            if (st.size == f.strokes.size && st.all { Tables.lineLike(it, xh) }) f.id to st else null
+            val st = f.strokes.mapNotNull { byId[it.id] }
+            if (st.size == f.strokes.size && st.all { Tables.lineLike(it, xh) }) f.id to st.map { q -> q.withPoints(q.points.map { it.copy(x = it.x - across, y = it.y - scroll) }) } else null
         }
     }
 

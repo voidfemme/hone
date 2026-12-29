@@ -1,6 +1,8 @@
 package dev.voidfemme.hone.core
 
 import dev.voidfemme.ink.InkStroke
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -35,6 +37,9 @@ object Detailing {
      * It is part of the one it lies in, most of it, with some of that one's own lines not far off;
      * of several, the smallest. Else of the one drawing it touches, unless it is much larger than
      * that. A line from one drawing to another belongs to neither.
+     *
+     * What is drawn last is on top. So when ink of a drawing further forward would then lie over the
+     * new ink, it isn't part of the one behind, but of the front one of those it lies on (or of none).
      */
     fun target(ink: List<InkStroke>, drawings: List<Lying>, xh: Double): Lying? {
         val all = ink.flatMap { it.points }
@@ -46,12 +51,14 @@ object Detailing {
         val touch = TOUCH * xh
         var into: Lying? = null; var least = Double.MAX_VALUE
         val touched = ArrayList<Lying>()
+        fun fits(d: Lying) = d.box!!.let { b -> maxOf(at.width, at.height) <= maxOf(GROWS * maxOf(b.width, b.height), SMALL * xh) }
+        fun mayBeTable(d: Lying) = straight && d.fig.strokes.all { Tables.lineLike(it, xh / d.k) }
         for (d in drawings) {
             val own = d.ink ?: continue; val box = d.box ?: continue
             if (d.k <= 0 || !takes(d.fig)) continue
             if (at.minX > box.maxX + touch || at.maxX < box.minX - touch || at.minY > box.maxY + touch || at.maxY < box.minY - touch) continue
             // lines on lines may be a table on its way
-            if (straight && d.fig.strokes.all { Tables.lineLike(it, xh / d.k) }) continue
+            if (mayBeTable(d)) continue
             val pts = some.map { d.own(it.x.toDouble(), it.y.toDouble(), own) }
             val near = pts.map { p -> nearest(p, d.fig.strokes, FAR * xh / d.k) * d.k }
             val closest = near.min()
@@ -64,10 +71,29 @@ object Detailing {
             }
             if (closest <= touch) touched += d
         }
-        into?.let { return it }
-        val one = touched.singleOrNull() ?: return null
-        val b = one.box!!
-        return one.takeIf { maxOf(at.width, at.height) <= maxOf(GROWS * maxOf(b.width, b.height), SMALL * xh) }
+        val part = into ?: touched.singleOrNull()?.takeIf(::fits) ?: return null
+        val front = drawings.subList(drawings.indexOfFirst { it === part } + 1, drawings.size).lastOrNull { liesOn(ink, at, it) } ?: return part
+        return front.takeIf { takes(it.fig) && !mayBeTable(it) && fits(it) }
+    }
+
+    /** Whether any of [ink] (page px, [at] the box round it) lies on ink of [d], as wide as both are painted. For a picture: in its frame. */
+    private fun liesOn(ink: List<InkStroke>, at: Box, d: Lying): Boolean {
+        val own = d.ink ?: return false; val box = d.box ?: return false
+        if (d.k <= 0) return false
+        fun apart(b: Box, room: Double) = at.minX > b.maxX + room || at.maxX < b.minX - room || at.minY > b.maxY + room || at.maxY < b.minY - room
+        if (d.fig.imageFile != null) return !apart(box, 0.0)
+        val widest = ink.maxOf { it.width }
+        if (apart(box, HEAVY * (widest + d.fig.strokes.maxOf { it.width } * d.k))) return false
+        for (n in ink) {
+            var last: Vec? = null
+            for (p in n.points) {
+                val q = d.own(p.x.toDouble(), p.y.toDouble(), own)
+                // half the way from the last point too, so a crossing between two points counts
+                val step = last?.let { hypot(q.x - it.x, q.y - it.y) / 2 } ?: 0.0; last = q
+                if (d.fig.strokes.any { s -> (HEAVY * (n.width / d.k + s.width) + step).let { r -> nearest(q, s, r, r) <= r } }) return true
+            }
+        }
+        return false
     }
 
     /** [d]'s drawing with [ink] (page px) added on top, exactly where it was drawn. It keeps its id, size, wrap and link. */
@@ -95,27 +121,39 @@ object Detailing {
     /** How far [p] is from the lines of [strokes]; anything past [most] is only "past it". */
     fun nearest(p: Vec, strokes: List<InkStroke>, most: Double = Double.MAX_VALUE): Double {
         var best = Double.MAX_VALUE
-        for (s in strokes) {
-            val e = s.extent; val limit = minOf(best, most)
-            if (e[0] - p.x > limit || p.x - e[2] > limit || e[1] - p.y > limit || p.y - e[3] > limit) continue
-            var ax = 0.0; var ay = 0.0; var first = true
-            for (q in s.points) {
-                val bx = q.x.toDouble(); val by = q.y.toDouble()
-                if (first) { best = minOf(best, hypot(p.x - bx, p.y - by)); first = false }
-                else {
-                    val dx = bx - ax; val dy = by - ay; val l = dx * dx + dy * dy
-                    val t = if (l < 1e-12) 0.0 else (((p.x - ax) * dx + (p.y - ay) * dy) / l).coerceIn(0.0, 1.0)
-                    best = minOf(best, hypot(p.x - ax - t * dx, p.y - ay - t * dy))
-                }
-                ax = bx; ay = by
+        for (s in strokes) best = minOf(best, nearest(p, s, minOf(best, most)))
+        return best
+    }
+
+    /** The same for one line, [s]. Nearer than [enough] is near enough to stop looking. Only the runs of it that could be nearest are looked at. */
+    private fun nearest(p: Vec, s: InkStroke, most: Double, enough: Double = 0.0): Double {
+        fun past(e: FloatArray, i: Int, limit: Double) = e[i] - p.x > limit || p.x - e[i + 2] > limit || e[i + 1] - p.y > limit || p.y - e[i + 3] > limit
+        if (s.points.isEmpty() || past(s.extent, 0, most)) return Double.MAX_VALUE
+        if (s.points.size == 1) return hypot(p.x - s.points[0].x, p.y - s.points[0].y)
+        var best = Double.MAX_VALUE
+        for (r in 0 until s.runs.size / 4) {
+            if (past(s.runs, 4 * r, minOf(best, most))) continue
+            var a = s.points[r * InkStroke.RUN]
+            for (i in r * InkStroke.RUN + 1..minOf((r + 1) * InkStroke.RUN, s.points.size - 1)) {
+                val b = s.points[i]
+                val dx = b.x.toDouble() - a.x; val dy = b.y.toDouble() - a.y; val l = dx * dx + dy * dy
+                val t = if (l < 1e-12) 0.0 else (((p.x - a.x) * dx + (p.y - a.y) * dy) / l).coerceIn(0.0, 1.0)
+                best = minOf(best, hypot(p.x - a.x - t * dx, p.y - a.y - t * dy))
+                if (best <= enough) return best
+                a = b
             }
         }
         return best
     }
 
     /** The outline a string round [strokes] would make. */
-    private fun hull(strokes: List<InkStroke>): List<Vec> {
-        val pts = strokes.flatMap { it.points }.map { Vec(it.x.toDouble(), it.y.toDouble()) }.distinct().sortedWith(compareBy({ it.x }, { it.y }))
+    private fun hull(strokes: List<InkStroke>): List<Vec> =
+        // round the outlines of its lines: the same as round all their points
+        round(strokes.flatMap { s -> outlines.getOrPut(s) { round(s.points.map { Vec(it.x.toDouble(), it.y.toDouble()) }) } })
+    /** Each line's own outline. Lines don't change, and a drawing is asked about again at every stroke near it. */
+    private val outlines = Collections.synchronizedMap(WeakHashMap<InkStroke, List<Vec>>())
+    private fun round(of: List<Vec>): List<Vec> {
+        val pts = of.distinct().sortedWith(compareBy({ it.x }, { it.y }))
         if (pts.size < 3) return pts
         fun half(ps: List<Vec>): List<Vec> {
             val h = ArrayList<Vec>()
@@ -138,4 +176,6 @@ object Detailing {
     /** Ink that only touches a drawing is part of it up to this many times its size, or up to [SMALL] letter heights. */
     private const val GROWS = 2.0
     private const val SMALL = 12.0
+    /** Half of how wide a line is painted where the pen pressed hardest, in its widths. */
+    private const val HEAVY = 0.75
 }

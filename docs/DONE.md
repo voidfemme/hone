@@ -86,16 +86,17 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Euclid's words, fading in on the figure | beside the figure while a construction is on | `ToolsTest.euclidsThreeEqualSides` |
 | Settling and turning in steps, all on or all off | tools, **snapping** (one pull) | `ToolsTest.foldAwayAndSnapping` |
 | Settle calipers on lines and edges: how near | tools, width | `ToolsTest.aWidthIsTyped` |
-| Cursor blinking and smallest height | tools, line, at the bottom | `ToolsTest.colourAndLine` |
+| Cursor blinking and smallest height | tools, colour, at the bottom | `ToolsTest.colourAndLine` |
 | Colour of new drawings: a key, the compass, or typed | tools, **colour** | `ToolsTest.colourAndLine`, `ColourPickerTest` |
-| Pen line width | tools, **line** | `ToolsTest.colourAndLine` |
+| Pen line width | tools, **colour**, under line | `ToolsTest.colourAndLine` |
+| Keep colours in palettes; a name for every colour, from a list or your own | tools, **palettes**; and under the compass, wherever a colour is picked | `PalettesPageTest`, `PalettesTest` |
 | Add and rename drawing layers | tools, **layers** | `ToolsTest.layersAreMadeNamedMovedHiddenLockedMergedAndDeleted` |
 | Hide, lock, reorder, merge or delete a drawing layer | tools, **layers** | `ToolsTest.layersAreMadeNamedMovedHiddenLockedMergedAndDeleted` |
 | Change a drawing's colour: a key, the compass, or typed | the drawing's blade, colour | `ToolsTest.colourPlaceAndLayerOfADrawing`, `ColourPickerTest.aDrawingsColour` |
 | Turn or resize a drawing | two round handles on it; its blade, turn | `ToolsTest.turningAndSizing` |
 | Move a drawing to the front, to the back, or to another layer | its blade: place, layer | `ToolsTest.frontAndBack` |
 | Join drawings into one, or split them again | its blade, more; with several chosen, **join** is the first key | `ToolsTest.joinedAndSplit`, `DetailTest.chosenByAreaMovedTogetherAndJoined` |
-| What is drawn on a drawing becomes part of it, on top; or not | draw on it; tools, line: details join their drawing | `DetailTest`, `DetailingTest` |
+| What is drawn on a drawing becomes part of it, on top; or not | draw on it; tools, colour: details join their drawing | `DetailTest`, `DetailingTest` |
 | Choose loose drawings by where they are | a finger held on one, then dragged as a frame; **select** and the pen round or across them | `DetailTest.chosenByAreaMovedTogetherAndJoined` |
 | Keep a picture or drawing where it was put, or in the line of text | its blade, place | `ToolsTest.colourPlaceAndLayerOfADrawing` |
 | Insert a picture, from a file or the clipboard, freely or under the calipers | insert, **picture** | `InsertTest.aCopiedPictureGoesInAndUnderTheCalipers`, `aPictureFromAFile` |
@@ -217,6 +218,11 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 - Uncoloured ink was painted under coloured ink and pictures whatever the order, and new ink went onto the Drawings layer even over a drawing on a layer further forward. Now the order holds, and new ink goes no lower than what it is drawn on, unless a layer was chosen (`DetailTest.plainInkOnColouredInkIsInFront`, `aLayerChosenToDrawOnIsKeptAndAnotherIsNotFallenBehind`).
 - Lines crossing on a drawing are its shading, not a table (`DetailTest.crossedLinesOnADrawingAreShadingNotATable`).
 - Several drawings moved together were laid out in one row. Each keeps its place now.
+
+## Fixed: lines under what was drawn before them, and big drawings slowing the pen
+- What is drawn last is on top (voidfemme, 12/29). A line joined the smallest drawing that surrounded it even when another drawing lay over that one there, so lashes drawn last came out under the skin. It now joins the front one of those it lies on, or stands on its own (`EyeTest.lashesAreOnTopOfTheSkinDrawnBeforeThem`, `DetailingTest.whatIsDrawnLastIsNotPutBehind`). A line drawn behind something on purpose needs **to the back**.
+- Each finished line was held against every point of every drawing near it. Now only the parts that could be near are looked at (`InkStroke.runs`), and what is worked out about a line is kept (`DetailingTest.aDrawingOfManyLinesIsNotReadThroughForEachNewOne`).
+- A drawing that grew left or down had all its lines made and painted anew. They are kept now, and of a long line only the part in the changed band is painted (`EyeTest`).
 
 ## Fixed: tables drawn row by row
 - Rows drawn first and columns after went in as separate drawings, and the lines jumped to the end of the text. Lines drawn with **draw** now stay where they were drawn, and a line that makes a table with loose ones already there gathers them, however long the pause (`InsertTest.linesDrawnSlowlyInAnyOrderStillMakeOneTable`).

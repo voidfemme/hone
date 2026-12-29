@@ -175,7 +175,6 @@ class ToolsTest : Drawers() {
         pull("tools", 3); idle(300); picture("tools-colour")
         pressIn("draw in: red"); assertEquals(0xffd84343.toInt(), page.settings.drawInk)
         typeInto("another colour", "#112233"); assertEquals(0xff112233.toInt(), page.settings.drawInk)
-        press("line"); idle(300)
         typeInto("width of the pen's line, typed", "5"); assertEquals(5f, page.settings.strokeWidthDp, 0f)
         typeInto("width of the eraser, typed", "30"); assertEquals("30", page.get("eraser-size"))
         val blink = page.settings.cursorBlink; pressIn("blink"); assertEquals(!blink, page.settings.cursorBlink)
