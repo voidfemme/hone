@@ -19,6 +19,8 @@ import kotlin.math.roundToInt
 class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     /** Where the folded apparatus lives, and where pivots come from: empty places on the rail that they draw in themselves. */
     val home = View(context).apply { contentDescription = "apparatus" }
+    /** The second apparatus's place, under the first; as large as nothing while there is only one ([Trial.TWO]). */
+    val second = View(context).apply { contentDescription = "second apparatus" }
     val supply = View(context).apply { contentDescription = "pivot supply" }
     /** Beside it, the chains folded into one pivot, once there is one ([made]). */
     val shelf = View(context).apply { visibility = GONE }
@@ -62,11 +64,11 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         addView(typist)
         addView(page.surface)
         addView(strip); addView(places)
-        addView(home); addView(supply); addView(shelf)
+        addView(home); addView(second); addView(supply); addView(shelf)
         for (k in rail) { slots.add(k); if (k != null) { keys.add(k); addView(k) } }
         for (n in names) { nameSlots.add(n); if (n != null) { this.names.add(n); addView(n) } }
         addView(guide); for (x in lows) addView(x); addView(words)
-        addView(page.pivots); addView(page.apparatus)
+        addView(page.pivots); addView(page.second); addView(page.apparatus)
         addView(blade)
         this.drawer = drawer; addView(drawer)
         addView(cursor)   // the cursor of whichever text field is typed in, over them all
@@ -106,15 +108,17 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         put(places, pageL, insetT, pageR, pageT)
         put(page.surface, pageL + rule, pageT + rule, pageR - rule, bottom - rule)
         put(strip, pageL, bottom, pageR, h)
-        val s = side
+        val sup = minOf(side, px(72f)); val kh = px(56f); val two = page.tools.size > 1
+        // two of them share what the keys and names leave, and are never too small to take hold of
+        val s = if (!two) side else ((bottom - insetT - 2 * px(8f) - sup - (slots.size + 1) / 2 * kh - rule - 7 * px(48f)) / 2).coerceIn(minOf(side, px(64f)), side)
         val cx = railL + col / 2
         var y = insetT + px(8f)
         put(home, cx - s / 2, y, cx + s / 2, y + s); y += s
-        val sup = minOf(s, px(72f))
+        if (two) { put(second, cx - s / 2, y, cx + s / 2, y + s); y += s } else put(second, cx, y, cx, y)
         if (made) { put(supply, railL, y, cx, y + sup); put(shelf, cx, y, railL + col, y + sup) }
         else put(supply, cx - sup / 2, y, cx + sup / 2, y + sup)
         y += sup + px(8f)
-        val half = col / 2; val kh = px(56f)
+        val half = col / 2
         slots.forEachIndexed { i, k ->
             if (k == null) return@forEachIndexed
             val c = i % 2; val top = y + i / 2 * kh
@@ -132,7 +136,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         put(blade, pageL + rule, top, pageR - rule, low); put(typist, pageL + rule, top, pageL + rule + 1, top + 1)
         put(guide, pageL + rule, top, pageR - rule, low); for (x in lows) { x.covered = drawer.covered; put(x, pageL + rule, top, pageR - rule, low) }
         put(words, 0, 0, w, h)
-        put(page.pivots, 0, 0, w, h); put(page.apparatus, 0, 0, w, h); put(cursor, 0, 0, w, h)
+        put(page.pivots, 0, 0, w, h); put(page.second, 0, 0, w, h); put(page.apparatus, 0, 0, w, h); put(cursor, 0, 0, w, h)
     }
 
     override fun onDraw(c: Canvas) {

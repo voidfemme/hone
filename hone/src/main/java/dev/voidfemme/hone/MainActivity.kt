@@ -204,9 +204,10 @@ class MainActivity : ComponentActivity() {
         val d = resources.displayMetrics.density; val out = ArrayList<android.graphics.RectF>()
         guide.covers.takeIf { !it.isEmpty }?.let { out.add(it.apply { offset(guide.left.toFloat(), guide.top.toFloat()) }) }
         fun round(v: List<dev.voidfemme.hone.core.apparatus.Vec2>) = android.graphics.RectF(v.minOf { it.x } * d, v.minOf { it.y } * d, v.maxOf { it.x } * d, v.maxOf { it.y } * d)
-        val e = page.apparatus.engine
-        for (i in 0..1) out.add(round(e.barPolygon(i)))
-        out.add(round(listOf(e.pivot.value, e.kin.tip(e.currentPose()))).apply { inset(-12 * d, -12 * d) })
+        for (e in page.tools.map { it.engine }) {
+            for (i in 0..1) out.add(round(e.barPolygon(i)))
+            out.add(round(listOf(e.pivot.value, e.kin.tip(e.currentPose()))).apply { inset(-12 * d, -12 * d) })
+        }
         for (p in page.pivots.chain.pivots) out.add(round(listOf(p.centre.value, page.pivots.chain.tip(p))).apply { inset(-12 * d, -12 * d) })
         return out
     }
@@ -231,6 +232,7 @@ class MainActivity : ComponentActivity() {
     private inner class Around : HonePage.Host {
         override fun say(text: String) { if (::shell.isInitialized) shell.strip.say(text) }
         override fun storage(): View? = if (::shell.isInitialized) shell.home else null
+        override fun secondStorage(): View? = if (::shell.isInitialized) shell.second else null
         override fun supply(): View? = if (::shell.isInitialized) shell.supply else null
         override fun pivotReturn(): View? = supply()
         override fun shelf(): View? = if (::shell.isInitialized) shell.shelf else null

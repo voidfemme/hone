@@ -12,13 +12,14 @@ class ChainState internal constructor(internal val pieces: List<Piece>, internal
     internal data class Piece(
         val id: Int, val at: Vec2, val angle: Float, val length: Float, val parent: Int?, val side: Int, val beyond: Boolean?,
         val next: Int?, val speed: Speed, val reverse: Boolean, val folded: Boolean, val loop: Double?, val machine: Machine?, val phase: Double, val stem: Int?, val hold: Int?,
+        val rim: Int? = null, val rimAt: Double = 0.0, val rimIn: Boolean = false,
     )
 
     /** Whether they stand as in [o], but for less than anyone can see. */
     fun same(o: ChainState): Boolean = hostNext == o.hostNext && pieces.size == o.pieces.size && pieces.sortedBy { it.id }.zip(o.pieces.sortedBy { it.id }).all { (a, b) ->
         a.at.distanceTo(b.at) < NEAR && abs(angleDelta(a.angle, b.angle)) * maxOf(a.length, 1f) < NEAR && abs(a.length - b.length) < NEAR &&
             (a.loop == null) == (b.loop == null) && abs((a.loop ?: 0.0) - (b.loop ?: 0.0)) < NEAR &&
-            a.copy(at = b.at, angle = b.angle, length = b.length, beyond = b.beyond, loop = b.loop, phase = b.phase) == b
+            a.copy(at = b.at, angle = b.angle, length = b.length, beyond = b.beyond, loop = b.loop, phase = b.phase, rimAt = b.rimAt) == b
     }
     internal companion object { const val NEAR = 0.5f }
 }
@@ -41,8 +42,9 @@ fun ApparatusEngine.Place.sameRoom(o: ApparatusEngine.Place): Boolean = bounds =
  * whichever of the two came last.
  */
 class Moves(private val top: () -> Any?, private val topAhead: () -> Any?) {
-    class State(val place: ApparatusEngine.Place, val chain: ChainState) {
-        fun same(o: State) = place.same(o.place) && chain.same(o.chain)
+    /** [second]: where the second apparatus stood, while there is one. */
+    class State(val place: ApparatusEngine.Place, val chain: ChainState, val second: ApparatusEngine.Place? = null) {
+        fun same(o: State) = place.same(o.place) && chain.same(o.chain) && (second == null || o.second == null || second.same(o.second))
     }
     /** [ink]: the move drew, too, so one undo takes back both. [first]: the move is taken back before its ink. */
     private class Entry(val state: State, val mark: Any?, val ink: Boolean, val first: Boolean)
@@ -76,6 +78,8 @@ class Moves(private val top: () -> Any?, private val topAhead: () -> Any?) {
 
     /** The page changed: what was undone can't come back. */
     fun changed() { ahead.clear() }
+    /** They stand as [now], and no hand did it: nothing to take back. */
+    fun settle(now: State) { last = now }
     fun forget() { past.clear(); ahead.clear(); last = null }
 
     /** One step back. [page] takes back the page's latest change (false: there was none). False when nothing was left. */
@@ -101,7 +105,7 @@ class Moves(private val top: () -> Any?, private val topAhead: () -> Any?) {
 
 /** Every pivot as it stands now (where it is going, not on the way there). */
 fun PivotChain.state() = ChainState(pivots.map { p ->
-    ChainState.Piece(p.id, p.centre.target, angle(p, true), radius(p, true), p.parent, p.side, p.beyond, p.next, p.speed, p.reverse, p.folded, p.loop, p.machine, p.phase, p.stem, p.hold)
+    ChainState.Piece(p.id, p.centre.target, angle(p, true), radius(p, true), p.parent, p.side, p.beyond, p.next, p.speed, p.reverse, p.folded, p.loop, p.machine, p.phase, p.stem, p.hold, p.rim, p.rimAt, p.rimIn)
 }, hostNext)
 
 /** Back to [s]: pieces that are still there glide, others appear or go. */
@@ -110,7 +114,7 @@ fun PivotChain.restore(s: ChainState) {
         val p = byId(o.id) ?: ChainPivot(o.id, o.at, o.angle, o.length)
         p.centre.target = o.at; p.arm.angle = o.angle; p.freeLength = o.length
         p.parent = o.parent; p.side = o.side; p.beyond = o.beyond; p.next = o.next
-        p.speed = o.speed; p.reverse = o.reverse; p.folded = o.folded; p.loop = o.loop; p.machine = o.machine; p.phase = o.phase; p.stem = o.stem; p.hold = o.hold
+        p.speed = o.speed; p.reverse = o.reverse; p.folded = o.folded; p.loop = o.loop; p.machine = o.machine; p.phase = o.phase; p.stem = o.stem; p.hold = o.hold; p.rim = o.rim; p.rimAt = o.rimAt; p.rimIn = o.rimIn
         p
     }, s.hostNext)
 }

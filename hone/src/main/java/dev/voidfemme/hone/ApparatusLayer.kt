@@ -865,7 +865,7 @@ class ApparatusLayer(context: Context) : View(context) {
         val onIt = engine.bounds != null && !cursorAway() && engine.hitTest(dp(x, y), InputDevice.MOUSE) != null
         return pointer(when {
             pointerId >= 0 -> Pointing.GRABBING
-            halfAt(x, y) != null || onIt -> Pointing.GRAB
+            halfAt(x, y) != null || onIt || beneath?.invoke(x, y) == true -> Pointing.GRAB
             else -> {
                 val at = IntArray(2); getLocationInWindow(at)
                 val v = viewAt(rootView, x + at[0], y + at[1])
@@ -1041,10 +1041,21 @@ class ApparatusLayer(context: Context) : View(context) {
         return Vec2(v.getXVelocity(pointerId) / density, v.getYVelocity(pointerId) / density)
     }
 
+    /** Paints the circle its arrow sweeps in a colour of its own, as the pivots' are; null: the words' colour, faint. */
+    var guides: Guides? = null
+
     /** Drawn over the apparatus, in dp: where experiments show themselves. Null: nothing. */
     var over: ((Canvas) -> Unit)? = null
 
+    /** Another apparatus's share of a touch with several fingers ([TwoHands]): true when it took it. Null: every finger is this one's. */
+    var share: ((MotionEvent) -> Boolean)? = null
+    /** What it is cut off at, this view's px, while it lies partly out of sight: nothing past it is seen or touched. Null: it is whole. */
+    var within: (() -> RectF?)? = null
+    /** Whether something else that a hand takes hold of is under ([x], [y]), for a mouse's pointer. */
+    var beneath: ((x: Float, y: Float) -> Boolean)? = null
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (share?.invoke(e) == true) return true
         if (e.actionMasked == MotionEvent.ACTION_DOWN) velocity?.clear()
         (velocity ?: android.view.VelocityTracker.obtain().also { velocity = it }).addMovement(e)
         when (e.actionMasked) {
@@ -1060,6 +1071,7 @@ class ApparatusLayer(context: Context) : View(context) {
                     return true
                 }
                 if (cursorAway()) return false
+                if (within?.invoke()?.contains(e.x, e.y) == false) return false
                 if (device == InputDevice.STYLUS && penIsPivots(PointF(e.x, e.y))) return false
                 // only a tap on the cursor itself turns it back; a near miss is a tap in the text beside it
                 nearMiss = besideCursor(e.x, e.y)
@@ -1331,6 +1343,12 @@ class ApparatusLayer(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         engine.bounds ?: return
+        val cut = within?.invoke()
+        if (cut != null) { canvas.save(); canvas.clipRect(cut) }
+        try { drawAll(canvas) } finally { if (cut != null) canvas.restore() }
+    }
+
+    private fun drawAll(canvas: Canvas) {
         val t = Ui.theme
         body.color = HexColor.withAlpha(t.text, 0xff)
         line.color = body.color
@@ -1638,12 +1656,12 @@ class ApparatusLayer(context: Context) : View(context) {
             val r = kin.tipDistance(pose)
             val count = engine.detentCount
             line.strokeWidth = 0.6f
-            line.alpha = (0.14f * triOpacity * 255).toInt()
+            guides?.dress(line, 0x38, triOpacity) ?: run { line.alpha = (0.14f * triOpacity * 255).toInt() }
             line.pathEffect = DashPathEffect(floatArrayOf(3f, 4f), 0f)
             canvas.drawCircle(pose.pivot.x, pose.pivot.y, r, line)
             line.pathEffect = null
             line.strokeWidth = 0.8f
-            line.alpha = (0.3f * triOpacity * 255).toInt()
+            guides?.dress(line, 0x73, triOpacity) ?: run { line.alpha = (0.3f * triOpacity * 255).toInt() }
             for (k in 0 until count) {
                 val a = snapToDetent(k * TAU_F / count, count)
                 val d = Vec2.fromAngle(a)
@@ -1651,6 +1669,7 @@ class ApparatusLayer(context: Context) : View(context) {
                 canvas.drawLine(p0.x, p0.y, p1.x, p1.y, line)
             }
             labels += Vec2(pose.pivot.x + r + 22f, pose.pivot.y + 3f) to "$count detents"
+            if (guides != null) line.shader = null
         }
         line.alpha = 0xff
     }

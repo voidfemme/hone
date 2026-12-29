@@ -188,6 +188,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     interface Host {
         /** A short sentence about what just happened, or why nothing did. */
         fun say(text: String) {}
+        /** The same for the second apparatus ([Trial.TWO]). */
+        fun secondStorage(): View? = null
         /** The view in whose bounds the folded apparatus is kept; null while there is none. */
         fun storage(): View? = null
         /** The view that folded chains kept on the rail are taken from; null while there is none. */
@@ -458,6 +460,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     val surface: PalmGuard
     /** The Hone apparatus: folded in storage, or the instrument on the page. As large as the window. */
     lateinit var apparatus: ApparatusLayer
+    /** The second one (an experiment: [Trial.TWO]), just under it: gone from the screen while its switch is off. */
+    lateinit var second: ApparatusLayer
         private set
     /** The chained pivots. As large as the window, just under the apparatus. */
     lateinit var pivots: PivotLayer
@@ -481,7 +485,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Something shown outside the page may have changed. */
     private fun stateChanged() {
-        if (::apparatus.isInitialized) apparatus.invalidate()   // the calipers' guides are for what's selected
+        for (t in tools) t.invalidate()   // the calipers' guides are for what's selected
         host.changed()
     }
 
@@ -532,13 +536,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             if (Settings.Effect.CACHE in fx) engine.cacheSettingsChanged()
         }
         if (Settings.Effect.CLEANUP in fx) gridCellCache = null
-        apparatus.inkColour = penColour(Mode.DOODLE)
-        apparatus.inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
-        apparatus.engine.wallReleasePull = prefs.wallPullDp
-        apparatus.engine.caliperSnap = prefs.caliperSnapDp
-        apparatus.engine.snapping = prefs.snapping
-        apparatus.wake()   // the red points it goes through come or go
-        apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
+        for (t in listOf(apparatus, second)) {
+            t.inkColour = penColour(Mode.DOODLE)
+            t.inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
+            t.engine.wallReleasePull = prefs.wallPullDp
+            t.engine.caliperSnap = prefs.caliperSnapDp
+            t.engine.snapping = prefs.snapping
+            t.wake()   // the red points it goes through come or go
+            t.engine.flickHomeSpeed = prefs.flickHomeSpeed
+        }
         if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth; pivots.flickHomeSpeed = prefs.flickHomeSpeed; pivots.chain.ringClicks = prefs.snapping; trials.apply() }
         feel?.let { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         canvas?.color = penColour(mode)
@@ -896,11 +902,65 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     internal fun pullSelection(start: Boolean, at: android.graphics.PointF, done: Boolean) = dragSelectionEnd(start, at, done)
 
     /** Every apparatus there is; [apparatus] is the first. */
-    internal val tools: List<ApparatusLayer> get() = if (::apparatus.isInitialized) listOf(apparatus) else emptyList()
+    internal val tools: List<ApparatusLayer> get() = if (!::apparatus.isInitialized) emptyList() else if (::second.isInitialized && prefs.tries(Trial.TWO)) listOf(apparatus, second) else listOf(apparatus)
 
-    private fun apparatusLayer() = ApparatusLayer(activity).apply {
-        pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
-        storageRect = { host.storage()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
+    private var touched: ApparatusLayer? = null
+    /** The apparatus last taken hold of: the one that is measured with, and has the keys. */
+    val active: ApparatusLayer get() = touched?.takeIf { it in tools } ?: apparatus
+
+    private var hosting: ApparatusLayer? = null
+    /** The apparatus the pivots join. With pieces on one it stays that one; else the one in hand, else one with a foot on a wall, else the one last touched. */
+    internal val hostTool: ApparatusLayer get() {
+        val all = tools
+        if (all.size < 2) return apparatus
+        fun ready(t: ApparatusLayer) = t.engine.chainRail() != null
+        fun walled(t: ApparatusLayer) = ready(t) && (t.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.C || t.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.D)
+        hosting?.let { if (::pivots.isInitialized && (pivots.chain.hostJoined || pivots.chain.hostNext != null) && it in all && ready(it)) return it }
+        val order = listOf(active) + all.filter { it !== active }
+        return (order.firstOrNull { it.engine.isHeld && ready(it) } ?: order.firstOrNull(::walled) ?: order.firstOrNull(::ready) ?: active).also { hosting = it }
+    }
+
+    /** [second] comes, or is put away and goes, with its switch; and what is one hand's of a two-handed touch. */
+    internal fun secondApplied() {
+        val on = prefs.tries(Trial.TWO)
+        if (!on && second.visibility == View.VISIBLE) second.foldAway()
+        if (on != (second.visibility == View.VISIBLE)) { second.visibility = if (on) View.VISIBLE else View.GONE; if (on) second.wake() }
+        fun hits(t: ApparatusLayer, x: Float, y: Float) = t.engine.bounds != null && Vec2(x / density, y / density).let { t.engine.hitTest(it) != null || t.engine.hitFolded(it) }
+        val hands = if (on) TwoHands(apparatus, second, { true }, { x, y -> hits(apparatus, x, y) }, { x, y -> hits(second, x, y) }) else null
+        apparatus.share = hands?.let { h -> { e -> h.takes(e) } }
+        apparatus.beneath = if (on) { x, y -> hits(second, x, y) } else null
+    }
+
+    // ---------- where the page lies under the instruments (an experiment: [Trial.PIN]) ----------
+
+    internal val pins by lazy { Pins(this) }
+    /** The page's part of the window, the instruments' px, also while two fingers magnify what is on it. */
+    internal fun viewRect(): RectF? {
+        if (wordLayer.width <= 0) return null
+        val o = rectIn(surface); val l = o.left + wordLayer.left; val t = o.top + wordLayer.top
+        return RectF(l, t, l + wordLayer.width, t + wordLayer.height)
+    }
+    /** Where the page is shown, in the instruments' dp: a place on it is the ink's px at the page's own size. Null before it is laid out. */
+    internal fun pageLie(): dev.voidfemme.hone.core.apparatus.PageLie? {
+        val v = viewRect() ?: return null; val k = zoomScale
+        return dev.voidfemme.hone.core.apparatus.PageLie(Vec2(v.left + zoomX * (1 - k) + zoomDx - shownAcross * k, v.top + zoomY * (1 - k) + zoomDy - shownScroll * k) / density, shownZoom * k)
+    }
+    private var shownZoom = 1f
+    /** The open document has been read. */
+    internal val opened get() = loading == null
+    /** The ink's px to one of the instruments' dp, as it is seen now. */
+    internal val inkDensity get() = if (pins.on) density / zoomScale else density
+    /** Everything a line of the instruments can be drawn on: the view and the whole sheet, down as far as it goes. The instruments' px. */
+    private fun paperRect(): RectF? {
+        val v = viewRect() ?: return null
+        if (!pins.on) return v
+        val at = pins.lie.at * density; val wide = laid?.extent(v.width() * zoom) ?: v.width()
+        return RectF(minOf(v.left, at.x), minOf(v.top, at.y), maxOf(v.right, at.x + wide), v.bottom + 4000 * density)
+    }
+
+    private fun apparatusLayer(storage: () -> View?) = ApparatusLayer(activity).apply {
+        pageRect = { viewRect() }
+        storageRect = { storage()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
         instrumentOnly = true
         engine.staysOpen = true
         hostCursor = { false }
@@ -924,19 +984,20 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * to rail at the meetings. Its lines go into the document the same way as the apparatus's.
      */
     private fun pivotLayer() = PivotLayer(activity).apply {
-        pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
+        pageRect = { viewRect() }
+        paperRect = { this@HonePage.paperRect() }
         supplyRect = { host.supply()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
         storageArea = { host.pivotReturn()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
         onInk = { pts -> apparatusStroke(pts) }
         onSay = { s -> say(s) }
         // the apparatus is one more pivot: on a wall, between walls, or as a compass
-        hostRail = { apparatus.engine.chainRail() }
-        hostDot = { apparatus.engine.pinDot() }
-        hostTurned = { apparatus.engine.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE ||
-            pivots.chain.racks && apparatus.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.D && apparatus.engine.isHeld }
+        hostRail = { hostTool.engine.chainRail() }
+        hostDot = { hostTool.engine.pinDot() }
+        hostTurned = { hostTool.engine.let { e -> e.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE ||
+            pivots.chain.racks && e.mode == dev.voidfemme.hone.core.apparatus.Mode.D && e.isHeld } }
         // the pen on the circle of an apparatus that leads gears turns them, rather than its own arrow
         // the pen is the pivots' there, or, on the cursor, the word's it stands by
-        apparatus.penIsPivots = { at -> leadsUnder(at) }
+        for (t in listOf(apparatus, second)) t.penIsPivots = { at -> leadsUnder(at) }
         onLines = { parts -> apparatusLines(parts) }
         onNumberTap = { p -> host.speedTapped(p) }
         flickHomeSpeed = prefs.flickHomeSpeed
@@ -945,9 +1006,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         feel = Feel(activity, this).also { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         onCue = { c -> feel?.cue(c) }
         onRing = { n -> feel?.hum(n) }
-        apparatus.onCue = { c -> feel?.cue(c) }
-        hostShowsRail = { apparatus.engine.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && apparatus.engine.compass }
-        apparatus.onFrame = { apparatusMoved(); trials.frame(); followChapter() }
+        for (t in listOf(apparatus, second)) t.onCue = { c -> feel?.cue(c) }
+        hostShowsRail = { hostTool.engine.let { it.visualMode == dev.voidfemme.hone.core.apparatus.Mode.B && it.compass } }
+        for (t in listOf(apparatus, second)) t.onFrame = { apparatusMoved(); trials.frame(); followChapter() }
         chain.ringClicks = prefs.snapping
         inkColour = penColour(Mode.DOODLE)
         inkWidth = Ui.dp(activity, prefs.strokeWidthDp)
@@ -1136,7 +1197,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     internal val density get() = activity.resources.displayMetrics.density
     /** Where the ink's own (0, 0) is, in the instruments' dp. */
-    internal fun inkCorner(): Vec2 { val o = rectIn(docInk); return Vec2(o.left - across, o.top - scroll) / density }
+    internal val inkView get() = docInk
+    internal val zoomNow get() = zoom.toFloat()
+    internal fun inkCorner(): Vec2 { if (pins.on) return pins.lie.at; val o = rectIn(docInk); return Vec2(o.left - across, o.top - scroll) / density }
     private var strokesOf: PageLines? = null
     private var strokesById: Map<Long, InkStroke> = emptyMap()
     /** Where each heading's band starts and ends, in the ink's px. */
@@ -1173,7 +1236,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Every line of construction there is to read, where it is now, in the apparatus's dp: the instruments' own, then the kept ones. */
     fun construction(): List<Loci.Found> {
         if (!prefs.readConstruction) return emptyList()
-        val out = ArrayList(Loci.of(apparatus.engine, pivots.chain))
+        val host = hostTool; val out = ArrayList<Loci.Found>()
+        for (t in tools) for (f in Loci.of(t.engine, if (t === host) pivots.chain else dev.voidfemme.hone.core.apparatus.PivotChain()))
+            out += if (t === second && (f.key == "legs" || f.key == "apparatus")) f.copy(key = "second ${f.key}", name = "${f.name}, second apparatus") else f
         val l = laid ?: return out
         val o = rectIn(docInk); val d = activity.resources.displayMetrics.density
         for (k in keptShown) out += Loci.Found("kept ${k.id}", "construction line", onPaper(k, l).placed(Vec2(o.left - across, o.top - scroll), 1 / d))
@@ -1264,9 +1329,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private fun followChapter() {
-        practice?.let { if (it.poll(apparatus.engine, pivots.chain)) host.chapterChanged() }
+        practice?.let { if (it.poll(active.engine, pivots.chain)) host.chapterChanged() }
         val c = chapter ?: return
-        if (loading == null && c.poll(apparatus.engine, pivots.chain)) host.chapterChanged()
+        if (loading == null && c.poll(active.engine, pivots.chain)) host.chapterChanged()
     }
 
     /** The practice lesson with the instruments that is on ([startPractice]), or null. */
@@ -1375,7 +1440,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** The calipers' width now, in the last unit used ([caliperUnit]); empty while they are not open. */
-    fun caliperWidth(): String = apparatus.caliperWidth()?.let { Calipers.format(it.toDouble(), caliperUnit, mmPerPx()) } ?: ""
+    fun caliperWidth(): String = active.caliperWidth()?.let { Calipers.format(it.toDouble(), caliperUnit, mmPerPx()) } ?: ""
 
     /** Sets the calipers' width: "5 cm", "2 in", "300 px", or a number in the last unit used. False if it isn't a length. */
     fun setCaliperWidth(text: String): Boolean {
@@ -1386,7 +1451,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
     private fun openCalipers(l: Calipers.Length) {
         val want = Calipers.toPx(l, mmPerPx()).toFloat()
-        val got = apparatus.setCaliperWidth(want)
+        val got = active.setCaliperWidth(want)
         when {
             got < want - 1f && got > 0f -> say("Only " + Calipers.format(got.toDouble(), l.unit, mmPerPx()) + " fits here")
             got > want + 1f -> say("The calipers are " + Calipers.format(got.toDouble(), l.unit, mmPerPx()) + " wide closed")
@@ -1395,19 +1460,19 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** Whether the calipers are open with nothing on a wall, so a picture can go under them. */
-    fun canPutUnderLegs(): Boolean = apparatus.underLegs() != null
+    fun canPutUnderLegs(): Boolean = active.underLegs() != null
 
     /** The clipboard's picture under the calipers' legs. */
     fun pasteUnderLegs() {
-        val legs = apparatus.underLegs() ?: return
+        val legs = active.underLegs() ?: return
         clipboardPicture()?.let { addPicture(it, legs) } ?: say("There's no picture to paste")
     }
 
     /** Choose a picture to go under the calipers' legs. */
-    fun pickUnderLegs() { pictureUnder = apparatus.underLegs() ?: return; pickPicture() }
+    fun pickUnderLegs() { pictureUnder = active.underLegs() ?: return; pickPicture() }
 
-    /** The apparatus folded away, wherever it is. */
-    fun foldAway() = apparatus.foldAway()
+    /** The apparatus last touched folded away, wherever it is. */
+    fun foldAway() = active.foldAway()
 
     // ======================================================================
     // what's on screen
@@ -1783,6 +1848,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Every touch, from the window, before anything gets it, and [penSaw] after: whether the pen is drawing. */
     fun penSees(e: MotionEvent) {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) heldBefore = tools.filter { it.inHand }
         val pen = (0 until e.pointerCount).firstOrNull { PalmGuard.isPen(e, it) } ?: return
         val now = SystemClock.uptimeMillis()
         Perf.penTouch(now - e.eventTime)
@@ -1794,11 +1860,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             try { penFirst.up() } finally { penLifting = false }
         }
     }
+    private var heldBefore: List<ApparatusLayer> = emptyList()
     fun penSaw(e: MotionEvent) {
         val a = e.actionMasked
+        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) tools.firstOrNull { it.inHand && it !in heldBefore }?.let { touched = it }
         if (a != MotionEvent.ACTION_DOWN && a != MotionEvent.ACTION_POINTER_DOWN || !PalmGuard.isPen(e, e.actionIndex)) return
         // writing, drawing, rubbing out, or holding an instrument. Dragging words or the cursor is laid out as it goes
-        if (penFrame.inking || rub != null || apparatus.inHand || pivots.inHand) { penFirst.down(); Perf.penDown() }
+        if (penFrame.inking || rub != null || tools.any { it.inHand } || pivots.inHand) { penFirst.down(); Perf.penDown() }
     }
 
     /** Just the ink waiting to join, on top of what's shown: no layout. */
@@ -1809,7 +1877,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun displayNow(span: Perf.Span?) {
         // the page holds still under the eraser
         if (rub != null) return
-        if (pivots.chain.tracks != null) pivots.tracksMoved()
+        if (pivots.chain.tracks != null && !pins.on) pivots.tracksMoved()
         val c = canvas ?: return
         val width = c.view.width.takeIf { it > 0 }?.toDouble() ?: return
         // the tablet turned: a page that fitted the width fits the new one
@@ -1879,7 +1947,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val (least, most) = sideways(l, width.toFloat())
         across = across.coerceIn(least, most)
         if (sameDoc) slideWaitingInk(scroll - shown, if (zoomed) 0f else across - shownAcross)
-        shownScroll = scroll; shownAcross = across
+        shownScroll = scroll; shownAcross = across; shownZoom = zoom
         shownDoc = l.doc.id
         paper.scroll = scroll; paper.across = across
 
@@ -1900,6 +1968,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             if (awaitingUntil == Int.MAX_VALUE) { awaiting = emptyList(); awaitingUntil = 0 }
         }
         docInk.setScroll(scroll, across)
+        pins.follow()
+        if (pins.on && prevLaid !== l) pivots.tracksMoved()   // the lines on it may be others
         refreshTables(l)
         docInk.sheets = l.sheets
         docInk.frameMark = l.pages?.let { pg ->
@@ -1939,8 +2009,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         wordLayer.caret = lastFlow?.let { caretRect(it) }
         if (::apparatus.isInitialized) {
             // the calipers' guides lie on the selected ink, so they go where it goes
-            if (wordLayer.selected.isNotEmpty() && (scroll != apparatusScroll || across != apparatusAcross || prevLaid !== l)) apparatus.invalidate()
-            if (scroll != apparatusScroll || across != apparatusAcross) { apparatusScroll = scroll; apparatusAcross = across; apparatus.pageScrolled() }
+            if (wordLayer.selected.isNotEmpty() && (scroll != apparatusScroll || across != apparatusAcross || prevLaid !== l)) tools.forEach { it.invalidate() }
+            if (scroll != apparatusScroll || across != apparatusAcross) { apparatusScroll = scroll; apparatusAcross = across; tools.forEach { it.pageScrolled() } }
         }
         wordLayer.pilcrow = lastFlow?.let { pilcrowAt(it) }
         if (caret != null && doc.find(anchorOf(caret!!)) == null) { caret = null; stateChanged() }
@@ -2099,6 +2169,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             v.scaleX = zoomScale; v.scaleY = zoomScale
             v.translationX = zoomDx; v.translationY = zoomDy
         }
+        pins.follow()
     }
 
     /** Laid out at [to], with the place that was under the fingers still under them. */
@@ -3925,7 +3996,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun setMode(m: Mode) {
         mode = m
         canvas?.color = penColour(m)
-        if (::apparatus.isInitialized) apparatus.inkColour = penColour(Mode.DOODLE)
+        if (::second.isInitialized) for (t in listOf(apparatus, second)) t.inkColour = penColour(Mode.DOODLE)
         if (::pivots.isInitialized) pivots.inkColour = penColour(Mode.DOODLE)
         stateChanged()
     }
@@ -6218,10 +6289,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             guarding = prefs.palmGuard
             palmMm = prefs.palmMm
             // a hand on the apparatus: another finger landing on the page doesn't reach it
-            holdFingers = { (::apparatus.isInitialized && apparatus.inHand) || (::pivots.isInitialized && pivots.inHand) }
+            holdFingers = { tools.any { it.inHand } || (::pivots.isInitialized && pivots.inHand) }
             for (v in listOf(paper, docInk, penFrame, wordLayer, controlLayer)) addView(v, FrameLayout.LayoutParams(-1, -1))
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> pins.follow() }
         }
-        apparatus = apparatusLayer()
+        apparatus = apparatusLayer { host.storage() }
+        second = apparatusLayer { host.secondStorage() }.apply { visibility = View.GONE }
         pivots = pivotLayer()
         trials.apply()
         makeCanvas(prefs.backend)

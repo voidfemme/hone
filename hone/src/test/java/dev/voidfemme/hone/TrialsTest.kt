@@ -16,7 +16,7 @@ import dev.voidfemme.hone.core.apparatus.Mode as Shape
 
 /** The instruments worked by touch, one experiment at a time: all are off until a test turns them on, as a user would. */
 abstract class WithInstruments : Drawers() {
-    @org.junit.Before fun allOff() = Trial.entries.forEach { assertNull(page.set(it.key, "off")) }
+    @org.junit.Before fun allOff() { Trial.entries.forEach { assertNull(page.set(it.key, "off")) }; idle(100) }   // (the rail is laid out again without the second apparatus)
     protected val engine get() = page.apparatus.engine
     protected val chain get() = page.pivots.chain
     protected fun px(v: Vec2) = v.x * d to v.y * d
