@@ -44,7 +44,7 @@ object WrittenLines {
     /** Whether [items] begin with a sign that starts a line: a bullet, a number, a box. */
     fun sign(items: List<DocItem>): Boolean {
         val w = items.firstOrNull() as? DocWord ?: return false
-        if (Lists.todo(items) != null) return true
+        if (MarginMarks.isMark(w) || Lists.todo(items) != null) return true
         // a letter and a full stop ("a.") is as often the end of a sentence
         return w.text?.text?.let { Lists.marker(it) }?.let { it.kind != Lists.Kind.LETTER } == true
     }

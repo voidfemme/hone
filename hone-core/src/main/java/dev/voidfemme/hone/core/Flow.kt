@@ -32,7 +32,13 @@ data class FlowSettings(
     val originY: Double = 0.0,
     /** Page layout: the pages lines go down onto; a line that would cross a page's foot goes on to the next. */
     val pages: PageBreaks? = null,
+    /** The margin for marks shows: the writing starts this much further in, and a list's markers stand in that room ([MarginMarks]). 0: hidden. */
+    val strip: Double = 0.0,
 ) {
+    /** Where the writing starts, px from the left. */
+    val start get() = originX + (margin + strip) * xHeight
+    /** Where the margin's rule stands. */
+    val rule get() = start - MarginMarks.RULE * xHeight
     /** Where the writing area starts, px from the top. */
     val top get() = (margin + topExtra) * xHeight
 }
@@ -351,7 +357,9 @@ object Flow {
         if (!continueCache) cache?.let { it.next = HashMap(); it.reused = 0; it.made = 0 }
         val X = settings.xHeight
         val s = X / sourceXHeight
-        val left = settings.originX + settings.margin * X
+        // what was placed freely stands where it is on the sheet, whether the margin for marks shows or not
+        val sheetLeft = settings.originX + settings.margin * X
+        val left = settings.start
         val right = maxOf(settings.originX + settings.width - settings.margin * X, left + 4 * X)
         val pages = settings.pages
         val cell = (settings.grid ?: 0.0) * X
@@ -597,12 +605,12 @@ object Flow {
         for ((bi, fb) in boxes.withIndex()) {
             if (fb.table != null) {
                 // a table floating like a text box: it keeps its corner, and the lines beside it make room
-                val r = placeTable(fb.table, Box(left + fb.x * X, top + fb.y * X, left + fb.x * X + maxOf(fb.width * X, 3 * X), 0.0)) ?: continue
+                val r = placeTable(fb.table, Box(sheetLeft + fb.x * X, top + fb.y * X, sheetLeft + fb.x * X + maxOf(fb.width * X, 3 * X), 0.0)) ?: continue
                 boxRects[fb.id] = r.copy(minY = r.minY - scroll, maxY = r.maxY - scroll)
                 if (fb.wrapText) fixed.add(Floater(r.minX - 0.3 * X, r.maxX + 0.3 * X, r.minY - 0.3 * X, r.maxY + 0.3 * X, r.centerX < (left + right) / 2))
                 continue
             }
-            val bx = left + fb.x * X
+            val bx = sheetLeft + fb.x * X
             val bw = maxOf(fb.width * X, 2 * X)
             var bl = top + fb.y * X + 2.0 * X
             var cx = bx
@@ -743,7 +751,10 @@ object Flow {
                     val listIndent = listHang[blockNo]
                     val tabs = block.indent.coerceIn(0, 8) * Deco.TAB_STOP * X
                     var hang = (if (block.hanging) listIndent ?: (2.2 * X) else 0.0) + tabs
-                    var x = bounds.first + when {
+                    // the marker stands in the margin for marks, and the writing starts where every line does
+                    val inMargin = settings.strip > 0 && (block.listItem || block.hanging) && tabs == 0.0 && !block.quote
+                    if (inMargin) hang = 0.0
+                    var x = if (inMargin && block.listItem) maxOf(settings.originX + 0.3 * X, settings.rule - 0.35 * X - ((markerWidth[blockNo] ?: gap) - gap)) else bounds.first + when {
                         block.listItem -> (listIndent ?: 0.0) - (markerWidth[blockNo] ?: listIndent ?: 0.0) + tabs
                         block.hanging -> hang
                         heading > 0 || block.quote -> tabs
@@ -884,7 +895,7 @@ object Flow {
                         if (row.isNotEmpty() && snap(x) + width > bounds.second) finishRow()
                         // too narrow beside a float even for one word: go below the float
                         while (row.isEmpty() && snap(x) + width > bounds.second && skipPastFloat()) Unit
-                        it.x = if (it.look.todo == 3) x else snap(x)
+                        it.x = if (it.look.todo == 3 || inMargin && block.listItem && placedItems < block.markerItems) x else snap(x)
                         row.add(it)
                         // a further piece of a to-do's marker is drawn with the first: no gap of its own
                         // after a typeface's word, its own space
@@ -893,7 +904,7 @@ object Flow {
                         placedItems++
                         // after a list marker, the text (and every later line) starts at least 2 letters in
                         if (block.listItem && placedItems == block.markerItems) {
-                            hang = maxOf(x - bounds.first, listIndent ?: 2.2 * X)
+                            if (!inMargin) hang = maxOf(x - bounds.first, listIndent ?: 2.2 * X)
                             x = bounds.first + hang
                         }
                     }

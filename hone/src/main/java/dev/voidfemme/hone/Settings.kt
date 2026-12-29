@@ -125,6 +125,7 @@ object Settings {
             { listOf("s", "m", "l", "xl")[it.sp.getInt("formSize", 1).coerceIn(0, 3)] },
             { p, v -> listOf("s", "m", "l", "xl").indexOf(v.lowercase()).takeIf { it >= 0 }?.let { p.sp.edit().putInt("formSize", it).apply(); OK } ?: "s, m, l or xl" }, Effect.NONE),
         floatSetting("line-spacing", "baseline to baseline, in letter heights", 2.2, 6.0, { it.docLineSpacing }, { p, v -> p.docLineSpacing = v }),
+        boolSetting("marks-margin", "a margin on the left where any small sign is its line's mark; hidden, it takes no room and marks stand in front of their lines", { it.marksMargin }, { p, v -> p.marksMargin = v }),
         floatSetting("margins", "side and top margins, in letter heights", 0.5, 8.0, { it.docMargin }, { p, v -> p.docMargin = v }),
         boolSetting("ml-kit", "use Google's ML Kit to read handwriting; off leaves only your own samples, so words you have fewer than 3 samples of mostly stay unread", { it.mlKit }, { p, v -> p.mlKit = v }, Effect.NONE),
         boolSetting("palm-guard", "ignore fingers on the page while the pen is near", { it.palmGuard }, { p, v -> p.palmGuard = v }, Effect.PALM),

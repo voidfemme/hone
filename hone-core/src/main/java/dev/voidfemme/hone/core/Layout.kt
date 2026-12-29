@@ -18,6 +18,8 @@ object Tags {
      * like one, or when you type two words for it.
      */
     const val BREAK = "brk"
+    /** "1" on the ink of a line's mark (see [MarginMarks]). */
+    const val MARK = "mark"
     /** How words flow around a drawing in the document: one of [Wrap]'s tags. */
     const val WRAP = "wrap"
     /** A drawing's size in the document, as a multiple of its natural size ("1.25"). */

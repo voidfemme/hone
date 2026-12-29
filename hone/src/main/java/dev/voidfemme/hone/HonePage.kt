@@ -142,6 +142,9 @@ import dev.voidfemme.hone.core.withJoined
 import dev.voidfemme.hone.core.withSplit
 import dev.voidfemme.hone.core.withValue
 import dev.voidfemme.hone.core.withoutHidden
+import dev.voidfemme.hone.core.MarginMarks
+import dev.voidfemme.hone.core.marked
+import dev.voidfemme.hone.core.remarked
 import dev.voidfemme.hone.core.WrittenLines
 import dev.voidfemme.ink.InkCanvas
 import dev.voidfemme.ink.InkListener
@@ -1470,15 +1473,19 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     private fun deskPx() = Ui.dp(activity, 10f).toDouble()
 
+    /** The margin for marks is on this page. Paper has none: there a sign stands where it was written. */
+    private val marginShown get() = prefs.marksMargin && doc.meta.page == null
+
     private fun flowSettings(width: Double) = FlowSettings(
         // a fixed text width: lines wrap at it, whatever the screen's width
-        width = if (doc.meta.page != null) width * zoom else prefs.docColumn.takeIf { it > 0f }?.let { minOf(width * zoom, (it + 2 * prefs.docMargin) * docXf().toDouble()) } ?: (width * zoom),
+        width = if (doc.meta.page != null) width * zoom else prefs.docColumn.takeIf { it > 0f }?.let { minOf(width * zoom, (it + 2 * prefs.docMargin + if (marginShown) MarginMarks.STRIP else 0.0) * docXf().toDouble()) } ?: (width * zoom),
         xHeight = (pageScale(width.takeIf { it > 0 } ?: canvas?.view?.width?.toDouble()) ?: Ui.dp(activity, prefs.docXhDp).toDouble()) * zoom,
         lineSpacing = prefs.docLineSpacing.toDouble(),
         margin = prefs.docMargin.toDouble(),
         paragraphGap = prefs.docParagraphGap.toDouble(),
         indent = prefs.docIndent.toDouble(),
         grid = if (prefs.gridMode) gridCell() else null,
+        strip = if (marginShown) MarginMarks.STRIP else 0.0,
     )
 
     /** Grid mode's cell width (x-heights), read from the settings once until they change. */
@@ -1739,13 +1746,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val at = caret?.let { anchorOf(it) } ?: selectedItems().firstOrNull()?.id
             at?.let { doc.frameOf(it) }?.let { pg.frames[it.id] }?.let { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }
         }
+        docInk.marginRule = if (l.settings.strip > 0) l.settings.rule.toFloat() else null
         val squares = l.settings.grid != null && prefs.gridSquares
         if ((prefs.ruled || squares) && l.pages == null) {
             if (ruledFor !== l) {
                 ruledFor = l
                 val g = l.settings.grid.takeIf { squares }
                 docInk.ruled = DocInkView.RuledLines(l.flow.baselines.map { it.toFloat() }, l.flow.lineHeight.toFloat(),
-                    cell = ((g ?: 0.0) * l.settings.xHeight).toFloat(), left = (l.settings.margin * l.settings.xHeight).toFloat())
+                    cell = ((g ?: 0.0) * l.settings.xHeight).toFloat(), left = l.settings.start.toFloat())
             }
         } else { ruledFor = null; docInk.ruled = null }
         val dx = -across; val dy = -scroll
@@ -2000,6 +2008,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             return
         }
         val holding = next == HeldWords.Next.HOLD
+        // small, and in the margin: the mark of a line, whatever it is. What was being written, or marked, is done
+        val marks = !doodle && inMargin(tagged)
+        val marking = pending.firstOrNull()?.let { it.id in marksFor } == true
+        if (pending.isNotEmpty() && (marks != marking || marks && !sameMark(tagged))) { if (holding) settlePending() else commitPending() }
+        if (marks) {
+            if (pending.isEmpty()) marksFor[tagged.id] = lineBeside(tagged)
+            Perf.input("margin_mark")
+            return waits(tagged, more, holding, doodle)
+        }
         // a dot or dash with nothing beside it starts a line: what was being written is done
         if (!doodle && signAtStart(tagged)) {
             if (pending.isNotEmpty()) { if (holding) settlePending() else commitPending() }
@@ -2009,7 +2026,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         // a quote written just after the last word waits to see which word it goes with: the
         // next writing settles it (closing the word before, or opening what's written now)
-        if (holding && !doodle && HeldWords.placeWaitingQuote(held, pending, tagged, writtenXh())) {
+        if (holding && !doodle && held.lastOrNull()?.firstOrNull()?.id !in marksFor && HeldWords.placeWaitingQuote(held, pending, tagged, writtenXh())) {
             Perf.input("quote_settled", "held" to held.size, "waiting" to pending.size)
         }
         if (holding && held.isNotEmpty()) {
@@ -2051,6 +2068,81 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         followChapter()
     }
+
+    /**
+     * Marks waiting to go in, by their first stroke, and the line each is for: a stroke or a word at
+     * its start, or null when nothing stands beside it yet and the line is still to be written.
+     */
+    private val marksFor = HashMap<Long, Long?>()
+
+    /** Whether [s] is small enough, and far enough left, to be a mark in the margin. */
+    private fun inMargin(s: InkStroke): Boolean {
+        if (!marginShown || rewriting != null || practice != null || chapter != null || tableEdit != null || tableAdding != null || !doc.textWritable()) return false
+        val b = boxOf(s) ?: return false
+        val rule = laid?.settings?.rule ?: return false; val xh = writtenXh()
+        return maxOf(b.width, b.height) <= MarginMarks.MOST * xh && b.centerX + across < rule && b.maxX + across < rule + 0.6 * xh
+    }
+
+    /** Whether [s] is part of the mark being made: beside its other strokes. */
+    private fun sameMark(s: InkStroke): Boolean {
+        val a = Box.of(pending.flatMap { it.points.vecs() }) ?: return true; val b = boxOf(s) ?: return true
+        return kotlin.math.abs(a.centerY - b.centerY) < 1.5 * writtenXh()
+    }
+
+    /** What starts the line beside mark [s]: ink still waiting on screen first, then a line of the page. */
+    private fun lineBeside(s: InkStroke): Long? {
+        val y = boxOf(s)?.centerY ?: return null; val xh = writtenXh()
+        held.filter { it.firstOrNull()?.id !in marksFor }.mapNotNull { p -> Box.of(p.flatMap { it.points.vecs() })?.let { p to it } }
+            .filter { (_, b) -> y in b.minY - 0.3 * xh..b.maxY + 0.5 * xh }.minByOrNull { it.second.minX }
+            ?.let { (p, _) -> return p.minBy { st -> st.points.minOf { it.x } }.id }
+        val X = docXf().toDouble()
+        val row = touchFlow?.placed.orEmpty().filter { it.line >= 0 }.groupBy { it.line }.values
+            .filter { r -> y in r[0].anchorY - 2.0 * X..r[0].anchorY + 1.0 * X }.minByOrNull { r -> kotlin.math.abs(r[0].anchorY - 0.5 * X - y) } ?: return null
+        return itemIdForKey(row.minBy { it.box.minX }.key)
+    }
+
+    /** [ink] goes to the line [at] starts, as its mark or over the one it has; or starts a line. */
+    private fun placeMark(ink: List<InkStroke>, at: Long?) {
+        val first = at?.let { id -> (doc.find(id) ?: doc.words.firstOrNull { w -> w.main.any { it.id == id } || w.minor.any { it.id == id } })?.id }?.takeIf { doc.position(it) != null }
+        val (p, i) = first?.let { doc.position(it) } ?: (-1 to -1)
+        val items = doc.paragraphs.getOrNull(p)?.items
+        val has = items?.takeIf { i == 0 && WrittenLines.sign(it) }?.first() as? DocWord
+        if (has != null) {
+            if (dev.voidfemme.hone.core.Lists.todo(items) != null) { toggleTodo(has.group.key); return }
+            val shown = touchFlow?.placed?.firstOrNull { it.key == has.group.key }?.box ?: return display()
+            // over the sign as it is shown, at the size it was written
+            val k = has.metrics.xHeight / (docXf() * has.size); val raw = has.group.box
+            val over = ink.map { s -> s.withPoints(s.points.map { it.copy(x = (raw.centerX + (it.x - shown.centerX) * k).toFloat(), y = (raw.centerY + (it.y - shown.centerY) * k).toFloat()) }) }
+            edit { doc = doc.remarked(has.id, over) }
+            return
+        }
+        val w = MarginMarks.word(onSheet(ink), writtenXh()) ?: return display()
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null && doc.isEditable(anchorOf(it)) && endsParagraph(it) }
+        edit {
+            if (first != null) doc = doc.marked(first, w)
+            else {
+                if (c != null) { doc = doc.insert(c, listOf(w)).breakBefore(w.id, maxOf(0, returns - 1)); caret = Where.After(w.id) }
+                else { doc = doc.appendParagraph(listOf(w), maxOf(0, returns - 1)); caret = null }
+                returns = 0
+            }
+        }
+    }
+
+    /** The line a row of the page has waiting for words: a mark by itself, or one being filled in since; null at the end, where words go anyway. */
+    private fun waitingLine(ink: Box): Long? {
+        val last = filling?.let { doc.find(it) as? DocWord }
+        if (last != null && doc.position(last.id)?.let { (p, i) -> i == doc.paragraphs[p].items.lastIndex } == true) {
+            val b = last.written.box; val on = onSheet(ink)
+            if (on.minX > b.minX && kotlin.math.abs(on.centerY - b.centerY) < 1.5 * writtenXh()) return last.id
+        }
+        filling = null
+        val X = docXf().toDouble()
+        return doc.paragraphs.dropLast(1).firstNotNullOfOrNull { p ->
+            val w = p.items.singleOrNull() as? DocWord
+            w?.id?.takeIf { MarginMarks.isMark(w) && touchFlow?.placed?.firstOrNull { it.key == w.group.key }?.let { ink.centerY in it.anchorY - 2.0 * X..it.anchorY + 1.0 * X } == true }
+        }
+    }
+    private var filling: Long? = null
 
     /** Dots and dashes written with nothing beside them, by id: each starts a line, unless what follows makes it part of a letter. */
     private val signs = HashSet<Long>()
@@ -2128,12 +2220,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val hold = prefs.holdWords
         val xh = writtenXh()
         val piece = ArrayList(pending)
-        val special = hold <= 0 || tableEdit != null || tableAdding != null ||
+        val mark = piece[0].id in marksFor
+        // the mark of a line that is there goes to it at once; one for a line to come waits with its words
+        if (mark && marksFor[piece[0].id] != null) return commitPending()
+        val special = !mark && (hold <= 0 || tableEdit != null || tableAdding != null ||
             piece.any { it.tags[Tags.KIND] == Tags.DOODLE || Tables.lineLike(it, xh) } ||
             (1..minOf(3, piece.size)).any { n -> Gestures.isReturn(piece.takeLast(n), xh, engine.learnedReturns) } ||
             (piece.size <= 3 && Gestures.lineArrow(piece, xh) != 0) ||
-            returnBeforeDash(piece, xh) != null
-        if (special) return commitPending()
+            returnBeforeDash(piece, xh) != null)
+        if (special || hold <= 0) return commitPending()
         pending.clear()
         held.add(piece)
         while (held.size > hold) {
@@ -2470,6 +2565,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         awaiting = awaiting + ink
         awaitingUntil = Int.MAX_VALUE
+        if (ink.isNotEmpty() && ink[0].id in marksFor) return placeMark(ink, marksFor.remove(ink[0].id))
         val xh = sourceXHeight()
         // lines drawn one at a time, all the rows and then the columns say: the loose ones it makes a table with join it
         if (practice == null && chapter == null && ink.all { it.tags[Tags.KIND] == Tags.DOODLE && Tables.lineLike(it, xh) }) {
@@ -2647,9 +2743,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         if (items.any { it is DocWord } && textOk) {
             val c = caret?.takeIf { doc.find(anchorOf(it)) != null && doc.isEditable(anchorOf(it)) }
+            val line = if (c == null && returns == 0) waitingLine(box) else null
+            if (line != null) filling = items.last().id
             edit {
                 doc = when {
                     c != null -> doc.insert(c, items)
+                    line != null -> doc.insert(Where.After(line), items)
                     returns > 0 -> doc.appendParagraph(items, returns - 1)
                     else -> doc.insert(Where.End, items)
                 }

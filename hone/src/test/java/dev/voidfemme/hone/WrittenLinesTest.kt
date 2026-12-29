@@ -88,6 +88,7 @@ class WrittenLinesTest : Drawers() {
     }
 
     @Test fun switchedOffNothingChanges() {
+        page.set("marks-margin", "off")
         press("text"); idle(300); pressIn("lines stay as written"); assertEquals("off", page.get("lines-as-written")); press("text"); idle(300)
         lines(4) { bar(3.6f, it - 0.5f) }; assertEquals(1, page.document.paragraphs.size); clear()
         lines(4); assertEquals(1, page.document.paragraphs.size)

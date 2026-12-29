@@ -56,6 +56,8 @@ Beside `HonePage`:
 
 `core/WrittenLines.kt` decides which written lines stay apart. A line that merely stops short is not enough: in prose the pen goes back to the left early about one time in ten.
 
+`core/MarginMarks.kt` is the margin for marks. A mark is the first word of its paragraph, its ink tagged `Tags.MARK`; the margin is only `FlowSettings.strip`, so showing or hiding it lays the page out again and changes nothing in the document. Drawings and boxes placed freely are measured from the sheet, not from the margin.
+
 ## Rules of the code
 
 - The apparatus and the pivots are edited only where an experiment needs to connect, and their tests never (`docs/BRIEF.md` lists the files).

@@ -768,6 +768,7 @@ data class Doc(
      * first word was made a heading directly. Null for ordinary text.
      */
     fun headingMark(p: Paragraph): HeadingMark? {
+        if (p.items.size > 1 && MarginMarks.isMark(p.items[0])) return headingMark(p.copy(items = p.items.drop(1)))
         val w = p.items.firstOrNull() as? DocWord ?: return null
         // "#", "##", or "#" written twice as two words
         val marks = p.items.takeWhile { m ->
@@ -934,7 +935,7 @@ data class Doc(
             var run = ArrayList<FlowItem>()
             // a list item: its marker sits out at the margin, the text hangs past it
             val markerWords = Lists.todo(p.items)?.first
-                ?: if ((p.items.firstOrNull() as? DocWord)?.text?.text?.let { Lists.marker(it) } != null) 1 else 0
+                ?: if (MarginMarks.isMark(p.items.firstOrNull()) || (p.items.firstOrNull() as? DocWord)?.text?.text?.let { Lists.marker(it) } != null) 1 else 0
             val listItem = markerWords > 0
             // "#" starting it: a heading, set bigger and bold, its "#" not shown
             val heading = headingMark(p)

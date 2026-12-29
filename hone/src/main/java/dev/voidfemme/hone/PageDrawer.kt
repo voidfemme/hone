@@ -127,7 +127,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
         out.add(Parts.heading(c, "measures"))
         for ((k, n) in listOf("text-width" to "text width", "margins" to "margins", "line-spacing" to "line spacing", "paragraph-gap" to "paragraph gap", "first-line-indent" to "first line indent")) out.add(setting(k, n))
         out.add(Parts.heading(c, "lines and squares"))
-        for ((k, n) in listOf("ruled-lines" to "ruled lines", "grid" to "grid", "grid-squares" to "show the squares")) out.add(setting(k, n))
+        for ((k, n) in listOf("marks-margin" to "margin for marks", "ruled-lines" to "ruled lines", "grid" to "grid", "grid-squares" to "show the squares")) out.add(setting(k, n))
         return out
     }
 

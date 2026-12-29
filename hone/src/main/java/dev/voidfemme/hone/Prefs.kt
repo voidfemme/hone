@@ -230,6 +230,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("linesAsWritten", true)
         set(v) = sp.edit().putBoolean("linesAsWritten", v).apply()
 
+    /** The margin for marks shows ([dev.voidfemme.hone.core.MarginMarks]). Hidden, marks stand in front of their lines. */
+    var marksMargin: Boolean
+        get() = sp.getBoolean("marksMargin", true)
+        set(v) = sp.edit().putBoolean("marksMargin", v).apply()
+
     /** Grid mode: the squares shown on the page (the grid is there either way). */
     var gridSquares: Boolean
         get() = sp.getBoolean("gridSquares", true)

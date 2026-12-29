@@ -58,6 +58,9 @@ class DocInkView(context: Context) : View(context) {
         set(v) { if (field != v) { field = v; invalidate() } }
 
     /** Lines like a notebook's, at each line of writing and on down the page (document px); null: none. */
+    /** The rule of the margin for marks (document px), or null while it is hidden. */
+    var marginRule: Float? = null
+        set(v) { if (field != v) { field = v; invalidate() } }
     var ruled: RuledLines? = null
         set(v) { if (field != v) { field = v; invalidate() } }
     /** Where lines of writing sit ([baselines], document px) and how far apart lines are. */
@@ -274,6 +277,10 @@ class DocInkView(context: Context) : View(context) {
         val t = Ui.theme
         if (sheets.isNotEmpty()) drawSheets(canvas, t)
         ruled?.let { drawRuled(canvas, it, t) }
+        marginRule?.let { x ->
+            shapePaint.pathEffect = null; shapePaint.strokeWidth = maxOf(1f, Ui.dp(context, 0.75f)); shapePaint.color = HexColor.withAlpha(t.ink, 0x44)
+            canvas.drawLine(x - across, 0f, x - across, height.toFloat(), shapePaint)
+        }
         canvas.save(); canvas.translate(-across, 0f)
         val c = content
         // highlights and heading bands behind the ink
