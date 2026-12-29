@@ -81,12 +81,13 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             page.selectedControl != null -> Kind.CONTROL
             page.openGather != null && page.selection.isEmpty() && page.gatherList() != null -> Kind.GATHER
             page.readKey != null -> if (page.readKept() != null) Kind.KEPT else Kind.READ
-            page.selection.isNotEmpty() -> { val w = words.isNotEmpty(); val f = figures.isNotEmpty(); if (w && page.gatherExample() != null) Kind.TODO else if (w && f) Kind.BOTH else if (w) Kind.WORDS else if (figures.size > 1) Kind.SEVERAL else if (f) Kind.DRAWINGS else null }
+            page.selection.isNotEmpty() -> { val w = words.isNotEmpty(); val f = figures.isNotEmpty(); if (w && page.gatherOffers().isNotEmpty()) Kind.TODO else if (w && f) Kind.BOTH else if (w) Kind.WORDS else if (figures.size > 1) Kind.SEVERAL else if (f) Kind.DRAWINGS else null }
             cursorAsked && page.cursor != null -> if (page.caretTable() != null) Kind.CELL else Kind.CURSOR
             else -> null
         }
         if (page.selection.isNotEmpty() || !page.hasCaret) cursorAsked = false
         if (kind == null) return blade.hide()
+        if (kind == Kind.GATHER && gather.turned()) blade.hide()   // a list of another kind has other keys
         blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else if (kind == Kind.GATHER) page.openGather else if (kind == Kind.READ || kind == Kind.KEPT) page.readKey else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
             Kind.WORDS, Kind.BOTH, Kind.TODO -> wordKeys()
             Kind.DRAWINGS -> drawingKeys()
@@ -143,7 +144,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private fun cut() = key("cut") { page.copySelection(); page.deleteSelection() }
     private fun delete() = key("delete", "delete the selection") { page.deleteSelection() }
 
-    private fun wordKeys(): List<BladeKey> = (if (page.gatherExample() != null) listOf(BladeKey("gather", part = gather::make)) else emptyList()) + listOf(copy(), cut(), delete()) + text.shortMarks().map { v -> BladeKey("", view = { v }) } + listOf(
+    private fun wordKeys(): List<BladeKey> = (if (page.gatherOffers().isNotEmpty()) listOf(BladeKey("gather", part = gather::make)) else emptyList()) + listOf(copy(), cut(), delete()) + text.shortMarks().map { v -> BladeKey("", view = { v }) } + listOf(
         BladeKey("ink", part = { listOf(keysOf(text.inks())) }), BladeKey("mark", part = { listOf(keysOf(text.highlights())) }),
         BladeKey("link", part = ::link), BladeKey("word", part = ::word), BladeKey("more", part = ::more))
 

@@ -355,29 +355,53 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Undo or redo goes to [to] from [from]. */
     private fun crossed(from: Doc, to: Doc) = elsewhere.remove(to)?.let { a -> elsewhere[from] = Away(a.doc, a.box, !a.on); gathering.tick(a.doc, a.box, a.on) }
 
-    /** The to-do selected (its box, or a word of it), to gather everything like it; null when none is. */
-    fun gatherExample(): Todo? {
-        val ids = selectedItems().mapTo(HashSet()) { it.id }
-        return if (ids.isEmpty()) null else doc.everyTodo().firstOrNull { t -> t.marker.any { it.id in ids } || t.words.any { it.id in ids } }
-    }
-
     /** A list of everything like the to-do selected, under it or ([apart]) on a new page. */
-    fun gatherLike(apart: Boolean) {
-        val t = gatherExample() ?: return
-        val spec = GatherSpec(if (t.checked) GatherSpec.What.TICKED else GatherSpec.What.OPEN)
-        val near = t.marker.first().id
+    fun gatherLike(apart: Boolean) { val o = gatherOffers().firstOrNull { it.ways[0].spec.what.boxes } ?: return; val w = o.ways[if (apart) 1 else 0]; gather(w.spec, o.near, w.apart) }
+
+    /** What the selection is an example of. Asked for often, so kept for as long as it is the same. */
+    fun gatherOffers(): List<GatherOffer> {
+        if (selection.isEmpty()) return emptyList()
+        if (DocBriefs.tagsInUse == null && !tagsAsked) { tagsAsked = true; briefs { stateChanged() } }
+        val from = listOf<Any?>(doc, selection, DocBriefs.tagsInUse)
+        if (offersFor.size != 3 || offersFor[0] !== doc || offersFor != from) {
+            offersFor = from
+            offers = GatherOffers.of(doc, selectedItems().filterIsInstance<DocWord>(), DocBriefs.tagsInUse.orEmpty())
+        }
+        return offers
+    }
+    private var offers: List<GatherOffer> = emptyList()
+    private var offersFor: List<Any?> = emptyList()
+    private var tagsAsked = false
+
+    /** What a list was just asked for from, until it is filled: see [listHeld]. */
+    private var gatherNear: Long? = null
+
+    /** A list asking for [spec]: after the paragraph of [near], or on a new page called [apart]. */
+    fun gather(spec: GatherSpec, near: Long?, apart: String? = null) {
         selection = emptySet()
-        Perf.input("gather", "apart" to apart)
-        if (!apart) return sentence(spec) { ws -> edit { doc = doc.withGather(ws, near) } }
-        openNew(if (t.checked) "Ticked to-dos" else "Open to-dos")
+        Perf.input("gather", "what" to spec.what.name, "apart" to (apart != null))
+        if (apart == null) { gatherNear = near; return sentence(spec) { ws -> edit { doc = doc.withGather(ws, near) } } }
+        openNew(apart)
         afterLoad = { sentence(spec) { ws -> edit { doc = doc.withGather(ws, null) } } }
+    }
+    /** A list asking for [spec], after the paragraph the cursor is in, and brought into view: it was asked for from a drawer. */
+    fun gatherHere(spec: GatherSpec) {
+        val near = cursorParagraph()?.let { doc.paragraphs[it].items.firstOrNull()?.id }
+        selection = emptySet()
+        Perf.input("gather", "what" to spec.what.name)
+        sentence(spec) { ws ->
+            edit { doc = doc.withGather(ws, near) }
+            displayNow(null)
+            val b = keyOf(ws.first().id)?.let { k -> lastFlow?.placed?.firstOrNull { it.key == k }?.box }
+            if (b == null || b.minY < 0 || b.maxY > (canvas?.view?.height ?: 0) * 0.8) showWord(ws.first().id)
+        }
     }
 
     /** The open list asks for [spec] from now on. */
     fun setGather(spec: GatherSpec) {
         val l = gatherList() ?: return
-        if (spec == l.spec) return
-        sentence(spec) { ws -> val now = doc.gathers().firstOrNull { it.id == l.id } ?: return@sentence; edit { doc = doc.replace(now.ids, ws) }; openGather = ws.first().id }
+        if (spec == l.spec && spec.target == null) return
+        sentence(spec, l) { ws -> val now = doc.gathers().firstOrNull { it.id == l.id } ?: return@sentence; edit { doc = doc.replace(now.ids, ws) }; openGather = ws.first().id }
     }
 
     /** The list's sentence, and so the list, taken off. What it gathered stays where it is. */
@@ -386,17 +410,32 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Every tag in use, for choosing the pages a list gathers from. */
     fun allTags(done: (List<String>) -> Unit) = briefs { all -> done((all.flatMap { it.second.tags } + doc.allTags()).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }) }
 
-    /** [spec] said in a typeface, the parts of it that can be changed underlined. */
-    private fun sentence(spec: GatherSpec, put: (List<DocWord>) -> Unit) {
-        val (xh, slant, color, width) = typeStyle(); val here = doc.id
-        val font = prefs.typeFont.takeIf { it != "hand" } ?: "sans"
-        engine.run({ engine.type(spec.sentence(), xh, slant, color, maxOf(0.5f, width * prefs.typeWeight), mapOf(Gather.TAG to spec.write()), font) }, name = "engine.gather_sentence") { r ->
-            val res = r.getOrNull() ?: return@run
-            if (doc.id != here || loading != null) return@run
-            if (res.missing.isNotEmpty()) return@run host.lettersMissing(res.missing)
-            val marks = spec.marks()
-            if (res.words.isNotEmpty()) put(res.words.mapIndexed { i, w -> if (marks.getOrElse(i) { false }) w.copy(style = WordStyle(underline = true)) else w })
+    /**
+     * [spec] said in a typeface, the parts of it that can be changed underlined. [was]: the list that says it
+     * now; nothing is done when it would say the same.
+     */
+    private fun sentence(spec: GatherSpec, was: GatherList? = null, put: (List<DocWord>) -> Unit) {
+        val here = doc.id
+        fun say(title: String?) {
+            if (doc.id != here || loading != null || was != null && was.spec == spec && was.said == title) return
+            val (xh, slant, color, width) = typeStyle(); val font = prefs.typeFont.takeIf { it != "hand" } ?: "sans"
+            val mark = mapOf(Gather.TAG to spec.write()) + (if (title != null) mapOf(Gather.SAID to title) else emptyMap())
+            engine.run({
+                val said = spec.pieces(title).flatMap { (t, can) -> t.split(Regex("\\s+")).map { it to can } }
+                fun type(ws: List<Pair<String, Boolean>>) = engine.type(ws.joinToString(" ") { it.first }, xh, slant, color, maxOf(0.5f, width * prefs.typeWeight), mark, font)
+                val all = said.filter { it.first.isNotEmpty() }; val r = type(all)
+                // signs the typeface hasn't got, in a page's name or a tag, are left out of the sentence
+                if (r.missing.isEmpty()) r to all else all.map { (t, can) -> t.filter { it !in r.missing } to can }.filter { it.first.isNotEmpty() }.let { type(it) to it }
+            }, name = "engine.gather_sentence") { r ->
+                val (res, said) = r.getOrNull() ?: return@run
+                if (doc.id != here || loading != null) return@run
+                if (res.missing.isNotEmpty()) return@run host.lettersMissing(res.missing)
+                if (res.words.isNotEmpty()) put(res.words.mapIndexed { i, w -> if (said.getOrNull(i)?.second == true) w.copy(style = WordStyle(underline = true)) else w })
+            }
         }
+        if (spec.target == null) return say(null)
+        if (spec.target == here) return say(Gathering.short(doc.title()))
+        briefs { all -> say(all.firstOrNull { it.first == spec.target }?.let { Gathering.short(it.second.title) }) }
     }
 
     /** Where new words go in, if the caret has been put somewhere; otherwise after the last word. */
@@ -1690,7 +1729,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     private fun anchorShift(old: Laid, new: Laid, h: Float): Float {
         if (kotlin.math.abs(scroll - shownScroll) > h / 2) return 0f
-        val ref = waitingTop() ?: wordLayer.caret?.top ?: (h / 3f)
+        val ref = listHeld(old, new, h) ?: waitingTop() ?: wordLayer.caret?.top ?: (h / 3f)
         val refDoc = (ref + shownScroll).toDouble()
         val top = shownScroll.toDouble()
         val cands = old.flow.placed.filter { it.key !in old.gathered && it.box.maxY <= refDoc + 1.0 && it.box.maxY >= top && it.box.height > 0.0 }
@@ -1706,6 +1745,23 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         return 0f
     }
+
+    /**
+     * What stays put for a gathered list, down to where it is on screen: while one is being made or its choices are
+     * out, what you pointed at, wherever the caret is; when one fills by itself, its sentence. Null: neither is so.
+     */
+    private fun listHeld(old: Laid, new: Laid, h: Float): Float? {
+        fun low(id: Long): Float? {
+            val key = (old.doc.find(id) as? DocWord)?.group?.key ?: return null
+            val b = old.flow.placed.firstOrNull { it.key == key }?.box ?: return null
+            return (b.maxY - shownScroll).toFloat().takeIf { it > 0f && b.minY - shownScroll < h }
+        }
+        (openGather ?: gatherNear)?.let(::low)?.let { return it }
+        return if (old.doc !== new.doc || old.gatheredAt == new.gatheredAt || waitingTop() != null) null else new.doc.gathers().firstNotNullOfOrNull { low(it.id) }
+    }
+    /** A page with lists was just opened: where it is to be once they are filled, and where it is till then ([openedShown]). A scroll of yours ends it. */
+    private var openedTo: Float? = null
+    private var openedShown: Float? = null
 
     /** The top of ink still waiting on screen (being written, held, or just put in); null if none. */
     private fun waitingTop(): Float? {
@@ -1800,6 +1856,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun penSaw(e: MotionEvent) {
         val a = e.actionMasked
         if (a != MotionEvent.ACTION_DOWN && a != MotionEvent.ACTION_POINTER_DOWN || !PalmGuard.isPen(e, e.actionIndex)) return
+        gatherNear = null
         // writing, drawing, rubbing out, or holding an instrument. Dragging words or the cursor is laid out as it goes
         if (penFrame.inking || rub != null || apparatus.inHand || pivots.inHand) { penFirst.down(); Perf.penDown() }
     }
@@ -1851,6 +1908,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             opening = false
             val fit = fitting
             backTo?.let { scroll = it * fit }; backTo = null
+            openedTo = scroll.takeIf { doc.gathers().isNotEmpty() }; openedShown = null
             if (fit != zoom) { zoom = fit; zoomJust = true; display(); return }
         } else if (turned) {
             val fit = fitting
@@ -1874,8 +1932,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // screen, and the end of the document can't pull the page up: only you move it.
         val sameDoc = prevLaid != null && prevLaid.doc.id == l.doc.id && shownDoc == l.doc.id
         val zoomed = zoomJust; zoomJust = false
-        val anchor = if (sameDoc && !jumped && !zoomed && prevLaid !== l) anchorShift(prevLaid!!, l, h) else 0f
+        val open = openedTo.takeIf { sameDoc && !jumped && (openedShown == null || openedShown == scroll) }
+        if (open == null && sameDoc) openedTo = null
+        val filled = open != null && l.gathered.isNotEmpty()
+        val anchor = if (filled) { openedTo = null; open!! - scroll } else if (sameDoc && !jumped && !zoomed && prevLaid !== l) anchorShift(prevLaid!!, l, h) else 0f
         scroll += anchor
+        if (sameDoc && prevLaid?.gatheredAt != l.gatheredAt) gatherNear = null   // the list just made is filled
         val shown = if (zoomed) scroll else shownScroll + anchor
         scroll = scroll.coerceIn(0f, maxOf(0f, docHeight - h * 0.5f, minOf(scroll, shown)))
         // ink still waiting on screen moves with the page when it scrolls, so it goes in where you wrote it
@@ -1883,6 +1945,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         across = across.coerceIn(least, most)
         if (sameDoc) slideWaitingInk(scroll - shown, if (zoomed) 0f else across - shownAcross)
         shownScroll = scroll; shownAcross = across
+        openedShown = scroll
         shownDoc = l.doc.id
         paper.scroll = scroll; paper.across = across
 
@@ -5547,7 +5610,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (id == doc.id) { if (loading == null) { setDetails(title, doc.meta.notes); save() }; return done() }
         DocIo.run({ DocIo.load(engine.store, id) }) { r ->
             r.getOrNull()?.let { d -> DocIo.save(engine.store, d.copy(meta = d.meta.copy(title = title.trim().ifEmpty { null }))) { e -> say("Couldn't save: ${e.message}") } } ?: say("Couldn't open that page: ${r.exceptionOrNull()?.message}")
-            done()
+            gathering.again(doc); done()
         }
     }
 
@@ -6030,7 +6093,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** [id] is taken away and kept for [KEPT_DAYS] days ([deletedDocs]). When it is the open one, you go back to where you came from, or to the opening document. */
     fun deleteDoc(id: String = doc.id) {
-        if (id != doc.id) { trail.removeAll { it.first == id }; DocIo.delete(engine.store, id); return stateChanged() }
+        if (id != doc.id) { trail.removeAll { it.first == id }; DocIo.delete(engine.store, id); gathering.again(doc); return stateChanged() }
         if (loading != null) return
         commitPending(); save()
         DocIo.delete(engine.store, id)
@@ -6046,7 +6109,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val now = System.currentTimeMillis()
         engine.store.discarded().map { g -> DeletedDoc(g.id, runCatching { engine.store.loadGone(g).title() }.getOrDefault("Untitled"), (KEPT_DAYS - (now - g.at) / 86_400_000L).toInt()) }
     }) { done(it.getOrDefault(emptyList())) }
-    fun restoreDoc(id: String, done: () -> Unit = {}) = DocIo.restore(engine.store, id, done)
+    fun restoreDoc(id: String, done: () -> Unit = {}) = DocIo.restore(engine.store, id) { gathering.again(doc); done() }
     fun forgetDoc(id: String, done: () -> Unit = {}) = DocIo.run({ engine.store.forgetDoc(id) }) { done() }
 
     /** Every document, its links, and where each lies on the map. New ones are given a place and keep it. */

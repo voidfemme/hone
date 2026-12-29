@@ -57,6 +57,7 @@ class MapDrawer(private val page: HonePage, private val drawer: () -> Drawer, pr
         into.put(Parts.heading(c, "links here"))
         if (from.isEmpty()) into.put(Parts.note(c, "Nothing links here yet."))
         for (f in from) into.put(row(g.title(f), g.pages.getValue(f).links.filter { it.target == id }.joinToString(" · ") { it.said }, "links here: ${g.title(f)}") { walk(f) })
+        if (from.isNotEmpty() && id == page.document.id) into.put(Parts.keys(c, listOf(WordKey(c, "gather them here", "gather what links here") { page.gatherHere(dev.voidfemme.hone.core.GatherSpec(dev.voidfemme.hone.core.GatherSpec.What.LINKS)); drawer().close() })))
         into.put(Parts.heading(c, "leads to"))
         if (to.isEmpty()) into.put(Parts.note(c, "No links on it yet. Select words and press link to make a page of them."))
         for (t in to) into.put(row(g.title(t), "", "leads to: ${g.title(t)}") { walk(t) })
