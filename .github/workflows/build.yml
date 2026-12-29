@@ -1,0 +1,61 @@
+# Runs the tests and builds the debug app on GitHub's machines, and offers the APK on the run's page.
+#
+# Android only installs an update signed with the same key as the installed app. Store a debug
+# keystore as the repository secret DEBUG_KEYSTORE_B64 (base64) and every build is signed with it.
+# Without the secret each run makes a key of its own, and its app won't install over another.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Use the stored debug key
+        env:
+          KEY: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY" ]; then
+            mkdir -p ~/.android
+            echo "$KEY" | base64 -d > ~/.android/debug.keystore
+            echo "Signing with the stored debug key."
+          else
+            echo "::notice::No DEBUG_KEYSTORE_B64 secret: this app is signed with a one-off key and won't install over another."
+          fi
+
+      - name: Tests
+        run: ./gradlew --parallel --continue :hone-core:testDebugUnitTest :hone:testDebugUnitTest
+
+      - name: Build the app
+        run: ./gradlew :hone:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: hone/build/outputs/apk/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-report
+          path: |
+            hone-core/build/reports/tests/
+            hone/build/reports/tests/
+            hone/build/pictures/
