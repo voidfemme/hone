@@ -192,6 +192,7 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | A pivot's tip clicks onto the ellipse of a string, a circle that is fitted already onto a second ellipse (its string gives way), and the pen draws through all of them in one line | ellipses join the chain | `OvalTest`, `OvalRailsTest` |
 | All of them on at once | every switch | `TrialsTest.everythingOnTogether` |
 | Clicks every 15 degrees at every reach, stronger at 30, 45, 60 and 90 | the same clicks at every reach | `TrialsTest.theSameClicksAtEveryReach`, `FeelsTest` |
+| The pivots' thin lines, and the apparatus's circle, stand out from what is behind them: same hue, a deeper or paler shade | guides stand out from the page | `GuidesTest`, `GuideColourTest` |
 
 ## Not checked
 - Anything on the real tablet: how it feels, how smooth it is, and whether a finger can hold a key while the pen is down.
