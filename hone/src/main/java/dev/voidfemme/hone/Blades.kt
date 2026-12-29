@@ -245,7 +245,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
 
     private fun lineY() = page.cursor?.centerY() ?: 0f
     private fun cursorKeys(): List<BladeKey> = listOf(
-        again("back", "cursor back") { page.nudgeCaret(-1) }, again("on", "cursor on") { page.nudgeCaret(1) },
+        again("left", "cursor left") { page.nudgeCaret(-1) }, again("right", "cursor right") { page.nudgeCaret(1) },
         again("delete back", "delete behind the cursor") { page.deleteAtCaret(true) }, again("delete on", "delete ahead of the cursor") { page.deleteAtCaret(false) },
         key("return") { page.paragraphBreak() },
         key("type", "type with the keyboard") { type() },

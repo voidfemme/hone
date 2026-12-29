@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 
 /**
  * The whole screen: the rail on the side away from the writing hand, the page beside it inside
- * real lines (the instrument's legs rest on them), a strip of small type under it, and the pivots
+ * real lines (the instrument's legs rest on them), the places to go over it, a strip of small type under it, and the pivots
  * and the apparatus over everything. The rail's keys never change place.
  */
 @SuppressLint("ViewConstructor")
@@ -24,6 +24,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     var made = false
         set(v) { if (v != field) { field = v; shelf.visibility = if (v) VISIBLE else GONE; requestLayout() } }
     val strip = Strip(context)
+    private lateinit var places: PlacesRow
     private val keys = ArrayList<Key>()
     /** The keys' places, two to a row; null is a place with nothing in it. */
     private val slots = ArrayList<Key?>()
@@ -54,11 +55,12 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     init { setWillNotDraw(false); clipChildren = false }
 
     /** Puts everything on, back to front. */
-    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View, guide: Guide, words: FigureWords, lows: List<Low>, cursor: View) {
+    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View, guide: Guide, words: FigureWords, lows: List<Low>, cursor: View, places: PlacesRow) {
+        this.places = places
         this.cursor = cursor; this.blade = blade; this.typist = typist; this.guide = guide; this.words = words; this.lows = lows
         addView(typist)
         addView(page.surface)
-        addView(strip)
+        addView(strip); addView(places)
         addView(home); addView(supply); addView(shelf)
         for (k in rail) { slots.add(k); if (k != null) { keys.add(k); addView(k) } }
         for (n in names) { nameSlots.add(n); if (n != null) { this.names.add(n); addView(n) } }
@@ -95,7 +97,10 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         val pageL = if (mirrored) maxOf(insetL, edge) else railL + col
         val pageR = if (mirrored) railL else w - maxOf(insetR, edge)
         val bottom = h - stripHeight
-        put(page.surface, pageL + rule, insetT + rule, pageR - rule, bottom - rule)
+        // the places to go stand over the page, and share its upper line
+        val pageT = insetT + px(PlacesRow.heightDp(context))
+        put(places, pageL, insetT, pageR, pageT)
+        put(page.surface, pageL + rule, pageT + rule, pageR - rule, bottom - rule)
         put(strip, pageL, bottom, pageR, h)
         val s = side
         val cx = railL + col / 2
@@ -114,7 +119,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         y += (slots.size + 1) / 2 * kh + rule
         val row = ((bottom - y) / 7).coerceIn(px(48f), px(56f))
         nameSlots.forEachIndexed { i, n -> if (n != null) put(n, railL, y + i * row, railL + col, y + (i + 1) * row) }
-        val top = insetT + rule; val low = bottom - rule
+        val top = pageT + rule; val low = bottom - rule
         drawer.rowTop = y - top; drawer.rowHeight = row; drawer.keysWidth = px(112f); drawer.mirrored = mirrored
         drawer.covered = maxOf(0, keyboard - (h - low))
         val wide = (pageR - pageL - 2 * rule).let { if (drawer.wide) it else minOf(px(448f), it) }
@@ -159,7 +164,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     /** The theme or what is shown changed: everything drawn again. */
     fun refresh() { strip.restyle(); invalidate(); for (k in keys) k.invalidate(); for (n in names) n.follow(); drawer.follow(); blade.follow() }
 
-    /** Under the page: the document's title, and for a few seconds what just happened. Nothing to press. */
+    /** Under the page: the document's title, and for a few seconds what just happened. A press on the title renames it. */
     class Strip(context: Context) : ViewGroup(context) {
         val title = TextView(context); val said = TextView(context)
         private val quiet = Runnable { said.text = "" }

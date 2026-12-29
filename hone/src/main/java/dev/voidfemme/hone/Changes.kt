@@ -35,5 +35,10 @@ object Changes {
         "Fit the width now takes in your drawings: when one lies past the edge, the page goes further away until all of it shows. Heading bands reach as far as the drawings do.",
     ), listOf(
         "A page opens fitting the width, drawings and all, and going back returns you to where you were on it.",
+    ), listOf(
+        "A line over the page takes you back to the page you were on, to the opening page, and to the nearest hub: a page that leads to many others. Each says where it goes.",
+        "To rename a page, press its name in that line. In the map, any page can be renamed.",
+        "The way back is kept when Hone is closed. Android's back takes it too, once nothing is open or chosen.",
+        "The cursor's keys for moving it are called left and right now, so back only ever means the page before.",
     ))
 }

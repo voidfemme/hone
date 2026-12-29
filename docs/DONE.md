@@ -25,8 +25,10 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Thin out old checkpoints (on or off) | settings, machine | `SettingsDrawerTest.theMachine` |
 | Mark a moment as slow, and keep or delete timing logs | settings, machine | `SettingsDrawerTest.theMachine` |
 | Go to the previous or next document | map, here, **previous**, **next**; Ctrl+Page Up, Ctrl+Page Down | `MapTest.pinAndTheOpeningPage`, `keysOnAKeyboard` |
-| Go back to where you were before following a link | map, **back** | `MapTest.youWalkIt` |
-| Go to the opening document | map, **index** | `MapTest.findNewAndIndex` |
+| Go back to where you were before following a link | the line over the page, **back to**; Android's back, when nothing is open or chosen; map, **back** | `PlacesTest`, `MapTest.youWalkIt` |
+| Go to the opening document | the line over the page, **opening page**; map, **index** | `PlacesTest`, `MapTest.findNewAndIndex` |
+| Change the title of a document | the line over the page, **rename this page**; its title under the page; map, here, **rename**, for any page; page, **title, tags** | `PlacesTest`, `MapTest.anyPageIsRenamed`, `PageDrawerTest` |
+| Go to the nearest hub, a page that leads to many others (not in the list: asked for on 28 December) | the line over the page, **nearest hub** | `PlacesTest`, `HubsTest` |
 | Create a document | map, **new** | `MapTest.findNewAndIndex` |
 | Search all documents by title, tag or word | map, **find**; Ctrl+O | `MapTest.findNewAndIndex` |
 | Pin a document | map, here, **pin** | `MapTest.pinAndTheOpeningPage` |
@@ -63,7 +65,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | A margin for marks (asked for on 29 December): any small sign left of a line is that line's mark, writing over it changes it, a box can be ticked; hidden, it takes no room and the marks stand in front of their lines. Not on paper | the pen; page, paper, **margin for marks** | `MarginTest`, `MarginMarksTest` |
 | Return: a new line or paragraph | the cursor's blade: return; Enter | `TextTest.theBladeForTheCursor` |
 | Delete behind or ahead of the cursor | the cursor's blade (hold to go on); Backspace, Delete | `TextTest.deletesAndHoldingThem` |
-| Cursor position: move by a word, or by a character in typed text | the cursor's blade: back, on; arrow keys; tap | `TextTest.theBladeForTheCursor` |
+| Cursor position: move by a word, or by a character in typed text | the cursor's blade: left, right; arrow keys; tap | `TextTest.theBladeForTheCursor` |
 | Add an empty line above or below a line of writing, or take one away | the cursor's blade, lines | `TextTest.theBladeForTheCursor` |
 | Type with a keyboard | the cursor's blade, or text: type; a real keyboard just types | `TextTest.typing` |
 | A text cursor that places, moves and stretches with the text. It is its own object, never the apparatus | tap between words; drag it | `PageTouchTest.aFingerPutsTheCursorSelectsAndMoves`, `LateMarksTest.theCursorLeavesThePenItsWord` |
@@ -100,7 +102,6 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Find a word in this document, with or without matching capitals, and step through matches | page, **find** (one pull); Ctrl+F | `PageDrawerTest.findsStepsAndReplaces` |
 | Replace a found word with typed text or copied handwriting, once or everywhere | page, **find** | `PageDrawerTest.findsStepsAndReplaces`, `replacesWithCopiedHandwriting` |
 | Go to a heading in this document | page, **headings** | `PageDrawerTest.goesToAHeading` |
-| Change the title of a document | page, **title, tags** | `PageDrawerTest.titleTagsAndNotes` |
 | Tags on a document: write them or type them, change or remove them | page, **title, tags** | `PageDrawerTest.titleTagsAndNotes` |
 | Notes about a document | page, **title, tags** | `PageDrawerTest.titleTagsAndNotes` |
 | See handwriting as written or tidied, or as written for a moment | page, **as written** (one pull); history, hold as written | `PageDrawerTest.asWrittenHistoryAndCare` |

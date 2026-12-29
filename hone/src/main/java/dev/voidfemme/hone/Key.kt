@@ -17,7 +17,7 @@ import kotlin.math.abs
 fun String.shown(): String = if (Ui.theme.lowercase) lowercase(Locale.getDefault()) else this
 
 /** Signs built from bar, square, circle and triangle, on a 24 unit grid with a 2 unit line. */
-enum class Sign { WRITE, DRAW, SELECT, ERASE, UNDO, REDO }
+enum class Sign { WRITE, DRAW, SELECT, ERASE, UNDO, REDO, INDEX, HUB }
 
 object Signs {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -44,6 +44,10 @@ object Signs {
             Sign.ERASE -> { line(-10f, 6f, -5f, 6f); line(5f, 6f, 10f, 6f); p.style = Paint.Style.STROKE; c.drawRect(-5f, -8f, 5f, 2f, p) }
             Sign.UNDO -> { line(-3f, 0f, 10f, 0f); tri(c, -6f, 0f, 6f, -90f) }
             Sign.REDO -> { line(-10f, 0f, 3f, 0f); tri(c, 6f, 0f, 6f, 90f) }
+            // a list
+            Sign.INDEX -> for (y in intArrayOf(-6, 0, 6)) { line(-10f, y.toFloat(), -7f, y.toFloat()); line(-4f, y.toFloat(), 10f, y.toFloat()) }
+            // a page, and the ways out of it
+            Sign.HUB -> { for (y in intArrayOf(-7, 0, 7)) line(-3f, 0f, 10f, y.toFloat()); p.style = Paint.Style.FILL; c.drawRect(-10f, -4f, -2f, 4f, p) }
         }
         c.restore()
     }

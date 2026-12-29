@@ -57,6 +57,8 @@ There is no home page and no cards. Hone opens on a page: the one you were on, o
 
 The seven quick keys of **map**: here, back, find, new, index, whole, loose.
 
+Since 28 December 2026 a line over the page has the places most often gone to, each with the name of its page: **back to**, **opening page** and **nearest hub**. The open page's own name is there too: pressed, the line becomes a field to change it. A hub is among the tenth of all pages with the most links out, and has three or more; the nearest is the fewest links away, followed either way. The line is over the page and not on the rail because the rail is full when the tablet is sideways, and places never move.
+
 One fault found on the way: links placed on **drawings** are saved and work, but `DocBriefs` collects links from words only, so "what links here" misses them. I will fix that, with a test, when the map is built.
 
 ## Phone and desktop
@@ -115,7 +117,7 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Check box items you can tick and untick | finger tap on the box; made in insert |
 | Return: a new line or paragraph | cursor blade: return; Enter on a keyboard |
 | Delete behind or ahead of the cursor | cursor blade: two delete keys; Backspace and Delete |
-| Cursor position: move by a word, or by a character in typed text | cursor blade: back, on; arrow keys; drag the cursor |
+| Cursor position: move by a word, or by a character in typed text | cursor blade: left, right; arrow keys; drag the cursor |
 | Add an empty line above or below a line of writing, or take one away | cursor blade: line above, line below, take away |
 | Type with a keyboard | cursor blade: type; a connected keyboard just types |
 
@@ -293,7 +295,7 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 - **Text size changes only the writing.** Drawings and kept construction stay where they are, as large as they are.
 - **Instrument first.** While any finger is on the instrument, the page ignores other fingers, so a spread there can't zoom.
 - **Pull or press** is told apart by distance (8 dp, the instrument's own slop), not by time.
-- **Android's Back** closes the drawer, then drops the selection, then leaves. The names' strokes begin at least 24 dp from the screen's edge; the column is 112 dp wide, so labels sit clear of the 18 dp zone.
+- **Android's Back** closes the drawer, then drops the selection, then goes to the page before, and leaves when there is none. The names' strokes begin at least 24 dp from the screen's edge; the column is 112 dp wide, so labels sit clear of the 18 dp zone.
 - **Reaching out of the rail** crosses the page only after starting on a name, so it can't be taken for scrolling.
 
 ## Still to be learned on the tablet

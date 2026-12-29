@@ -111,6 +111,15 @@ class MapTest : Drawers() {
         assertNotEquals("its name isn't given again", plants, page.makeDoc("other"))
     }
 
+    @Test fun anyPageIsRenamed() {
+        notebook(); press("map"); mapShown(); tap(spot(plants)); idle(300)
+        fun name(old: String, to: String) { pressIn("rename $old"); val f = key("name of $old") as FieldRow; assertTrue(f.isFocused); if (to == "Trees") picture("map-rename"); f.setText(to); f.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE); wait("$to on the map") { views().filterIsInstance<MapView>().singleOrNull()?.graph?.pages?.values?.any { it.title == to } == true }; idle(300) }
+        name("Plants", "Trees"); assertEquals(plants, map.middle); assertNotNull("its links are as they were", map.graph.out[plants]!!.single { it == moss })
+        tap(spot(root)); idle(300); if (drawer == null) { press("map"); mapShown() }
+        name("Index", "Start"); assertEquals("Start", page.title())
+        page.openAt(plants); ready(plants); assertEquals("Trees", page.title()); assertEquals("green", words[0].text!!.text)
+    }
+
     @Test fun aDrawingsLinkCounts() {
         press("draw"); ink(*(0..20).map { onPage(200f + it * 10f, 500f) }.toTypedArray()); page.putInWriting(); idle(500); penAway()
         val here = page.document.id; val to = page.makeDoc("Sketches")

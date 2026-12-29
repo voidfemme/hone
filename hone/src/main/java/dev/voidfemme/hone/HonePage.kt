@@ -2377,10 +2377,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Documents you followed links from, newest last, for [followBack] to return to (and where you were in each). */
     private val trail = ArrayList<Pair<String, Float>>()
+    /** As much of it as is kept while the app is closed. */
+    private val WAY_KEPT = 50
     /** [trail] in words, to be kept while the app is closed. */
     var way: List<String>
-        get() = trail.map { (id, at) -> "$id $at" }
-        set(v) { trail.clear(); for (s in v) s.split(' ').let { p -> p.getOrNull(1)?.toFloatOrNull()?.let { trail.add(p[0] to it) } }; stateChanged() }
+        get() = trail.takeLast(WAY_KEPT).map { (id, at) -> "$id $at" }
+        set(v) { trail.clear(); for (s in v) s.split(' ').let { p -> p.getOrNull(1)?.toFloatOrNull()?.let { if (exists(p[0])) trail.add(p[0] to it) } }; stateChanged() }
     /** A word to bring into view once the document opening now has loaded. */
     private var jumpTo: Long? = null
     /** The word to put a third of the way down once the final layout is there (see displayNow). */
@@ -2395,7 +2397,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun openLink(link: String) {
         val target = WordStyle.linkedDoc(link)
         if (target != null) {
-            if (target !in docIds()) return say("That document isn't there any more")
+            if (!exists(target)) return say("That document isn't there any more")
             val word = WordStyle.linkedWord(link)
             if (target == doc.id) return word?.let { showWord(it) } ?: Unit
             trail.add(doc.id to scroll / zoom)
@@ -2431,7 +2433,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** After following a link: the document you came from, where you were. */
     fun followBack(): Boolean {
         val (id, at) = trail.removeLastOrNull() ?: return false
-        if (id !in docIds()) return followBack()
+        if (!exists(id) || id == doc.id) return followBack()
         Perf.input("follow_back")
         openDoc(id)
         backTo = at
@@ -2445,7 +2447,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The link on the word or drawing [key], or null. [describeLink] says what kind it is. */
     fun linkAt(key: String): String? = doc.wordByKey(key)?.style?.link ?: doc.figureByKey(key)?.link
     fun describeLink(link: String): String = Links.describe(link)
-    val canFollowBack: Boolean get() = trail.isNotEmpty()
+    val canFollowBack: Boolean get() = wayBack != null
+    /** The document [followBack] goes to; null when there is none. */
+    val wayBack: String? get() = trail.lastOrNull { it.first != doc.id }?.first
+    /** The open document has been read. */
+    val ready: Boolean get() = loading == null
 
     /** The items [ids] link to [link]: an address (web, mail, tel:, geo:, another app's), or [WordStyle.docLink]. Null: no link. */
     fun setLink(ids: Set<Long>, link: String?) = edit { doc = doc.linked(ids, link?.trim()?.ifEmpty { null }) }
@@ -5103,6 +5109,17 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The document's title (null or empty: from its first heading or words) and notes. */
     fun setDetails(title: String?, notes: String) = edit { doc = doc.copy(meta = doc.meta.copy(title = title?.trim()?.ifEmpty { null }, notes = notes.trim())) }
     fun title(): String = doc.title()
+    /** It has no name, and nothing on it to take one from. */
+    val untitled: Boolean get() = doc.meta.title.isNullOrBlank() && doc.title() == "Untitled"
+
+    /** Document [id], open or not, is called [title] from now on (empty: after its first heading or words). */
+    fun rename(id: String, title: String, done: () -> Unit) {
+        if (id == doc.id) { if (loading == null) { setDetails(title, doc.meta.notes); save() }; return done() }
+        DocIo.run({ DocIo.load(engine.store, id) }) { r ->
+            r.getOrNull()?.let { d -> DocIo.save(engine.store, d.copy(meta = d.meta.copy(title = title.trim().ifEmpty { null }))) { e -> say("Couldn't save: ${e.message}") } } ?: say("Couldn't open that page: ${r.exceptionOrNull()?.message}")
+            done()
+        }
+    }
 
     // ======================================================================
     // words: what they say, repairs, drawings joined and split
@@ -5355,7 +5372,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The root document: the one that links to the rest. Made (as "Index") the first time. */
     private fun rootId(ids: List<String>): String {
         val saved = prefs.rootDoc
-        if (saved != null && (saved in ids)) return saved
+        if (saved != null && exists(saved)) return saved
         val id = newDocId()
         DocIo.save(engine.store, Doc.empty(id).copy(meta = DocMeta(title = "Index")))
         prefs.rootDoc = id
@@ -5386,6 +5403,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     fun docIds(): List<String> = DocIo.ids(engine.store)
+    /** [id] is one of them. */
+    fun exists(id: String): Boolean = DocIo.exists(engine.store, id)
 
     // ---------- another Hone's documents, letters and words ----------
 
@@ -5527,7 +5546,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** [id] is taken away and kept for [KEPT_DAYS] days ([deletedDocs]). When it is the open one, you go back to where you came from, or to the opening document. */
     fun deleteDoc(id: String = doc.id) {
-        if (id != doc.id) return DocIo.delete(engine.store, id)
+        if (id != doc.id) { trail.removeAll { it.first == id }; DocIo.delete(engine.store, id); return stateChanged() }
         if (loading != null) return
         commitPending(); save()
         DocIo.delete(engine.store, id)
@@ -5579,7 +5598,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** The notes about what changed in Hone: a document like any other, with what is new since last time written at its end. */
     fun openChanges() {
-        val old = prefs.changesDoc?.takeIf { it in docIds() }
+        val old = prefs.changesDoc?.takeIf { exists(it) }
         val news = Changes.all.drop(if (old == null) 0 else prefs.changesTold)
         prefs.changesTold = Changes.all.size
         if (old == null) prefs.changesDoc = openNew("What changed in Hone") else if (old != doc.id) openAt(old)

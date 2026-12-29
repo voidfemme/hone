@@ -117,7 +117,7 @@ class TextTest : Drawers() {
         given("top"); next("more"); next("and"); next("alpha beta gamma"); next("delta"); cursor("beta")
         picture("blade-cursor")
         val c = page.cursor!!; assertTrue("over the line", at(key("return"), 0f, 1f).second <= onPage(0f, c.top).second)
-        blade("cursor back"); assertTrue(page.cursor!!.left < c.left); blade("cursor on"); assertEquals(c.left, page.cursor!!.left, 1f)
+        blade("cursor left"); assertTrue(page.cursor!!.left < c.left); blade("cursor right"); assertEquals(c.left, page.cursor!!.left, 1f)
         blade("return"); assertEquals(listOf("top", "more", "and", "alpha beta", "gamma", "delta"), lines())
         blade("lines"); picture("blade-lines"); blade("add an empty line above"); assertEquals(1, page.document.paragraphs[4].blank)
         blade("take away the empty line above"); assertEquals(0, page.document.paragraphs[4].blank)

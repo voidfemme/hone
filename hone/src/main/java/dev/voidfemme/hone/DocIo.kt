@@ -63,6 +63,9 @@ object DocIo {
     /** Every document, counting ones still waiting to be written for the first time. */
     fun ids(store: PageStore): List<String> = (unsaved.keys + listOfNotNull(writing) + store.docIds()).distinct().filter { it !in deleted }.sorted()
 
+    /** Whether [id] is a document, one still waiting to be written too. Surer than looking for it in [ids] (see [PageStore.hasDoc]). */
+    fun exists(store: PageStore, id: String): Boolean = id !in deleted && (unsaved.containsKey(id) || writing == id || store.hasDoc(id))
+
     fun newId(store: PageStore): String = "doc-%06d".format(((ids(store) + deleted + store.discarded().map { it.id }).mapNotNull { it.removePrefix("doc-").toIntOrNull() }.maxOrNull() ?: 0) + 1)
 
     /** The newest version of [id] (one waiting to be written, or from its file). Any thread. */

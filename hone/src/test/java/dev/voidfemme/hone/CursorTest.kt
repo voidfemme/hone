@@ -28,7 +28,7 @@ open class CursorTest : WithInstruments() {
         for (i in 1..20) f.move(0 to onPage(from.x + (b.right + 4 - from.x) * i / 20, from.y)); assertEquals(CursorFigure.State.CARRIED, own.state); picture("cursor-carried"); f.up(); idle(800); assertEquals(CursorFigure.State.REST, own.state)
         assertTrue(page.cursor!!.left > c.left + 40); assertTrue(own.still); assertEquals(page.cursor!!.left, own.shown!!.bar0.x * d, 0.5f)
         // tapped, its keys come
-        blades().hide(); idle(200); val p = own.shown!!.dot0.let { android.graphics.PointF(it.x * d, it.y * d) }; tap(onPage(p.x, p.y)); idle(400); assertNotNull(find("cursor back")); press("cursor back"); idle(600); assertEquals(page.cursor!!.left, own.shown!!.bar0.x * d, 0.5f)
+        blades().hide(); idle(200); val p = own.shown!!.dot0.let { android.graphics.PointF(it.x * d, it.y * d) }; tap(onPage(p.x, p.y)); idle(400); assertNotNull(find("cursor left")); press("cursor left"); idle(600); assertEquals(page.cursor!!.left, own.shown!!.bar0.x * d, 0.5f)
         // selected words have a half at each end, and an end can be pulled
         page.selection = setOf(page.shownWords.first { it.info?.text == "alpha" }.key); page.host.changed(); idle(600); assertEquals(CursorFigure.State.SELECTION, own.state); picture("cursor-selection"); val e = own.grip(false)!!
         val g = finger().down(onPage(e.x, e.y)); for (i in 1..20) g.move(0 to onPage(e.x + (b.centerX() - e.x) * i / 20, e.y)); g.up(); idle(300); assertEquals(3, page.selection.size)
@@ -40,7 +40,7 @@ open class CursorTest : WithInstruments() {
         val e = pen().down(px(Vec2(260f, 160f))); for (i in 1..40) e.move(0 to px(Vec2(260f + 3 * i, 160f + 5 * i))); e.up(); penAway(); wait("the drawing") { figures.size == 1 && !page.waiting }; idle(1200)
 put("alpha"); val a = own.shown!!; val t = page.looseLine()!!.tall
         page.inLine(figures.single(), true); idle(1500); put("alpha")
-        repeat(3) { if (page.looseLine()!!.tall == 0f) { press("cursor on"); idle(700) } }; picture("cursor-drawing"); val b = own.shown!!
+        repeat(3) { if (page.looseLine()!!.tall == 0f) { press("cursor right"); idle(700) } }; picture("cursor-drawing"); val b = own.shown!!
         assertEquals(0f, t, 0f); assertTrue("longer", b.bar0.h > a.bar0.h * 1.5f); assertEquals("no thicker", a.bar0.w, b.bar0.w, 0.01f); assertEquals(a.dot0.w, b.dot0.w, 0.01f); assertEquals(CursorLook.PLUMB, own.look)
     }
 }

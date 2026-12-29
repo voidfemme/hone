@@ -194,6 +194,9 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
     fun docIds(): List<String> =
         docsDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().map { it.name.removeSuffix(".json") }.sorted()
 
+    /** Whether [id]'s file is there. Asked of the file itself: a list of the folder made while a file is being replaced can miss it. */
+    fun hasDoc(id: String): Boolean = File(docsDir, "$id.json").isFile
+
     fun newDocId(): String = "doc-%06d".format((docIds().mapNotNull { it.removePrefix("doc-").toIntOrNull() }.maxOrNull() ?: 0) + 1)
 
     fun loadDoc(id: String): Doc {

@@ -28,22 +28,31 @@ class MapDrawer(private val page: HonePage, private val drawer: () -> Drawer, pr
     private fun here(): List<View> {
         val about = list()
         lateinit var map: MapView
-        fun tell(id: String) { about.removeAllViews(); about(map.graph, id, about) { map.centre(it, slide = true); tell(it) } }
-        fun load(id: String) = page.graph { g -> val at = id.takeIf { it in g.pages } ?: page.document.id; map.show(g, at); tell(at) }
+        lateinit var load: (String) -> Unit
+        fun tell(id: String) { about.removeAllViews(); about(map.graph, id, about, { map.centre(it, slide = true); tell(it) }, { load(it) }) }
+        load = { id: String -> page.graph { g -> val at = id.takeIf { it in g.pages } ?: page.document.id; map.show(g, at); tell(at) } }
         map = MapView(c, false, { page.document.id }, ::tell, ::go) { id, to -> page.placeOnMap(id, to) { load(map.middle) } }
         load(page.document.id)
         return listOf(android.widget.Space(c).apply { minimumHeight = Parts.px(c, 24f) }, map, about)
     }
 
     /** The page in the middle of the map: what can be done with it, what links to it, where it leads. */
-    private fun about(g: Graph, id: String, into: LinearLayout, walk: (String) -> Unit) {
+    private fun about(g: Graph, id: String, into: LinearLayout, walk: (String) -> Unit, again: (String) -> Unit) {
         val from = g.into[id].orEmpty(); val to = g.out[id].orEmpty()
+        val name = list()
         into.put(Parts.words(c, g.title(id), 20f, heavy = true).apply { setPadding(0, Parts.px(c, 12f), 0, 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE },
             Parts.keys(c, listOf(
                 WordKey(c, "open", "open ${g.title(id)}") { go(id) },
                 WordKey(c, "pin", "pin ${g.title(id)}", { id in page.settings.pinned }) { page.pin(id, id !in page.settings.pinned) },
                 WordKey(c, "opening page", "make ${g.title(id)} the opening page", { page.isRoot(id) }) { page.setRoot(id) },
-                Sure(c, "delete", "delete ${g.title(id)}") { page.deleteDoc(id); page.host.say("Deleted. It is kept for 30 days, under loose."); drawer().remake() })))
+                WordKey(c, "rename", "rename ${g.title(id)}") {
+                    if (name.childCount > 0) name.removeAllViews()
+                    else FieldRow(c, "name of ${g.title(id)}", { g.title(id) }, { v -> page.rename(id, v) { again(id) }; null }).also { f ->
+                        name.put(f); f.requestFocus(); f.selectAll()
+                        f.post { c.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0) }
+                    }
+                },
+                Sure(c, "delete", "delete ${g.title(id)}") { page.deleteDoc(id); page.host.say("Deleted. It is kept for 30 days, under loose."); drawer().remake() })), name)
         if (from.isNotEmpty()) into.put(Parts.note(c, if (from.size == 1) "Deleted, it would leave one page's link leading nowhere." else "Deleted, it would leave links on ${from.size} pages leading nowhere."))
         into.put(Parts.heading(c, "links here"))
         if (from.isEmpty()) into.put(Parts.note(c, "Nothing links here yet."))

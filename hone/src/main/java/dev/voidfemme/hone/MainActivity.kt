@@ -20,8 +20,11 @@ class MainActivity : ComponentActivity() {
     private var feel: Feel? = null
     private val keys by lazy { TextKeys(page, ::refresh) }
     private val back = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.readKey != null) page.readKey = null else page.selection = emptySet() }
+        override fun handleOnBackPressed() { if (somethingOut) putAway() else page.followBack() }
     }
+    /** Something is out or chosen that Android's back puts away before it leaves the page. */
+    private val somethingOut get() = places.naming || drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.readKey != null
+    private fun putAway() { if (places.naming) places.endNaming(false) else if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.readKey != null) page.readKey = null else page.selection = emptySet() }
 
     /** What the pen does. */
     private enum class Pen { WRITE, DRAW, SELECT, ERASE }
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var blade: Blade
     private lateinit var blades: Blades
     private lateinit var typist: Typist
+    private lateinit var places: PlacesRow
     private lateinit var guide: Guide
     private lateinit var words: FigureWords
     private lateinit var handles: Handles
@@ -106,9 +110,11 @@ class MainActivity : ComponentActivity() {
         fingers.settled = { blades.askedNoMore(); blades.update(); moved() }
         fingers.cursorPut = { blades.cursorAsked = true; blades.update() }
         text = TextDrawer(page, ::type, ::refresh).pulls
+        places = PlacesRow(this, page, { drawer.close() }, ::refresh)
+        shell.strip.title.setOnClickListener { drawer.close(); places.rename() }
         val names = listOf(tools, text, insert, about, map, hand, SettingsDrawer(page, { drawer.close(); alone(trying) }, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
-        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, lows, LooseCursor(this, page.settings, FieldSpot(page.host::fieldTextSize)))
-        // Android's back: the drawer goes in, then the selection goes, then the app
+        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, lows, LooseCursor(this, page.settings, FieldSpot(page.host::fieldTextSize)), places)
+        // Android's back: the drawer goes in, then the selection goes, then the page before this one comes, then the app goes
         onBackPressedDispatcher.addCallback(this, back)
 
         shell.setOnApplyWindowInsetsListener { _, insets ->
@@ -120,8 +126,10 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(shell)
         refresh()
-        last = page.settings.lastDoc?.takeIf { it in page.docIds() && !page.settings.startOnIndex }
-        savedInstanceState?.getStringArrayList(WAY)?.let { page.way = it }
+        last = page.settings.lastDoc?.takeIf { page.exists(it) && !page.settings.startOnIndex }
+        page.way = savedInstanceState?.getStringArrayList(WAY) ?: page.settings.way
+        // it opens on the opening page: the page you were on is the way back
+        if (savedInstanceState == null && page.settings.startOnIndex) page.settings.lastDoc?.takeIf { !page.isRoot(it) }?.let { page.way = page.way + "$it 0" }
         shell.post { opened = true; page.open(last) }
     }
 
@@ -178,8 +186,9 @@ class MainActivity : ComponentActivity() {
             val bars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             c.setSystemBarsAppearance(if (light) bars else 0, bars)
         }
-        back.isEnabled = drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.readKey != null
+        back.isEnabled = somethingOut || page.canFollowBack
         shell.refresh()
+        places.update(drawer.shows === map)
         blades.update()
         fingers.still = page.chapter != null
         guide.update(); lows.forEach { it.follow() }
@@ -211,6 +220,7 @@ class MainActivity : ComponentActivity() {
         if (!::drawer.isInitialized) return
         undo.quiet = !page.canUndo; redo.quiet = !page.canRedo
         if (titled !== page.document) { titled = page.document; shell.strip.title.text = page.title() }
+        places.changed()
         page.trials.note(); reading.update(); blades.moved(); handle(); frame.put(page.selectedControl?.takeIf { drawer.shows == null })
         if (page.chapter != null && wordsAt != page.inkCorner()) { wordsAt = page.inkCorner(); words.update() }
         shell.invalidate()
@@ -224,7 +234,7 @@ class MainActivity : ComponentActivity() {
         override fun shelf(): View? = if (::shell.isInitialized) shell.shelf else null
         override fun machineTapped(p: dev.voidfemme.hone.core.apparatus.ChainPivot?) { drawer.close(); blades.askMachine(p) }
         override fun changed() {
-            if (opened && page.document.id.isNotEmpty() && page.document.id != last) { last = page.document.id; page.settings.lastDoc = last }
+            if (opened && page.document.id.isNotEmpty() && page.document.id != last) { last = page.document.id; page.settings.lastDoc = last; page.settings.way = page.way }
             refresh()
         }
         override fun shown() = moved()
@@ -236,7 +246,7 @@ class MainActivity : ComponentActivity() {
         override fun wantsMark(mark: InkMark) = mark == InkMark.RETURN && page.settings.linesAsWritten
         override fun drew(mark: InkMark, at: android.graphics.RectF): Boolean { page.paragraphBreak(); return true }
         override fun foldedTapped() { say("Drag the apparatus onto the page.") }
-        override fun strokeDone() { page.selectedControl?.let { page.selectedControl = null }; page.readKey = null; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
+        override fun strokeDone() { places.endNaming(true); page.selectedControl?.let { page.selectedControl = null }; page.readKey = null; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
@@ -262,7 +272,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_PAGE_UP -> { page.scrollBy(-0.85f * page.viewHeight); return true }
             KeyEvent.KEYCODE_PAGE_DOWN -> { page.scrollBy(0.85f * page.viewHeight); return true }
         }
-        if (code == KeyEvent.KEYCODE_ESCAPE && back.isEnabled) { back.handleOnBackPressed(); return true }
+        if (code == KeyEvent.KEYCODE_ESCAPE && somethingOut) { putAway(); return true }
         if (page.selection.isNotEmpty() && (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL)) { page.deleteSelection(); return true }
         return typist.key(code, e) || super.onKeyDown(code, e)
     }

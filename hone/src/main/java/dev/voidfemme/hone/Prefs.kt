@@ -141,6 +141,11 @@ class Prefs(context: Context) {
         get() = sp.getString("lastDoc", null)
         set(v) = sp.edit().putString("lastDoc", v).apply()
 
+    /** The way back from [lastDoc] ([HonePage.way]), kept when the app is closed. */
+    var way: List<String>
+        get() = sp.getString("way", null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+        set(v) = sp.edit().putString("way", v.joinToString("\n")).apply()
+
     /** Extra space between paragraphs, in x-heights. */
     var docParagraphGap: Float
         get() = sp.getFloat("docParagraphGap", 1.2f)
