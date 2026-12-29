@@ -36,4 +36,4 @@ The `legacy` branch is the first version of Hone. It is kept to look back at and
 
 ## License
 
-[WTFPL](LICENSE), by voidfemme. Two parts have their own terms: the Jost typeface (SIL Open Font License, in `hone/src/main/assets/fonts/`) and Google's ML Kit, a library fetched when the app is built.
+[WTFPL](LICENSE), by voidfemme. Three parts have their own terms: the Jost typeface (SIL Open Font License, in `hone/src/main/assets/fonts/`), the [names of colours](https://github.com/meodai/color-names) (MIT, in `hone/src/main/assets/colours/`) and Google's ML Kit, a library fetched when the app is built.

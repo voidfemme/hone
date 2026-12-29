@@ -88,9 +88,12 @@ class ColourField(context: Context, name: String, get: () -> Int, set: (Int) -> 
  */
 @SuppressLint("ViewConstructor")
 class ColourPicker(private val page: HonePage, private val get: () -> Int, private val set: (Int) -> Unit, seeThrough: Boolean = false, used: Boolean = true,
+                   /** Its name, and the palettes it can be kept in and others taken from. */
+                   palettes: Boolean = true,
                    /** Typed figures that stand beside what it was, where there is no row for them. */
                    field: View? = null, private val held: () -> Unit = {}) : ViewGroup(page.activity), Follows {
     private val was = get()
+    private val kept: KeptColours?
     /** What [get] said when it was last looked at: only when it says something else has the colour been changed elsewhere. */
     private var seen = was
     private var pick = ColourCompass.of(was, null)
@@ -125,6 +128,8 @@ class ColourPicker(private val page: HonePage, private val get: () -> Int, priva
             addView(halves, LinearLayout.LayoutParams(0, -2, 1f))
             if (field != null) addView(field, LinearLayout.LayoutParams(Parts.px(context, 96f), -2).apply { marginStart = Parts.px(context, 12f) })
         }, 12f)
+        kept = if (palettes) KeptColours(page, { now }) { c -> take(if (seeThrough) HexColor.withAlpha(c, HexColor.alpha(now)) else c) } else null
+        kept?.let { add(it, 8f) }
         val others = if (used) page.coloursUsed() else emptyList()
         if (others.isNotEmpty()) {
             add(Parts.words(context, "on this page".shown(), 13f, quiet = true), 12f)
@@ -143,7 +148,7 @@ class ColourPicker(private val page: HonePage, private val get: () -> Int, priva
     private fun load(c: Int, near: Pick = pick) { pick = ColourCompass.of(c, near); plain = pick.strength == 0.0; settled = pick; settledPlain = plain }
     private fun take(c: Int) { load(c); if (c != get()) commit(c); show() }
     private fun commit(c: Int) { set(c); seen = get(); if (seen != now) load(seen) }
-    private fun show() { disc.invalidate(); shown.forEach { it.invalidate() }; held() }
+    private fun show() { disc.invalidate(); shown.forEach { it.invalidate() }; kept?.follow(); held() }
 
     override fun follow() {
         val c = get()
@@ -425,15 +430,18 @@ class WasNow(context: Context, private val was: Int, private val now: () -> Int,
 
 /** A key that is only a colour. */
 @SuppressLint("ViewConstructor")
-class ColourSquare(context: Context, private val colour: Int, act: () -> Unit) : View(context) {
+class ColourSquare(context: Context, private val colour: () -> Int, name: String, /** What it opens is out: its field is red, as on every key. */ private val open: () -> Boolean = { false }, act: () -> Unit) : View(context) {
+    constructor(context: Context, colour: Int, name: String = "use ${HexColor.format(colour)}", act: () -> Unit) : this(context, { colour }, name, act = act)
+
     private val p = Paint()
-    init { contentDescription = "use ${HexColor.format(colour)}"; isClickable = true; isFocusable = true; setOnClickListener { act() } }
+    init { contentDescription = name; isClickable = true; isFocusable = true; setOnClickListener { act() } }
     override fun onMeasure(w: Int, h: Int) = Parts.px(context, 48f).let { setMeasuredDimension(it, it) }
     override fun onDraw(c: Canvas) {
         val t = Ui.theme; val r = Ui.rule(context).toFloat(); val s = Ui.dp(context, 26f); val l = ((width - s) / 2).roundToInt().toFloat()
-        if (isPressed) { p.color = HexColor.withAlpha(t.text, 0xff); c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p) }
-        p.color = if (isPressed) HexColor.withAlpha(t.page, 0xff) else if (isFocused) t.link else HexColor.withAlpha(t.text, 0xff); c.drawRect(l, l, l + s, l + s, p)
-        p.color = colour; c.drawRect(l + r, l + r, l + s - r, l + s - r, p)
+        val out = open(); isSelected = out
+        if (isPressed || out) { p.color = if (isPressed) HexColor.withAlpha(t.text, 0xff) else t.signal; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p) }
+        p.color = if (isPressed) HexColor.withAlpha(t.page, 0xff) else if (out) t.onSignal else if (isFocused) t.link else HexColor.withAlpha(t.text, 0xff); c.drawRect(l, l, l + s, l + s, p)
+        p.color = colour(); c.drawRect(l + r, l + r, l + s - r, l + s - r, p)
     }
     override fun dispatchSetPressed(pressed: Boolean) { super.dispatchSetPressed(pressed); invalidate() }
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); info.className = "android.widget.Button" }
