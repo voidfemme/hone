@@ -34,6 +34,13 @@ enum class Trial(val key: String, val label: String, val does: String, val start
     BRANCH("branches", "several arms from one dot", "carry a pivot's dot onto a dot that has a tip on it: one lead drives both, and every free tip draws at once"),
     LINK("linkages", "two tips on one dot", "the arms round that dot become rods of fixed length, as in a four-bar linkage: pull any moving dot or tip with the pen; tap a dot to fix or free its arrow"),
     UNDO("undo-instruments", "undo the instruments too", "undo and redo also take back what your hands did with the apparatus and the pivots, in the order it all happened"),
+    PIN("page-pins", "pivots are pins in the page", "pivots move with the page, also out of sight, and so does the apparatus unless a foot is on a wall; a red triangle at the edge points to each one out of sight, larger the nearer it is, and a tap on it brings it back"),
+    GUEST("apparatus-pivot", "the apparatus is a pivot", "wherever a pivot can go in a chain, so can the apparatus: tips, dots, gears and strings; not while a foot is on a wall"),
+    TWO("two-apparatuses", "a second apparatus", "another one, with its own place on the rail"),
+    ONE("one-joint", "move one joint at a time", "a joint of a chain moves by itself and every other stays pinned where it is; drag an arm to carry the whole chain"),
+    OVAL("oval-rails", "ellipses join the chain", "a pivot's tip clicks onto the ellipse two pins draw, and a circle's rim onto a second one, and the pen goes on from one to the other"),
+    FOLLOW("page-follows", "the page goes along with the line", "while a curve is drawn whose pivots are partly out of sight, the page slides gently toward them"),
+    GUIDE("guide-colour", "guides stand out from the page", "the pivots' thin lines take their colour from what is behind them"),
 }
 
 fun Prefs.tries(t: Trial) = sp.getBoolean(t.key, t.starts)

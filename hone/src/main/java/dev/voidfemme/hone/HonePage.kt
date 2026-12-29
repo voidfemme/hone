@@ -895,6 +895,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
     internal fun pullSelection(start: Boolean, at: android.graphics.PointF, done: Boolean) = dragSelectionEnd(start, at, done)
 
+    /** Every apparatus there is; [apparatus] is the first. */
+    internal val tools: List<ApparatusLayer> get() = if (::apparatus.isInitialized) listOf(apparatus) else emptyList()
+
     private fun apparatusLayer() = ApparatusLayer(activity).apply {
         pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
         storageRect = { host.storage()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
