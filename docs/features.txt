@@ -33,7 +33,7 @@ Choose the document the app opens on
 Choose whether to use Google's handwriting reader
 Clear all formatting
 Collect handwriting samples by copying words, sentences, numbers and punctuation
-Colour of new drawings: theme colour, red, orange, green, blue, purple, or any typed colour
+Colour of new drawings: theme colour, red, orange, green, blue, purple, or any picked or typed colour
 Colour of words: theme colour, red, orange, green, blue, purple
 Compare letter samples by where they disagree (heat map)
 Compress stored files (on or off)

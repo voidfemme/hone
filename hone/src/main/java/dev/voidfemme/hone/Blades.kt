@@ -207,10 +207,17 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
                 text.key("split", "split into its drawings") { figures.singleOrNull()?.let { page.splitDrawing(it) } ?: page.host.say("Select one drawing to split it."); changed() }))) }))
 
     private fun inkOf(f: DocFigure): Set<Int?> = f.strokes.filter { it.tags[Tags.KIND] != Tags.PICTURE }.mapTo(HashSet()) { it.tags[Tags.INK]?.toIntOrNull() }
+    /** The compass is out, for a colour that isn't among the keys. It stays out from one drawing to the next. */
+    private var picking = false
     private fun colour(): List<View> {
         fun lit(v: Int?) = figures.isNotEmpty() && figures.all { inkOf(it) == setOf(v) }
-        return listOf(keysOf(HonePage.INKS.map { (v, name) -> InkKey(c, name.lowercase(), "drawing: ${name.lowercase()}", { v ?: Ui.theme.doodleInk }, { lit(v) }) { page.colourFigures(figures, v); changed() } }),
-            ColourRow(c, "another", { figures.firstOrNull()?.let { inkOf(it).firstOrNull() } ?: Ui.theme.doodleInk }) { page.colourFigures(figures, HexColor.withAlpha(it, 0xff)); changed() })
+        val get = { figures.firstOrNull()?.let { inkOf(it).firstOrNull() } ?: Ui.theme.doodleInk }
+        val set = { v: Int -> page.colourFigures(figures, HexColor.withAlpha(v, 0xff)); changed() }
+        var picker: ColourPicker? = null
+        val another = ColourKey(c, "another", "pick another colour", { picker?.now ?: get() }, { picking }) { picking = !picking; blade.fill(); changed() }
+        val field = ColourField(c, "another", { picker?.now ?: get() }) { set(it); picker?.follow() }
+        if (picking) picker = ColourPicker(page, get, set, field = field) { another.invalidate(); field.follow() }.apply { onOut = { page.pickingColour = it } }
+        return listOfNotNull(keysOf(HonePage.INKS.map { (v, name) -> InkKey(c, name.lowercase(), "drawing: ${name.lowercase()}", { v ?: Ui.theme.doodleInk }, { lit(v) }) { page.colourFigures(figures, v); changed() } } + another), picker)
     }
 
     /** Turning and sizing by keys and by figures; the two handles on the drawing do the same by hand. */

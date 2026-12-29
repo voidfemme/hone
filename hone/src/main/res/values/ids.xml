@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What a screen reader can do with the colour compass, besides turning it. -->
+    <item name="colour_lighter" type="id" />
+    <item name="colour_darker" type="id" />
+</resources>
