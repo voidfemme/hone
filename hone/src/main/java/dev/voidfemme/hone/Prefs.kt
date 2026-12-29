@@ -266,6 +266,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoClean", true)
         set(v) = sp.edit().putBoolean("autoClean", v).apply()
 
+    /** The widest gap in an outline that filling it closes. */
+    var fillGapDp: Float
+        get() = sp.getFloat("fillGapDp", 14f)
+        set(v) = sp.edit().putFloat("fillGapDp", v.coerceIn(0f, 60f)).apply()
+
     var eraserDp: Float
         get() = sp.getFloat("eraserDp", 14f)
         set(v) = sp.edit().putFloat("eraserDp", v.coerceIn(4f, 60f)).apply()

@@ -19,7 +19,11 @@ object Damage {
     class Page(val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray, val faded: Set<Long>, val hidden: Set<Long>,
                /** Strokes painted among the coloured ones, where their order shows. */ val piled: Set<Long> = emptySet(),
                /** Stretches of strokes left unpainted, by stroke, as [Rubbing.joined] gives them: what the eraser has taken so far. */
-               val gone: Map<Long, List<ClosedRange<Double>>> = emptyMap())
+               val gone: Map<Long, List<ClosedRange<Double>>> = emptyMap(),
+               /** What it has taken of filled shapes, by stroke. */ val cut: Map<Long, Cut> = emptyMap())
+
+    /** The eraser's way over a filled shape: [way] is x and y of both ends of each piece of it, [r] half the eraser's size. A rub only ever adds to it. */
+    class Cut(val way: FloatArray, val r: Float)
 
     /**
      * The bands between [top] and [bottom] that look different in [new] than in [old], none
@@ -41,6 +45,13 @@ object Damage {
             if (j == null) { changed += box(new, i); continue }
             if (Tags.INK in s.tags || s.tags[Tags.KIND] == Tags.PICTURE || s.id in new.piled) { if (j < last) return null; last = j }
             if (s.id in new.faded != s.id in old.faded || !same(old.strokes[j], s)) { changed += box(old, j); changed += box(new, i) }
+            else if (old.cut[s.id] !== new.cut[s.id]) {
+                val a = old.cut[s.id]; val b = new.cut[s.id]
+                val long = if ((a?.way?.size ?: 0) > (b?.way?.size ?: 0)) a!! else b!!
+                val same = if (a == null || b == null) 0 else minOf(a.way.size, b.way.size)
+                for (k in same until long.way.size step 4) { val v = long.way; val o = long.r + 2
+                    changed += Band(minOf(v[k], v[k + 2]) - o, minOf(v[k + 1], v[k + 3]) - o, maxOf(v[k], v[k + 2]) + o, maxOf(v[k + 1], v[k + 3]) + o) }
+            }
             else if (old.gone !== new.gone) {
                 // only where more of it has gone, or some of it is back
                 val was = old.gone[s.id].orEmpty(); val now = new.gone[s.id].orEmpty()

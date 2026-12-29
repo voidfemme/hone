@@ -58,5 +58,8 @@ object Changes {
         "Back up everything into one file: settings, machine, back up. Bring in, just under it, puts it all back, here or in another Hone.",
     ), listOf(
         "The eraser keeps up on a drawing with hundreds of lines, where Hone used to stop answering. The rest of a drawing also stays where it is when you rub out its lower left corner.",
+    ), listOf(
+        "Fill, a new key on the rail: tap inside a shape with the pen and it fills with your drawing colour, under the lines round it. Outlines needn't quite meet; tools, colour says how wide a gap it closes. Tap what is filled to give it another colour.",
+        "What is filled is one shape and part of its drawing, so it moves and grows with it, and the eraser takes away just what it goes over.",
     ))
 }

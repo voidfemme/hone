@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
     private fun putAway() { if (places.naming) places.endNaming(false) else if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.openGather != null) page.openGather = null else if (page.readKey != null) page.readKey = null else if (page.selection.isNotEmpty()) page.selection = emptySet() else blades.cursorLeft() }
 
     /** What the pen does. */
-    private enum class Pen { WRITE, DRAW, SELECT, ERASE }
+    private enum class Pen { WRITE, DRAW, SELECT, ERASE, FILL }
     private var pen = Pen.WRITE
     /** What it goes back to when a held key is let go. */
     private var before = Pen.WRITE
@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var draw: ModeKey
     private lateinit var select: ModeKey
     private lateinit var erase: ModeKey
+    private lateinit var fill: ModeKey
     private lateinit var undo: StepKey
     private lateinit var redo: StepKey
     private lateinit var map: Pulls
@@ -89,6 +90,7 @@ class MainActivity : ComponentActivity() {
         draw = ModeKey(this, Sign.DRAW, "draw", { use(Pen.DRAW) }, ::useBefore, again = { once = true; shell.strip.say("Draws once, then writes again."); refresh() })
         select = ModeKey(this, Sign.SELECT, "select", { use(Pen.SELECT) }, ::useBefore)
         erase = ModeKey(this, Sign.ERASE, "erase", { use(Pen.ERASE) }, ::useBefore)
+        fill = ModeKey(this, Sign.FILL, "fill", { use(Pen.FILL) }, ::useBefore)
         val out = { if (shell.mirrored) -1 else 1 }
         undo = StepKey(this, Sign.UNDO, "undo", out, ::step, ::tick)
         redo = StepKey(this, Sign.REDO, "redo", out, { on -> step(!on) }, ::tick)
@@ -113,7 +115,7 @@ class MainActivity : ComponentActivity() {
         places = PlacesRow(this, page, { drawer.close() }, ::refresh)
         shell.strip.title.setOnClickListener { drawer.close(); places.rename() }
         val names = listOf(tools, text, insert, about, map, hand, SettingsDrawer(page, { drawer.close(); alone(trying) }, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
-        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, lows, LooseCursor(this, page.settings, FieldSpot(page.host::fieldTextSize)), places)
+        shell.assemble(listOf(write, draw, select, erase, undo, redo, fill, null), names, drawer, blade, typist, guide, words, lows, LooseCursor(this, page.settings, FieldSpot(page.host::fieldTextSize)), places)
         // Android's back: the drawer goes in, then the selection goes, then the page before this one comes, then the app goes
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -138,7 +140,7 @@ class MainActivity : ComponentActivity() {
     private fun use(p: Pen) {
         before = pen; once = false
         pen = p
-        fingers.penSelects = p == Pen.SELECT; fingers.penErases = p == Pen.ERASE
+        fingers.penSelects = p == Pen.SELECT; fingers.penErases = p == Pen.ERASE; fingers.penFills = p == Pen.FILL
         val m = if (p == Pen.DRAW) HonePage.Mode.DOODLE else HonePage.Mode.PEN
         if (page.mode != m) page.setMode(m) else refresh()
     }
@@ -175,7 +177,7 @@ class MainActivity : ComponentActivity() {
     /** Everything around the page says what is so now. */
     private fun refresh() {
         if (!::drawer.isInitialized) return
-        write.on = pen == Pen.WRITE; draw.on = pen == Pen.DRAW; select.on = pen == Pen.SELECT; erase.on = pen == Pen.ERASE
+        write.on = pen == Pen.WRITE; draw.on = pen == Pen.DRAW; select.on = pen == Pen.SELECT; erase.on = pen == Pen.ERASE; fill.on = pen == Pen.FILL
         draw.label = if (once) "once" else "draw"
         draw.contentDescription = if (once) "draw, once" else "draw"
         shell.mirrored = page.settings.leftHanded
