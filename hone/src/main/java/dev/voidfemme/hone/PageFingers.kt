@@ -89,8 +89,11 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     fun stopFling() { scroller.forceFinished(true); removeCallbacks(fling) }
 
     /** The word whose box (a little wider) is under the touch. */
-    private fun under(x: Float, y: Float): ShownWord? = page.wordAt(x, y)?.takeIf {
-        x > it.box.left - slop && x < it.box.right + slop && y > it.box.top - slop && y < it.box.bottom + slop }
+    private fun under(x: Float, y: Float): ShownWord? {
+        val w = page.wordAt(x, y)?.takeIf { x > it.box.left - slop && x < it.box.right + slop && y > it.box.top - slop && y < it.box.bottom + slop }
+        // a drawing that moves by itself is found where it is now
+        return page.liveAt(x, y, if (w?.drawing == true) minOf(slop, page.inkDistance(w.key, x, y)) else slop) ?: w
+    }
 
     @Suppress("ClickableViewAccessibility")   // the page's words are reached by other keys, not by a click on this
     override fun onTouchEvent(e: MotionEvent): Boolean {

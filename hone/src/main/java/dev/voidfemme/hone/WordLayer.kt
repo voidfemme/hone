@@ -63,6 +63,9 @@ class WordLayer(context: Context) : View(context) {
             if (selected.any { it in v }) selected = selected.filterTo(HashSet()) { it !in v }
         }
 
+    /** Whether a drawing is shown somewhere else than where it lies: [wordAt] doesn't find it there. */
+    var away: (String) -> Boolean = { false }
+
     var selected: Set<String> = emptySet()
         set(v) { val keep = if (passThrough.isEmpty() || v.none { it in passThrough }) v else v.filterTo(HashSet()) { it !in passThrough }; field = keep; onSelection?.invoke(keep); invalidate() }
     var onSelection: ((Set<String>) -> Unit)? = null
@@ -223,8 +226,10 @@ class WordLayer(context: Context) : View(context) {
     fun wordAt(x: Float, y: Float): ShownWord? {
         val maxD = 40 * density
         val pass = passThrough
-        val free = if (pass.isEmpty()) words else words.filter { it.key !in pass }
-        val here = free.filter { it.box.contains(x, y) }
+        val free = words.filter { it.key !in pass && !(it.drawing && away(it.key)) }
+        var here = free.filter { it.box.contains(x, y) }
+        // on a drawing, a thin one over it, such as a hand on a clock's face, is hit from a little beside it
+        if (here.isNotEmpty() && here.all { it.drawing }) { val near = 8 * density; here = free.filter { it.box.contains(x, y) || it.drawing && dist(it.box, x, y) <= near } }
         if (here.any { it.drawing } && here.size > 1) {
             // the last of the equally near is the one in front
             val far = inkDistance ?: { _, _, _ -> 0f }

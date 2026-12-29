@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var guide: Guide
     private lateinit var words: FigureWords
     private lateinit var handles: Handles
+    private lateinit var turnDot: TurnDot
     private lateinit var reading: ReadLayer
     private lateinit var frame: ControlFrame
     private lateinit var large: WriteLarge
@@ -82,6 +83,8 @@ class MainActivity : ComponentActivity() {
         handles = Handles(this, page) { shell.strip.say(it) }
         page.surface.addView(cursor, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(handles, FrameLayout.LayoutParams(-1, -1))
+        turnDot = TurnDot(this, page) { shell.strip.say(it) }
+        page.surface.addView(turnDot, FrameLayout.LayoutParams(-1, -1))
         frame = ControlFrame(this, page)
         page.surface.addView(frame, FrameLayout.LayoutParams(-1, -1))
 
@@ -214,7 +217,9 @@ class MainActivity : ComponentActivity() {
     /** The one drawing that is selected has its handles, while nothing else is going on. */
     private fun handle() {
         val f = page.selection.singleOrNull()?.takeIf { drawer.shows == null && !fingers.choosing }?.let { page.document.figureByKey(it) }
-        handles.put(f, f?.let { g -> page.shownWords.firstOrNull { it.key in page.selection }?.box })
+        // while it is said what the drawing follows, the point it turns about is on it, and the handles are not
+        val dot = turnDot.put(f?.takeIf { blade.openPart == "follow" })
+        handles.put(f.takeIf { !dot }, f?.let { g -> page.shownWords.firstOrNull { it.key in page.selection }?.box })
     }
 
     /** The page was drawn again: the few things that follow it, each redrawn only when it changed. */

@@ -34,9 +34,9 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
     }
     private class Source(val id: String, val title: String, val items: List<Item>)
     /** [title]: what the page asked about is called; null when it isn't there. [notes]: what can't be known yet. */
-    private class Found(val sources: List<Source>, val notes: List<String>, val title: String?)
+    private class Found(val sources: List<Source>, val notes: List<String>, val title: String?, /** Boxes ticked, and all, on each page it looks at, whether or not the list shows them. */ val boxes: Map<String, Pair<Int, Int>>)
     /** What a list needs of which pages, before they are read. */
-    private class Plan(val spec: GatherSpec, val from: List<Pair<String, DocBriefs.Brief>>, val notes: List<String>, val title: String?)
+    private class Plan(val spec: GatherSpec, val from: List<Pair<String, DocBriefs.Brief>>, val notes: List<String>, val title: String?, /** Boxes ticked, and all, on each page it looks at, whether or not the list shows them. */ val boxes: Map<String, Pair<Int, Int>>)
 
     /** What a spot in a list does: a box ticks, words and titles go where they came from. */
     sealed class Spot {
@@ -110,7 +110,8 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
                     GatherSpec.What.PAGES -> true
                     GatherSpec.What.HEADINGS -> b.levels.any(s::takes)
                     GatherSpec.What.LINKS -> (s.target ?: here).let { t -> t != id && b.links.any { it.target == t } }
-                } }, listOf(unread(lines), unreadTags(tags)).filter { it.isNotEmpty() }, every.firstOrNull { it.first == s.target }?.second?.title)
+                } }, listOf(unread(lines), unreadTags(tags)).filter { it.isNotEmpty() }, every.firstOrNull { it.first == s.target }?.second?.title,
+                    if (s.what.boxes) from.associate { (id, b) -> id to (b.ticked to b.ticked + b.open) } else emptyMap())
             }
         }) { r -> r.getOrNull()?.let { if (mine == round) reading(mine, here, it, said) } }
     }
@@ -135,7 +136,7 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
                 if (mine != round) return@run
                 val next = r.getOrNull() ?: return@run
                 if (next < todo.size) some(next)
-                else setting(mine, plans.associate { p -> p.spec to Found(p.from.map { (id, b) -> Source(id, b.title, got.getValue(id to kind(p.spec, here)).second) }, p.notes, p.title) }, said)
+                else setting(mine, plans.associate { p -> p.spec to Found(p.from.map { (id, b) -> Source(id, b.title, got.getValue(id to kind(p.spec, here)).second) }, p.notes, p.title, p.boxes) }, said)
             }
         }
         some(0)
@@ -283,6 +284,32 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
             l.id to out
         }
         return Filled(d.withGathered(under), ink, frames, spots).also { filled = it; filledFor = listOf(d, clean, usual, version) }
+    }
+
+    private fun looksHere(s: GatherSpec, d: Doc) = s.from == GatherSpec.From.EVERY || s.from == GatherSpec.From.HERE || s.from == GatherSpec.From.TAGGED && d.allTags().any { it.equals(s.tag, true) }
+
+    private var counted: Map<Long, Pair<Int, Int>> = emptyMap()
+    private var countedFor: Pair<Doc, Int>? = null
+    /**
+     * How many of the boxes on the pages that list [list] of [d] looks at are ticked, and how many there are: all of
+     * them, also when the list only shows the open ones, or ticking one would only make the list shorter. Null: the
+     * list is gone, or hasn't been looked for yet.
+     */
+    fun count(d: Doc, list: Long): Pair<Int, Int>? {
+        val now = countedFor
+        if (now == null || now.first !== d || now.second != version) {
+            countedFor = d to version
+            counted = d.gathers().mapNotNull { l ->
+                if (!l.spec.what.boxes) return@mapNotNull null   // headings and links have nothing to tick
+                val f = found[l.spec] ?: return@mapNotNull null
+                val mine = if (looksHere(l.spec, d)) d.everyTodo() else emptyList()
+                var ticked = mine.count { it.checked } + f.boxes.values.sumOf { it.first }
+                // what was ticked from here since those pages were read
+                for (src in f.sources) for (i in src.items) { val t = i.todo ?: continue; val on = ticks[src.id to t.box.id] ?: continue; if (on != t.checked) ticked += if (on) 1 else -1 }
+                l.id to (ticked to mine.size + f.boxes.values.sumOf { it.second })
+            }.toMap()
+        }
+        return counted[list]
     }
 
     /** A box on another page ticked or not, there and here. */

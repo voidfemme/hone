@@ -96,6 +96,12 @@ sealed class Binding {
     data class Setting(val key: String) : Binding()
     /** A value kept with the page, by name ([DocMeta.values]). */
     data class PageValue(val name: String) : Binding()
+    /** The time where you are: a hand's place on a dial, or for a readout the time of day or the date. */
+    data class Time(val of: Of) : Binding() {
+        enum class Of(val word: String) { HOUR("hour"), MINUTE("minute"), SECOND("second"), NOW("now"), DATE("date") }
+    }
+    /** How many boxes on the pages of gathered list [list] ([GatherList.id]) are ticked, out of all of them. The list may be gone. */
+    data class Count(val list: Long) : Binding()
     /** Not bound yet. */
     object None : Binding() { override fun toString() = "None" }
     /** A binding this version doesn't know (a later one's, say): kept as written. */
@@ -104,6 +110,8 @@ sealed class Binding {
     fun encode(): String = when (this) {
         is Setting -> "conf:$key"
         is PageValue -> "page:$name"
+        is Time -> "time:${of.word}"
+        is Count -> "count:$list"
         None -> ""
         is Other -> raw
     }
@@ -118,6 +126,8 @@ sealed class Binding {
             return when (t.substring(0, colon).lowercase()) {
                 "conf" -> if (rest.isEmpty()) None else Setting(rest.lowercase())
                 "page" -> if (rest.isEmpty()) None else PageValue(PageValues.cleanName(rest))
+                "time" -> Time.Of.entries.firstOrNull { it.word == rest.lowercase() }?.let { Time(it) } ?: Other(t)
+                "count" -> rest.toLongOrNull()?.let { Count(it) } ?: Other(t)
                 else -> Other(t)
             }
         }
@@ -148,6 +158,8 @@ data class DocControl(
     fun title(): String = label?.takeIf { it.isNotBlank() } ?: when (val b = bind) {
         is Binding.Setting -> b.key
         is Binding.PageValue -> b.name
+        is Binding.Time -> if (b.of == Binding.Time.Of.NOW) "time" else b.of.word
+        is Binding.Count -> "ticked"
         Binding.None -> "not bound"
         is Binding.Other -> b.raw
     }

@@ -9,17 +9,20 @@ import android.view.View
 import dev.voidfemme.hone.core.Box
 import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.FigurePlace
+import dev.voidfemme.hone.core.Following
 import dev.voidfemme.hone.core.Live
 import dev.voidfemme.hone.core.Pose
 import dev.voidfemme.hone.core.Rubbing
-import dev.voidfemme.hone.core.Vec
 import dev.voidfemme.hone.core.inkBox
+import dev.voidfemme.hone.core.inkOf
 import dev.voidfemme.ink.InkStroke
 
 /**
  * One live part of a drawing as laid out (document px, from the page's top). [base] is its own ink there, [frames] its others.
  */
 class LiveShown(val figure: DocFigure, val key: String, val live: Live, val place: FigurePlace, val base: List<InkStroke>, val frames: List<List<InkStroke>>) {
+    /** What it does with what it follows, worked out from its own ink. */
+    val following: Following? by lazy { live.follow?.let { Following(it, figure.inkOf(live), live.frames.size) } }
     private val drawn = HashMap<Int, List<Pair<Path, Paint>>>()
     fun ink(frame: Int): List<InkStroke> = frames.getOrNull(frame - 1) ?: base
     internal fun paths(frame: Int) = drawn.getOrPut(if (frame in 1..frames.size) frame else 0) { InkPaths.of(ink(frame)) }

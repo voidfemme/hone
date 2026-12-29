@@ -203,6 +203,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private fun joinKey() = key("join", "join them") { page.joinDrawings(figures) }
     private fun drawingKeys(): List<BladeKey> = (if (page.settings.tries(Trial.INK)) listOf(key("make pivots", "make pivots that draw this") { if (!page.trials.machines.ofInk(page.selectedLines())) page.host.say("Select one line whose ends meet, such as a loop or an outline.") }) else emptyList()) + listOf(copy(), cut(), delete(),
         BladeKey("colour", part = ::colour), BladeKey("turn", part = ::turn), BladeKey("place", part = ::place), BladeKey("layer", part = ::layer), BladeKey("link", part = ::link),
+        BladeKey("follow", part = { listOf(FollowPart(page, { figures }, changed)) }),
         BladeKey("more", part = { listOf(keysOf(size() + text.key("select all") { page.selectAll(); changed() }),
             keysOf(listOf(text.key("join into one", "join the drawings into one") { if (figures.size < 2) page.host.say("Select two or more drawings to join them.") else page.joinDrawings(figures); changed() },
                 text.key("split", "split into its drawings") { figures.singleOrNull()?.let { page.splitDrawing(it) } ?: page.host.say("Select one drawing to split it."); changed() }))) }))
