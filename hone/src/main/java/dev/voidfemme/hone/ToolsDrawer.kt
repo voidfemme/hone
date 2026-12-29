@@ -42,7 +42,7 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
     private fun width(): List<View> {
         fun set(v: String): String? = if (page.setCaliperWidth(v)) { changed(); null } else "A width is a number, with px, mm, cm or in after it.".also { page.host.say(it) }
         return listOf(head("calipers"),
-            Parts.column(c, Parts.words(c, "width".shown()), Parts.note(c, "From tip to tip, such as 5 cm. Typing one opens them."), FieldRow(c, "calipers' width", { page.caliperWidth() }, ::set).also { ApparatusLayer.keepOwnCursor(it) }),
+            Parts.column(c, Parts.words(c, "width".shown()), Parts.note(c, "From tip to tip, such as 5 cm. Typing one opens them."), FieldRow(c, "calipers' width", { page.caliperWidth() }, ::set)),
             Parts.column(c, Parts.words(c, "a plain number is in".shown()), Parts.keys(c, LengthUnit.entries.map { u -> val n = u.label; key(n, "read in $n", { page.caliperUnit == u }) { page.caliperUnit = u } })),
             setting("caliper-snap", "settle on lines this near"),
             head("pivots"), Parts.keys(c, listOf(key("put all pivots back") { page.pivots.putAllAway() })),

@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         reading = ReadLayer(this, page) { if (::blades.isInitialized) { blades.moved(); blade.follow() } }
         page.surface.addView(reading, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(fingers, FrameLayout.LayoutParams(-1, -1))
-        cursor = LooseCursor(this, page).apply { use(page.looseCursor); penTakes = { pen == Pen.WRITE } }
+        cursor = LooseCursor(this, page.settings, PageSpot(page) { blades.cursorAsked = true; blades.update() }).apply { penTakes = { pen == Pen.WRITE } }
         handles = Handles(this, page) { shell.strip.say(it) }
         page.surface.addView(cursor, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(handles, FrameLayout.LayoutParams(-1, -1))
@@ -104,11 +104,10 @@ class MainActivity : ComponentActivity() {
         val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { alone(large) }, ::refresh).pulls
         val tools = ToolsDrawer(page, { drawer }, ::refresh).pulls
         fingers.settled = { blades.askedNoMore(); blades.update(); moved() }
-        cursor.onOpen = { blades.cursorAsked = true; blades.update() }
         fingers.cursorPut = { blades.cursorAsked = true; blades.update() }
         text = TextDrawer(page, ::type, ::refresh).pulls
         val names = listOf(tools, text, insert, about, map, hand, SettingsDrawer(page, { drawer.close(); alone(trying) }, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
-        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, lows)
+        shell.assemble(listOf(write, draw, select, erase, undo, redo), names, drawer, blade, typist, guide, words, lows, LooseCursor(this, page.settings, FieldSpot(page.host::fieldTextSize)))
         // Android's back: the drawer goes in, then the selection goes, then the app
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -230,8 +229,6 @@ class MainActivity : ComponentActivity() {
         }
         override fun shown() = moved()
         override fun busy(label: String?) { say(label ?: "") }
-        override fun cursorIsLoose(on: Boolean) { if (::cursor.isInitialized) cursor.use(on) }
-        override fun cursorHeld(at: android.graphics.PointF) { blades.cursorAsked = true; blades.update() }
         override fun chapterChanged() { if (::words.isInitialized) { refresh(); words.update() } }
         override fun readingTapped() { drawer.close(); blades.askWidth() }
         override fun speedTapped(p: dev.voidfemme.hone.core.apparatus.ChainPivot) { drawer.close(); blades.askSpeed(p) }

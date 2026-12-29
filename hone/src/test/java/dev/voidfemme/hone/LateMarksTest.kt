@@ -126,34 +126,21 @@ class LateMarksTest : OnScreen() {
         assertEquals(listOf(had[0] + 1, had[1]), listOf(marks("gyp"), marks("nun")))
     }
     /** The cursor stands by the word: the pen still reaches every letter, and the cursor is still the finger's. */
-    @Test fun theCursorLeavesThePenItsWord() = leaves(true)
-    @Test fun soDoesTheApparatusAsTheCursor() = leaves(false)
-    private fun leaves(own: Boolean) {
-        page.set(Trial.CURSOR.key, if (own) "on" else "off")
+    @Test fun theCursorLeavesThePenItsWord()  {
         val e = page.apparatus.engine
         given("gyp nun"); page.caretAtEnd(); idle(800)
-        assertEquals(own, e.mode == Shape.A); assertTrue(page.hasCaret)
+        assertEquals(Shape.A, e.mode); assertTrue(page.hasCaret)
         for (along in listOf(0.1f, 0.5f, 0.7f, 0.9f, 1f)) {
             val b = page.shownWords.last().box
             dot(b.left + along * b.width(), b.top - 0.5f * letter(), 0.12f * letter()); idle(400)
             assertEquals("$along along", listOf(0, 1), words.map { it.minor.size })
-            assertEquals(own, e.mode == Shape.A); assertTrue(page.hasCaret)
+            assertEquals(Shape.A, e.mode); assertTrue(page.hasCaret)
             page.undoLast(); idle(400)
         }
         val b = page.shownWords.last().box
         bar(b.right - 0.3f * letter(), b.centerY(), 0.7f * letter()); idle(400)
         assertEquals("a cross on the last letter", 1, words.last().minor.size)
         page.undoLast(); idle(800); penAway()
-        if (own) return
-        fun drawn() = repeat(60) { picture("late-marks-cursor"); idle(16) }   // its figure moves on as it is drawn
-        drawn()
-        fun red() = e.currentPose().pivot.let { it.x * d to it.y * d }
-        val was = red()
-        finger().down(was).to(onPage(page.shownWords[0].box.right + 2f, page.shownWords[0].box.centerY()), 12).up(); idle(1500)   // and it has settled there
-        assertTrue("a finger moves it: $was ${red()}", was.first - red().first > letter())
-        assertEquals(own, e.mode == Shape.A); assertTrue(page.hasCaret)
-        drawn(); tap(red())   // it takes about a second to turn back
-        wait("a finger's tap to turn it back") { e.mode == Shape.B && !page.hasCaret }
     }
     private val ids = HashMap<String, Long>()
 }

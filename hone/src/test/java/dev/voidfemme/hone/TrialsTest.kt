@@ -35,6 +35,8 @@ abstract class WithInstruments : Drawers() {
         val n = chain.pivots.size; val from = at(key("pivot supply")).let { Vec2(it.first / d, it.second / d) }
         drag(from, at); assertEquals(n + 1, chain.pivots.size); return chain.pivots.last()
     }
+    /** The cursor that stands in [where]: the page, or whichever field is typed in (the shell). */
+    protected fun loose(where: android.view.View) = views().filterIsInstance<LooseCursor>().single { it.parent === where }
     protected val tip get() = engine.kin.tip(engine.currentPose())
     /** The apparatus out on the page, its arrow pulled out by [reach]. */
     protected fun compass(at: Vec2 = Vec2(420f, 600f), reach: Float = 60f) { drag(engine.pivot.value, at); val t = tip; drag(t, t + (t - engine.pivot.value).normalized() * reach); assertTrue(engine.compass) }
@@ -89,12 +91,11 @@ class TrialsTest : WithInstruments() {
 
 
     @Test fun theSignSaysWhatATapDoes() {
-        given("some words"); turnOn(Trial.TAP_SIGN); assertNull(page.trials.nextTap())
-        compass(); assertEquals(Trials.Tap.PULL_IN, page.trials.nextTap()); picture("sign-fold")
+        given("some words"); turnOn(Trial.TAP_SIGN); assertFalse(page.trials.tapPullsIn())
+        compass(); assertTrue(page.trials.tapPullsIn()); picture("sign-fold")
         touch(engine.pivot.value); idle(600); assertEquals(Shape.B, engine.mode)
-        page.set(Trial.CURSOR.key, "on"); assertNull("with a cursor of its own a tap does nothing more", page.trials.nextTap()); page.set(Trial.CURSOR.key, "off")
-        assertEquals(Trials.Tap.CURSOR, page.trials.nextTap()); picture("sign-cursor")
-        touch(engine.pivot.value); idle(800); assertEquals(Shape.CURSOR, engine.mode); assertNull(page.trials.nextTap())
+        assertFalse("nothing out: a tap does nothing", page.trials.tapPullsIn())
+        touch(engine.pivot.value); idle(800); assertEquals(Shape.B, engine.mode)
     }
 
     @Test fun pullThenTurnInOneDrag() {

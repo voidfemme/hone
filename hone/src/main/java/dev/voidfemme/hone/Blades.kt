@@ -229,7 +229,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
 
     private var field: FieldRow? = null
     private fun typed(name: String, get: () -> String, set: (String) -> String?) = BladeKey("", view = {
-        FieldRow(c, name, get, { v -> set(v).also { if (it != null) page.host.say(it) } }).also { ApparatusLayer.keepOwnCursor(it); it.minWidth = Parts.px(c, 104f); it.setPadding(Parts.px(c, 12f), 0, 0, 0); field = it } })
+        FieldRow(c, name, get, { v -> set(v).also { if (it != null) page.host.say(it) } }).also { it.minWidth = Parts.px(c, 104f); it.setPadding(Parts.px(c, 12f), 0, 0, 0); field = it } })
     private fun close() = key("done") { askedNoMore() }
     private fun widthKeys(): List<BladeKey> = listOf(typed("calipers' width", { page.caliperWidth() }, ::setWidth)) +
         LengthUnit.entries.map { u -> val n = u.label; key(n, "read in $n", { page.caliperUnit == u }) { page.caliperUnit = u } } + close()

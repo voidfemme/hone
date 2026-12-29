@@ -124,8 +124,7 @@ class ApparatusEngine {
 
     /**
      * Out of its storage it is always open. A tap on the red dot slides the legs and the arrow in and leaves it
-     * where it stands; the cursor grows back into the open apparatus; and one let go on its way home opens
-     * there. It folds only as it goes into storage. Off (the default), a tap folds it on the page.
+     * where it stands, and one let go on its way home opens there. It folds only as it goes into storage. Off (the default), a tap folds it on the page.
      */
     var staysOpen = false
 
@@ -466,19 +465,6 @@ class ApparatusEngine {
     /** 0 = full apparatus, 1 = text cursor. */
     var cursorT = 0f
         private set
-    /** How long turning into the cursor and back takes, seconds; the host sets them to the drawn cursor's motion. */
-    var enterSeconds = Cfg.CURSOR_SECONDS
-    var leaveSeconds = Cfg.CURSOR_SECONDS
-
-    /** Whether a press is on the cursor as the host draws it (see [CursorFigure]); unset: on the engine's own plain one. */
-    var cursorTouch: ((p: Vec2, device: InputDevice) -> Boolean)? = null
-
-    /** Leaving the cursor: the apparatus it is turning back into, as it is now. */
-    fun outPose(): Pose {
-        val s = entry ?: return currentPose()
-        return keepClear(Pose(pivot.target, s.angle, s.triAngle, s.triExt, s.ext0, s.ext1, unfold.value, opening = unfold.target >= 0.5f))
-    }
-
     private var cursorDir = 0           // +1 entering, -1 leaving, 0 resting
     private var cursorFrom = Mode.B
     private var entry: Pose? = null
@@ -534,9 +520,8 @@ class ApparatusEngine {
         }
         val e = entry ?: s
         // it folds as it grows: back to State A, in the middle of the page or (hosts without room for it there) its storage
-        val opens = staysOpen && park
-        unfold.target = if (opens) 1f else 0f
-        val dest = to ?: if (parkOnPage) pageCentre(if (opens) 1f else 0f) else bounds?.let { homePosition(it) }
+        unfold.target = 0f
+        val dest = to ?: if (parkOnPage) pageCentre() else bounds?.let { homePosition(it) }
         parkAfterCursor = park
         if (!parkAfterCursor) scale.target = 1f
         pivot.target = dest ?: clampTranslation(pivot.target, e.copy(pivot = pivot.target))
@@ -549,17 +534,14 @@ class ApparatusEngine {
     private fun finishLeavingCursor() {
         entry = null
         restoring?.let { restoring = null; settleAt(it); return }
-        if (parkAfterCursor) {
-            parkAfterCursor = false
-            if (!staysOpen) { mode = Mode.A; unfold.target = 0f; return }
-        }
+        if (parkAfterCursor) { parkAfterCursor = false; mode = Mode.A; unfold.target = 0f; return }
         mode = Mode.B
         evaluateState()      // storage square -> fold to A, otherwise B or B.1 by bar length
     }
 
     private fun stepCursor(dt: Float) {
         if (cursorDir == 0) return
-        cursorT += cursorDir * dt / (if (cursorDir > 0) enterSeconds else leaveSeconds)
+        cursorT += cursorDir * dt / Cfg.CURSOR_SECONDS
         if (cursorT >= 1f) { cursorT = 1f; cursorDir = 0 }
         else if (cursorT <= 0f) { cursorT = 0f; cursorDir = 0; finishLeavingCursor() }
     }
@@ -1236,7 +1218,7 @@ class ApparatusEngine {
      * on a bar falls through to the page.
      */
     fun hitTest(p: Vec2, device: InputDevice = InputDevice.TOUCH, lines: Boolean = true): DragTarget? {
-        if (mode == Mode.CURSOR) return if (cursorTouch?.invoke(p, device) ?: hitCursor(p)) DragTarget.PIVOT else null
+        if (mode == Mode.CURSOR) return if (hitCursor(p)) DragTarget.PIVOT else null
         val pose = currentPose()
         val slop = Cfg.HIT_SLOP
         if (p.distanceTo(pose.pivot) <= kin.pivotRadius(pose) + slop) return DragTarget.PIVOT

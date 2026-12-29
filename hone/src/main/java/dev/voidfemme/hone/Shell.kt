@@ -37,15 +37,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     private lateinit var guide: Guide
     private var lows: List<Low> = emptyList()
     private lateinit var words: FigureWords
-
-    /**
-     * The drawer covers the instrument, except while the apparatus is the cursor in one of the
-     * drawer's own fields: then it stands over it. Touches go the way things are drawn.
-     */
-    override fun getChildDrawingOrder(count: Int, i: Int): Int {
-        val a = if (page.apparatus.field == null) return i else indexOfChild(page.apparatus)
-        return if (i < a) i else if (i == count - 1) a else i + 1
-    }
+    private lateinit var cursor: View
 
     /** The keyboard's height over the bottom of the screen. */
     var keyboard = 0
@@ -62,8 +54,8 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     init { setWillNotDraw(false); clipChildren = false }
 
     /** Puts everything on, back to front. */
-    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View, guide: Guide, words: FigureWords, lows: List<Low>) {
-        this.blade = blade; this.typist = typist; this.guide = guide; this.words = words; this.lows = lows
+    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View, guide: Guide, words: FigureWords, lows: List<Low>, cursor: View) {
+        this.cursor = cursor; this.blade = blade; this.typist = typist; this.guide = guide; this.words = words; this.lows = lows
         addView(typist)
         addView(page.surface)
         addView(strip)
@@ -74,7 +66,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         addView(page.pivots); addView(page.apparatus)
         addView(blade)
         this.drawer = drawer; addView(drawer)
-        isChildrenDrawingOrderEnabled = true
+        addView(cursor)   // the cursor of whichever text field is typed in, over them all
     }
 
     fun setInsets(l: Int, t: Int, r: Int, b: Int) {
@@ -131,7 +123,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         put(blade, pageL + rule, top, pageR - rule, low); put(typist, pageL + rule, top, pageL + rule + 1, top + 1)
         put(guide, pageL + rule, top, pageR - rule, low); for (x in lows) { x.covered = drawer.covered; put(x, pageL + rule, top, pageR - rule, low) }
         put(words, 0, 0, w, h)
-        put(page.pivots, 0, 0, w, h); put(page.apparatus, 0, 0, w, h)
+        put(page.pivots, 0, 0, w, h); put(page.apparatus, 0, 0, w, h); put(cursor, 0, 0, w, h)
     }
 
     override fun onDraw(c: Canvas) {

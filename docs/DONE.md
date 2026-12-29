@@ -64,7 +64,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Cursor position: move by a word, or by a character in typed text | the cursor's blade: back, on; arrow keys; tap | `TextTest.theBladeForTheCursor` |
 | Add an empty line above or below a line of writing, or take one away | the cursor's blade, lines | `TextTest.theBladeForTheCursor` |
 | Type with a keyboard | the cursor's blade, or text: type; a real keyboard just types | `TextTest.typing` |
-| Apparatus: a text cursor that places, moves and stretches with the text | tap between words; drag it | `PageTouchTest.aFingerPutsTheCursorSelectsAndMoves`, `LateMarksTest.theCursorLeavesThePenItsWord` |
+| A text cursor that places, moves and stretches with the text. It is its own object, never the apparatus | tap between words; drag it | `PageTouchTest.aFingerPutsTheCursorSelectsAndMoves`, `LateMarksTest.theCursorLeavesThePenItsWord` |
 | Apparatus: a caliper reading in px, mm, cm or in, and a typed exact width | tap the reading; tools, **width** | `ToolsTest.aWidthIsTyped` |
 | Apparatus: arcs, circles, ruled lines, resizing, parking and folding away | the instrument itself; tools, **fold away** | `ToolsTest.foldAwayAndSnapping` |
 | Pivots: chained curves, gears with typed speeds, string ellipse | the instrument itself; tap a number to type its speed | `ToolsTest.aPivotsSpeedIsTyped` |
@@ -156,7 +156,8 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | Bring in the documents, letters and words of another Hone, from a copy of its files; again later, for what is new | settings, machine: bring in | `BringInTest` |
 | The page goes back when a hand moved it, stops coasting when the pen comes near, and takes a longer drag just after writing | nothing to do | `StillTest` |
 | The apparatus is never folded out of its tray; a tap on the red dot slides its legs and arrow in | tap the red dot | `OpenTest` |
-| The cursor as picked, in fields too; the pen carries it from right on it, and the plumb line's foot sizes the letters | | `OpenTest`, `CursorTest` |
+| The apparatus and the cursor are separate, everywhere: a text field has the cursor itself, and the apparatus stays as it stands | type in any field; drag the cursor, pull an end of what is selected, tap it for paste | `FieldCursorTest` |
+| The cursor as picked: under the line in handwriting, a plumb line in typed text, longer but no thicker by a drawing; the pen carries it from right on it, and the plumb line's foot sizes the letters | drag it, tap it for its keys | `CursorTest`, `CursorHandTest`, `CursorFigureTest`, `OpenTest` |
 | Switches show both choices, the current one filled | | `TrialsTest` (picture `trials-drawer`) |
 
 ## Experiments, each with a switch, on to begin with except the tap sign
@@ -164,7 +165,7 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 |---|---|---|
 | Read any line of construction, keep it without ink, or ink it exactly | tools, width, experiments: read construction; then tap a line | `ReadTest`, `ReadLargeTest`, `LocusTest` |
 | A pulled arrow clicks where its circle equals another, half of it or double | click at matching reaches | `TrialsTest.reachesMatch`, `FeelsTest` |
-| A sign beside the red dot: a box when a tap slides its parts in, a cursor when a tap makes it one | show what a tap does | `TrialsTest.theSignSaysWhatATapDoes` |
+| A sign beside the red dot while a tap slides its parts in | show what a tap does | `TrialsTest.theSignSaysWhatATapDoes` |
 | Pulling the arrow turns into turning it, or back, without letting go | pull and turn in one drag | `TrialsTest.pullThenTurnInOneDrag`, `FeelsTest` |
 | Undo and redo go over the instruments' moves too, in the order it all happened | undo the instruments too | `UndoTest` |
 | A chain folds into one pivot, is kept on the rail, named, pulled out again, linked like any pivot, and opened | fold a chain into one pivot; hold its last tip on its first dot | `FoldTest`, `FoldLargeTest`, `MachineTest` |
@@ -173,7 +174,6 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | Several arms from one dot, all drawing at once; the upper one comes off when it is pulled | several arms from one dot; carry a dot onto a linked dot | `BranchTest`, `LinkageTest` |
 | Two tips on one dot: rods that keep their lengths and stop where they can go no further | two tips on one dot; pull a moving dot or tip with the pen, tap a dot to fix or free its arrow | `BranchTest.rods`, `LinkageTest` (four-bar, Peaucellier's straight line) |
 | A pivot's tip clicks onto ink, a construction line or a chain's curve, and the pen goes on along it | every line is a rail; pull the tip to where its circle touches the line | `CurvesTest`, `TrackTest` |
-| The cursor is its own and the apparatus stays out: under the line in handwriting, a plumb line in typed text, longer but no thicker by a drawing | a cursor of its own; drag it, tap it for its keys | `CursorTest`, `CursorHandTest`, `CursorFigureTest` |
 | All of them on at once | every switch | `TrialsTest.everythingOnTogether` |
 | Clicks every 15 degrees at every reach, stronger at 30, 45, 60 and 90 | the same clicks at every reach | `TrialsTest.theSameClicksAtEveryReach`, `FeelsTest` |
 
@@ -183,7 +183,7 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 
 ## Fixed: late dots and crosses
 - A dot put over a word already on the page joins it from as high as an i's dot goes (1.4 letters; it was 0.4, so most became items of their own). Tested by pen in `LateMarksTest`: heights, writing sizes, a whole line marked afterwards, and between two lines.
-- While the text cursor stands by a word, the pen over that word writes on it; a finger still moves and taps the cursor. Done through the layer's own `penIsPivots` question, so `ApparatusLayer.kt` is as it was. Drag the cursor with a finger there: a pen that starts over a word writes.
+- While the text cursor stands by a word, the pen over that word writes on it; a finger still moves and taps the cursor.
 
 ## Fixed: two samples that are the same
 - Deleting, moving or merging one letter or word sample also took away any other exactly like it, and putting it back returned only one. Each is now taken by itself (`EqualSamplesTest`).
@@ -200,4 +200,3 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 
 ## Fixed: tables drawn row by row
 - Rows drawn first and columns after went in as separate drawings, and the lines jumped to the end of the text. Lines drawn with **draw** now stay where they were drawn, and a line that makes a table with loose ones already there gathers them, however long the pause (`InsertTest.linesDrawnSlowlyInAnyOrderStillMakeOneTable`).
-- A caliper width typed while the apparatus was a text cursor did nothing. It is put away first, then opens (`ToolsTest.aWidthIsTyped`).

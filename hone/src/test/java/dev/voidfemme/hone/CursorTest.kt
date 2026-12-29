@@ -13,16 +13,14 @@ import org.robolectric.annotation.Config
 import kotlin.math.abs
 import dev.voidfemme.hone.core.apparatus.Mode as Shape
 
-/** The cursor of its own, by touch. */
+/** The cursor in the page's writing, by touch. */
 open class CursorTest : WithInstruments() {
     private var kept: LooseCursor? = null
-    protected val own get() = kept ?: views().filterIsInstance<LooseCursor>().single().also { kept = it }
+    protected val own get() = kept ?: loose(page.surface).also { kept = it }
     protected fun put(w: String) { val b = page.shownWords.first { it.info?.text == w }.box; tap(onPage(b.right + 4, b.centerY())); idle(1200) }
 
-    @Test fun offTheApparatusIsTheCursor() { given("alpha beta gamma"); put("alpha"); assertEquals(Shape.CURSOR, engine.mode); assertNull(page.looseCaret()) }
-
     @Test fun theApparatusStaysAndTheCursorIsItsOwn() {
-        turnOn(Trial.CURSOR); given("alpha beta gamma"); compass(Vec2(420f, 800f)); val at = engine.pivot.value
+        given("alpha beta gamma"); compass(Vec2(420f, 800f)); val at = engine.pivot.value
         put("alpha"); assertFalse(engine.mode == Shape.CURSOR); near(at, engine.pivot.value, 0.01f); val c = page.cursor!!
         assertEquals(CursorLook.PLUMB, own.look); assertEquals(c.left, own.shown!!.bar0.x * d, 0.5f); picture("cursor-own")
         // carried by its circle to another word, the circle first
@@ -38,17 +36,12 @@ open class CursorTest : WithInstruments() {
     private fun blades() = views().filterIsInstance<Blade>().first()
 
     @Test fun byADrawingItStaysThin() {
-        turnOn(Trial.CURSOR); given("alpha"); press("draw"); idle(100)
+        given("alpha"); press("draw"); idle(100)
         val e = pen().down(px(Vec2(260f, 160f))); for (i in 1..40) e.move(0 to px(Vec2(260f + 3 * i, 160f + 5 * i))); e.up(); penAway(); wait("the drawing") { figures.size == 1 && !page.waiting }; idle(1200)
 put("alpha"); val a = own.shown!!; val t = page.looseLine()!!.tall
         page.inLine(figures.single(), true); idle(1500); put("alpha")
         repeat(3) { if (page.looseLine()!!.tall == 0f) { press("cursor on"); idle(700) } }; picture("cursor-drawing"); val b = own.shown!!
         assertEquals(0f, t, 0f); assertTrue("longer", b.bar0.h > a.bar0.h * 1.5f); assertEquals("no thicker", a.bar0.w, b.bar0.w, 0.01f); assertEquals(a.dot0.w, b.dot0.w, 0.01f); assertEquals(CursorLook.PLUMB, own.look)
-    }
-
-    @Test fun offAgainTheApparatusIsTheCursor() {
-        turnOn(Trial.CURSOR); given("alpha beta"); put("alpha"); assertNotNull(own.shown); press("tools"); idle(200); press("width"); idle(200); pressIn(Trial.CURSOR.label); press("tools"); idle(1200)
-        assertEquals(Shape.CURSOR, engine.mode); assertNull(own.shown)
     }
 }
 
@@ -56,10 +49,10 @@ put("alpha"); val a = own.shown!!; val t = page.looseLine()!!.tall
 @Config(qualifiers = OnScreen.SIDEWAYS)
 class CursorHandTest : WithInstruments() {
     @Test fun underHandwriting() {
-        turnOn(Trial.CURSOR); page.setNight(true)
+        page.setNight(true)
         for (k in 0..2) { val x = 420f + k * 90; val e = pen().down(px(Vec2(x, 200f))); for (i in 1..30) e.move(0 to px(Vec2(x + i * 1.6f, 200f + (if (i / 5 % 2 == 0) -1 else 1) * (i % 5) * 3f))); e.up() }
         penAway(); wait("the words") { page.shownWords.isNotEmpty() && !page.waiting }; idle(1500)
-        val b = page.shownWords.first().box; tap(onPage(b.right + 4, b.centerY())); idle(1200); val own = views().filterIsInstance<LooseCursor>().single(); picture("cursor-under")
+        val b = page.shownWords.first().box; tap(onPage(b.right + 4, b.centerY())); idle(1200); val own = loose(page.surface); picture("cursor-under")
         assertEquals(CursorLook.UNDER, own.look); assertTrue("beneath the line", own.shown!!.let { q -> q.dot0.y * d > page.looseLine()!!.box.bottom && q.bar0.y * d > page.looseLine()!!.box.bottom }); assertTrue(abs(own.shown!!.tri0.x * d - page.cursor!!.left) < 1f)
     }
 }

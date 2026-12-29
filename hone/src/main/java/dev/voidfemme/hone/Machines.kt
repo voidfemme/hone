@@ -178,7 +178,7 @@ class MachineKeys(private val page: HonePage, private val tick: () -> Unit, priv
     private fun key(word: String, name: String = word, lit: () -> Boolean = { false }, act: () -> Unit) = BladeKey(word, view = { WordKey(c, word, name, lit) { act(); changed() } })
     private fun name(what: String, get: () -> String, set: (String) -> Unit) = BladeKey("", view = {
         FieldRow(c, what, get, { v -> val n = v.trim().take(24); if (n.isEmpty()) "It needs a name.".also { page.host.say(it) } else { set(n); changed(); null } })
-            .also { ApparatusLayer.keepOwnCursor(it); it.minWidth = Parts.px(c, 104f); it.setPadding(Parts.px(c, 12f), 0, 0, 0) } })
+            .also { it.minWidth = Parts.px(c, 104f); it.setPadding(Parts.px(c, 12f), 0, 0, 0) } })
 
     fun placed(p: ChainPivot): List<BladeKey> {
         val out = arrayListOf(name("this pivot's name", { p.machine?.name.orEmpty() }) { n ->

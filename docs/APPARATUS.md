@@ -4,6 +4,8 @@ What they are, what they do, and every state they can be in. This is a descripti
 
 Distances are in dp. "Finger" means finger or mouse unless said otherwise.
 
+> **In Hone Next the apparatus is never the text cursor.** `HonePage` sets `instrumentOnly`, and the cursor is `LooseCursor`. Everything below about cursor mode (CURSOR) describes what the layer can still do by itself, which the recordings check. With `staysOpen` on, a tap on the red dot only slides the legs and the arrow in.
+
 ## The apparatus
 
 One drawing instrument that is also the text cursor. Parts:

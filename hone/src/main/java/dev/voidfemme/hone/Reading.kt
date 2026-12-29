@@ -153,6 +153,6 @@ class ReadKeys(private val page: HonePage, private val changed: () -> Unit) {
         val round = page.readKept()?.locus is Locus.Circle; val name = if (round) "radius" else "length"
         fun now() = when (val l = page.read()?.locus) { is Locus.Circle -> measures.length(l.r.toDouble()); is Locus.Line -> measures.length(l.length); else -> "" }
         return listOf(Parts.note(c, if (round) "Its radius, such as 3 cm. The middle stays." else "Its length, such as 5 cm. The end it began at stays."),
-            FieldRow(c, "its $name", ::now, { v -> if (page.resizeRead(v)) { changed(); null } else "A $name is a number, with px, mm, cm or in after it.".also { page.host.say(it) } }).also { ApparatusLayer.keepOwnCursor(it) })
+            FieldRow(c, "its $name", ::now, { v -> if (page.resizeRead(v)) { changed(); null } else "A $name is a number, with px, mm, cm or in after it.".also { page.host.say(it) } }))
     }
 }

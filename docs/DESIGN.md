@@ -123,7 +123,7 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Feature | Where, and how |
 |---|---|
 | Apparatus: a caliper reading in px, mm, cm or in, and a typed exact width | tap the reading, a field opens beside it; also tools, quick: width |
-| Apparatus: a text cursor form that places, moves and stretches with the text (stays exactly as it is) | tap its red dot |
+| A text cursor that places, moves and stretches with the text (its own object, not the apparatus) | tap between words, or in a text field |
 | Apparatus: arcs, circles, ruled lines, resizing, parking and folding away (stays exactly as it is) | drag it from its home at the top of the rail; tools, quick: fold away |
 | Pivots: chained curves, gears with typed speeds, string ellipse (stay exactly as they are) | drag from the supply under the apparatus; tap a number to type a speed |
 | Practice lessons for the apparatus and pivots | tools, quick: lessons |

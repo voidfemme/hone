@@ -24,7 +24,7 @@ import kotlin.math.abs
 /** The experiments with the instruments. Each has a switch in tools, width, and is on to begin with unless it says not ([starts]). */
 enum class Trial(val key: String, val label: String, val does: String, val starts: Boolean = true) {
     MATCH("match-reaches", "click at matching reaches", "while an arrow is pulled it clicks where its circle is as large as another, half of it or double"),
-    TAP_SIGN("tap-sign", "show what a tap does", "a small sign beside the red dot: a box when a tap slides its legs and arrow in, a cursor when a tap makes it the cursor", false),
+    TAP_SIGN("tap-sign", "show what a tap does", "a small sign beside the red dot, while a tap slides its legs and arrow in", false),
     CHANGE("change-mid-drag", "pull and turn in one drag", "a clear change of direction changes pulling the arrow to turning it, or back, without letting go"),
     EVEN("even-clicks", "the same clicks at every reach", "turning the arrow clicks every 15 degrees however far out it is, stronger at 30, 45, 60 and 90; needs snapping"),
     FOLD("fold-chains", "fold a chain into one pivot", "hold a chain's last tip on its first dot: it folds into one pivot that draws the whole curve, and is kept on the rail to pull out again; tap its name for its keys"),
@@ -33,7 +33,6 @@ enum class Trial(val key: String, val label: String, val does: String, val start
     RACK("racks", "straight tracks turn pivots", "the apparatus's tip between two walls rolls the pivot it touches: cycloids and waves; a pivot's tip on the apparatus's red dot is drawn out into a spiral"),
     BRANCH("branches", "several arms from one dot", "carry a pivot's dot onto a dot that has a tip on it: one lead drives both, and every free tip draws at once"),
     LINK("linkages", "two tips on one dot", "the arms round that dot become rods of fixed length, as in a four-bar linkage: pull any moving dot or tip with the pen; tap a dot to fix or free its arrow"),
-    CURSOR("own-cursor", "a cursor of its own", "the apparatus stays an instrument; the place in the writing has its own cursor: under the line in handwriting, a plumb line in typed text, longer but no thicker by a drawing. Drag it to carry it, tap it for its keys"),
     UNDO("undo-instruments", "undo the instruments too", "undo and redo also take back what your hands did with the apparatus and the pivots, in the order it all happened"),
 }
 
@@ -57,7 +56,6 @@ class Trials(private val page: HonePage) {
         val match = if (on(Trial.MATCH) && prefs.snapping) chain.reachMatch ?: ReachMatch(::circles) { page.feel?.cue(Cue(CueKind.RATIO, listOf(it))) } else null
         chain.reachMatch = match; engine.reachMatch = match
         page.apparatus.over = if (on(Trial.TAP_SIGN)) ::drawTapSign else null
-        page.looseCursor = on(Trial.CURSOR); page.host.cursorIsLoose(on(Trial.CURSOR))
         chain.tracks = if (on(Trial.CURVES)) chain.tracks ?: Curves(page) else null
         chain.racks = on(Trial.RACK); chain.branches = on(Trial.BRANCH); chain.linkages = on(Trial.LINK)
         val folds = on(Trial.FOLD) || on(Trial.INK)
@@ -89,7 +87,7 @@ class Trials(private val page: HonePage) {
     /** The hands are off: where everything stands is where undo comes back to. */
     fun note() {
         val m = moves ?: return
-        if (engine.isHeld || page.pivots.inHand || engine.mode == Mode.CURSOR || engine.bounds == null) return
+        if (engine.isHeld || page.pivots.inHand || engine.bounds == null) return
         // the apparatus's own line comes a moment after the pen lifts, and belongs to the same move
         if (!engine.atRest() && !resting) return
         resting = true
@@ -143,17 +141,11 @@ class Trials(private val page: HonePage) {
         for ((c, a, b) in chain.braces()) { val p = c + Vec2.fromAngle(a) * 18f; val q = c + Vec2.fromAngle(b) * 18f; canvas.drawLine(p.x, p.y, q.x, q.y, hair) }
     }
 
-    /** What the next tap on the red dot does; null: nothing. */
-    enum class Tap { PULL_IN, CURSOR }
-    fun nextTap(): Tap? = when {
-        engine.isHeld || engine.mode == Mode.CURSOR || engine.mode == Mode.A -> null
-        engine.deployed -> Tap.PULL_IN
-        page.looseCursor -> null
-        else -> Tap.CURSOR
-    }
+    /** Whether the next tap on the red dot does something: it slides the legs and the arrow in. */
+    fun tapPullsIn() = !engine.isHeld && engine.mode != Mode.A && engine.deployed
 
     private fun drawTapSign(canvas: Canvas) {
-        val tap = nextTap() ?: return
+        if (!tapPullsIn()) return
         val pose = engine.currentPose()
         // in the widest gap between the parts, so it covers none of them
         val busy = listOf(pose.triAngle, pose.angle, pose.angle + PI.toFloat())
@@ -161,13 +153,7 @@ class Trials(private val page: HonePage) {
         val at = pose.pivot + Vec2.fromAngle(a) * (engine.kin.pivotRadius(pose) + 14f)
         hair.color = HexColor.withAlpha(Ui.theme.text, 0xff); fill.color = hair.color; hair.strokeWidth = 1.5f
         canvas.save(); canvas.translate(at.x, at.y)
-        when (tap) {
-            Tap.PULL_IN -> { canvas.drawRect(-5f, -5f, 5f, 5f, hair); canvas.drawRect(-1.5f, -1.5f, 1.5f, 1.5f, fill) }
-            Tap.CURSOR -> {
-                canvas.drawRect(-1f, -7f, 1f, 3f, fill)
-                path.rewind(); path.moveTo(0f, 7f); path.lineTo(-3.5f, 3f); path.lineTo(3.5f, 3f); path.close(); canvas.drawPath(path, fill)
-            }
-        }
+        canvas.drawRect(-5f, -5f, 5f, 5f, hair); canvas.drawRect(-1.5f, -1.5f, 1.5f, 1.5f, fill)
         canvas.restore()
     }
 }

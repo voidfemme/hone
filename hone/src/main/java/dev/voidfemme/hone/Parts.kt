@@ -285,7 +285,8 @@ open class FieldRow(context: Context, name: String, private val get: () -> Strin
     /** What is typed goes in; something that can't be is put back as it was (the reason is said). */
     private fun putIn() { if (keeps) return; if (text.toString() != get()) set(text.toString().trim()); setText(get()) }
 
-    private fun finish() {
+    /** Done with: it goes in, and the keyboard goes down. */
+    fun finish() {
         putIn()
         context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         clearFocus()

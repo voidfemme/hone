@@ -204,15 +204,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         fun foldedTapped() {}
         /** The calipers' reading tapped. */
         fun readingTapped() {}
-        /** The cursor held still at [at] (the page's px). */
-        fun cursorHeld(at: PointF) {}
-        /** The cursor is its own, or the apparatus again. */
-        fun cursorIsLoose(on: Boolean) {}
         /** The number of a linked pivot tapped ([HonePage.setSpeed] sets it). */
         fun speedTapped(p: ChainPivot) {}
-        /** The cursor in a text field held or pulled taller: the field's new text size, px. */
+        /** The cursor in a text field pulled taller by its foot: the field's new text size, px. */
         fun fieldTextSize(field: EditText, px: Float) {}
-        /** Whether the apparatus may be the page's cursor now (not while something covers the page). */
+        /** Whether the page may show its cursor now (not while something covers the page). */
         fun cursorAllowed(): Boolean = true
         /** A placed control that isn't bound to anything was tapped. */
         fun unboundTapped(control: Long) {}
@@ -337,7 +333,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private val busy = Busy { host.busy(it) }
     /** The page: paper, ink, words and placed controls. Views added on top of its children sit over the page. */
     val surface: PalmGuard
-    /** The Hone apparatus: folded in storage, the instrument on the page, or the cursor. As large as the window. */
+    /** The Hone apparatus: folded in storage, or the instrument on the page. As large as the window. */
     lateinit var apparatus: ApparatusLayer
         private set
     /** The chained pivots. As large as the window, just under the apparatus. */
@@ -362,7 +358,6 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Something shown outside the page may have changed. */
     private fun stateChanged() {
-        syncCursor()
         if (::apparatus.isInitialized) apparatus.invalidate()   // the calipers' guides are for what's selected
         host.changed()
     }
@@ -420,8 +415,6 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         apparatus.engine.caliperSnap = prefs.caliperSnapDp
         apparatus.engine.snapping = prefs.snapping
         apparatus.wake()   // the red points it goes through come or go
-        apparatus.cursorMinDp = prefs.cursorMinDp
-        apparatus.blink = prefs.cursorBlink
         apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
         if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth; pivots.chain.ringClicks = prefs.snapping; trials.apply() }
         feel?.let { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
@@ -664,11 +657,6 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     // the apparatus and the pivots on the page
     // ======================================================================
 
-    /** The apparatus follows the caret: when there is one it's the cursor, when it goes the apparatus goes home. */
-    private fun syncCursor() {
-        if (::apparatus.isInitialized) apparatus.caretChanged(caret != null && !looseCursor)
-    }
-
     /** Where [v] is inside the apparatus layer, px. */
     private fun rectIn(v: View): RectF {
         val a = IntArray(2); v.getLocationInWindow(a)
@@ -723,21 +711,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (next != wordLayer.selected) wordLayer.selected = next
     }
 
-    // ---------- a cursor of its own (an experiment: [Trial.CURSOR]) ----------
+    // ---------- the cursor, which is never the apparatus ([LooseCursor] draws it) ----------
 
-    /** The apparatus stays an instrument, and [LooseCursor] marks the place instead. */
-    internal var looseCursor = false
-        set(on) { if (field == on) return; field = on; syncCursor() }
     /** The caret's line for the cursor, the page's px: [box] as tall as the text (left = right = the caret), [tall] to the top of a drawing right beside it (0: none), [typed] or handwriting. */
-    internal class CaretLine(val box: RectF, val tall: Float, val typed: Boolean) { override fun equals(other: Any?) = other is CaretLine && other.box == box && other.tall == tall && other.typed == typed; override fun hashCode() = box.hashCode() }
+    class CaretLine(val box: RectF, val tall: Float, val typed: Boolean) { override fun equals(other: Any?) = other is CaretLine && other.box == box && other.tall == tall && other.typed == typed; override fun hashCode() = box.hashCode() }
     /** The two ends of the selected text, each the height of its line; an end out of sight is null. */
-    internal data class LooseEnds(val start: RectF?, val end: RectF?, val typed: Boolean)
+    data class LooseEnds(val start: RectF?, val end: RectF?, val typed: Boolean)
 
     internal fun looseLine(): CaretLine? {
-        if (!looseCursor || !host.cursorAllowed()) return null
-        return cursorLine()
-    }
-    private fun cursorLine(): CaretLine? {
+        if (!host.cursorAllowed()) return null
         val at = wordLayer.caret ?: return null; val flow = lastFlow ?: return null
         return caretLineAt(flow, at) ?: CaretLine(lineRound(at.bottom, docXf(), textSpot() != null).apply { left = at.left; right = at.left }, 0f, textSpot() != null)
     }
@@ -777,10 +759,6 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     internal fun looseEnds(): LooseEnds? {
-        if (!looseCursor) return null
-        return textEnds()
-    }
-    private fun textEnds(): LooseEnds? {
         if (selectionEnds() == null) return null
         val flow = lastFlow ?: return null
         val picked = inReadingOrder().filter { it.key in wordLayer.selected }
@@ -793,47 +771,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
     internal fun pullSelection(start: Boolean, at: android.graphics.PointF, done: Boolean) = dragSelectionEnd(start, at, done)
 
-    /** From the apparatus layer's px to the page's (the word layer's). */
-    private fun toPage(p: android.graphics.PointF): android.graphics.PointF {
-        val r = rectIn(wordLayer)
-        return android.graphics.PointF(p.x - r.left, p.y - r.top)
-    }
-
     private fun apparatusLayer() = ApparatusLayer(activity).apply {
         pageRect = { if (wordLayer.width > 0) rectIn(wordLayer) else null }
         storageRect = { host.storage()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
-        caretRect = {
-            if (!host.cursorAllowed() || looseCursor) null else cursorLine()?.box?.let { c ->
-                val r = rectIn(wordLayer)
-                RectF(c.left + r.left, c.top + r.top, c.left + r.left, c.bottom + r.top)
-            }
-        }
-        caretTall = { if (looseCursor) 0f else cursorLine()?.tall ?: 0f }
-        caretTyped = { looseCursor || cursorLine()?.typed == true }
-        figured = true
+        instrumentOnly = true
         engine.staysOpen = true
-        onCursorOn = { at ->
-            val p = toPage(at)
-            if (caret == null) {
-                if (p.y >= 0 && p.y <= wordLayer.height) dropCaret(p.x, p.y, true) else caretAtEnd()
-            }
-            if (caret == null) say("Nothing to put the cursor in yet: write something first")
-        }
-        onCursorOff = { removeCaret() }
-        onCursorHome = { removeCaret() }
-        onCursorDrag = { at, done -> val p = toPage(at); if (p.y >= 0 || done) dropCaret(p.x, p.y, done) }
-        onCursorHold = { at -> host.cursorHeld(toPage(at)) }
-        onCursorStretch = { ratio, done -> stretchCursor(ratio, done) }
-        pageSelection = {
-            textEnds()?.let { e ->
-                val r = rectIn(wordLayer)
-                fun here(b: RectF?) = b?.let { RectF(it).apply { offset(r.left, r.top) } }
-                ApparatusLayer.SelectionEnds(here(e.start), here(e.end), e.typed)
-            }
-        }
-        onSelectionDrag = { start, at, done -> dragSelectionEnd(start, toPage(at), done) }
-        hostCursor = { host.cursorAllowed() && !looseCursor }
-        onFieldTextSize = { f, px -> host.fieldTextSize(f, px) }
+        hostCursor = { false }
         onInk = { pts -> apparatusStroke(pts) }
         snapLines = { at, r -> compassSnap(at, r) }
         engine.caliperTargets = { caliperTargets() }
@@ -866,7 +809,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             pivots.chain.racks && apparatus.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.D && apparatus.engine.isHeld }
         // the pen on the circle of an apparatus that leads gears turns them, rather than its own arrow
         // the pen is the pivots' there, or, on the cursor, the word's it stands by
-        apparatus.penIsPivots = { at -> leadsUnder(at) || marksWord(at) }
+        apparatus.penIsPivots = { at -> leadsUnder(at) }
         onLines = { parts -> apparatusLines(parts) }
         onNumberTap = { p -> host.speedTapped(p) }
         onRide = { path -> practice?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.Ride(path)); followChapter() }
@@ -1307,18 +1250,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun setCaliperWidth(text: String): Boolean {
         val l = Calipers.parse(text, caliperUnit) ?: return false
         caliperUnit = l.unit
-        if (apparatus.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.CURSOR) {
-            // it is the cursor just now, here or in a field: it is put away first, and opens once it is
-            removeCaret(); apparatus.foldAway()
-            widthTries = 60; handler.post(object : Runnable { override fun run() {
-                if (apparatus.engine.mode != dev.voidfemme.hone.core.apparatus.Mode.CURSOR) { openCalipers(l); host.changed() }
-                else if (widthTries-- > 0) handler.postDelayed(this, 32)
-            } })
-        } else openCalipers(l)
+        openCalipers(l)
         return true
     }
-    private var widthTries = 0
-
     private fun openCalipers(l: Calipers.Length) {
         val want = Calipers.toPx(l, mmPerPx()).toFloat()
         val got = apparatus.setCaliperWidth(want)
@@ -1681,7 +1615,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** A selection being dragged, drawn on the canvas where it is now. */
     private var dragging: List<InkStroke> = emptyList()
     private var displayPosted = false
-    /** The scroll the apparatus last saw, so the cursor jumps (not slides) when the page scrolls. */
+    /** The scroll the apparatus last saw, so its guides go along when the page scrolls. */
     private var apparatusScroll = 0f
     private var apparatusAcross = 0f
 
@@ -1720,8 +1654,6 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             // undone, erased or moved: a chapter reads what is on the page now
             if (chapter != null) handler.post { followChapter() }
         }
-        // a cursor carried across from the last document lands once this one is in (not its empty stand-in while it loads)
-        if (loading == null) cursorAcross?.let { at -> cursorAcross = null; handler.post { landCursorAcross(at) } }
         // a drawing or picture that lands in the flow (old documents, pasted, pictures) is pinned where it is shown,
         // every time the page is shown, so it never moves with the text; only "In the line" ones stay in it
         if (loading == null && l.doc === doc && doc.meta.page == null) {
@@ -1817,7 +1749,6 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         wordLayer.words = Perf.part("overlay") { if (dx == 0f && dy == 0f) l.words else l.words.map { it.shifted(dx, dy) } }
         wordLayer.caret = lastFlow?.let { caretRect(it) }
         if (::apparatus.isInitialized) {
-            apparatus.caretChanged(caret != null && !looseCursor)   // however the caret came or went
             // the calipers' guides lie on the selected ink, so they go where it goes
             if (wordLayer.selected.isNotEmpty() && (scroll != apparatusScroll || across != apparatusAcross || prevLaid !== l)) apparatus.invalidate()
             if (scroll != apparatusScroll || across != apparatusAcross) { apparatusScroll = scroll; apparatusAcross = across; apparatus.pageScrolled() }
@@ -2818,21 +2749,6 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         edit { doc = doc.update(w.id) { withAdded(it as DocWord, listOf(added)) } }
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
         return true
-    }
-
-    /**
-     * Whether the pen at [at] (the apparatus layer's px), while the apparatus is the cursor, is over
-     * a word where its dots and crosses go: then it writes, and the cursor is left to the finger.
-     * A little past the last letter too, since a dot leans with the writing.
-     */
-    private fun marksWord(at: android.graphics.PointF): Boolean {
-        if (mode != Mode.PEN || apparatus.field != null || apparatus.engine.mode != dev.voidfemme.hone.core.apparatus.Mode.CURSOR) return false
-        val p = toPage(at)
-        val X = docXf().toDouble()
-        return touchFlow?.placed.orEmpty().any { w ->
-            val wx = X * (doc.wordByKey(w.key) ?: return@any false).size
-            p.x in w.box.minX..(w.box.maxX + 0.3 * wx) && p.y in (w.box.minY - 1.4 * wx)..(w.box.maxY + 0.4 * wx)
-        }
     }
 
     /**
@@ -5349,27 +5265,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun openDoc(id: String) {
         commitPending()
         save(); recordHistory()
-        // another document doesn't put the apparatus away. Out on the page it simply stays
-        // (so do the pivots); as the page's cursor it stays out and lands in the new document, at the same spot
-        if (::apparatus.isInitialized) {
-            cursorAcross = apparatus.pageCursorAt()
-            apparatus.holdCursor = cursorAcross != null
-        }
         loadDoc(id)
-    }
-
-    /** Where the cursor was (apparatus px) when the switch to another document began, while it waits to land there. */
-    private var cursorAcross: android.graphics.PointF? = null
-
-    /** The new document is laid out: the cursor that came across lands in it (at its end if nothing is under it). */
-    private fun landCursorAcross(at: android.graphics.PointF) {
-        apparatus.holdCursor = false
-        val p = toPage(at)
-        if (p.y >= 0 && p.y <= wordLayer.height) dropCaret(p.x, p.y, true)
-        if (caret == null) caretAtEnd()
-        // nothing written here yet: it opens back into the apparatus, folded on the page
-        if (caret == null) apparatus.engine.leaveCursorMode()
-        apparatus.wake()
     }
 
     private fun resetForDoc() {

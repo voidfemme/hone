@@ -227,7 +227,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         if (page.tableEdit != null || page.tableAdding != null) { page.endTableEdit(); return }
         if (w == null || page.document.figureByKey(w.key) != null) page.candidateAt(x, y)?.let { c -> page.selection = emptySet(); page.openTable(c); return }
         if (page.selection.isNotEmpty()) page.selection = emptySet()
-        page.apparatus.pageTookCaret()
+        (rootView.findFocus() as? FieldRow)?.finish()   // the cursor is the page's again
         page.dropCaret(x, y, true)
         cursorPut()
     }

@@ -29,5 +29,7 @@ object Changes {
     ), listOf(
         "Two fingers now zoom the page, and nothing on it changes: the lines break where they did, and a length still measures the same. Drag any way to move about. Near its own size the page clicks to fit the width.",
         "Text size is its own setting, in text. It changes the writing and leaves your drawings alone.",
+    ), listOf(
+        "The apparatus and the cursor are two separate things. The apparatus never turns into the cursor, in text boxes either, and stays where you put it. The switch for it is gone.",
     ))
 }

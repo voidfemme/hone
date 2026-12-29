@@ -75,7 +75,7 @@ class WordLayer(context: Context) : View(context) {
     var foundCurrent = -1
         set(v) { field = v; invalidate() }
 
-    /** Where new writing goes in: x, and the line's top and bottom. The apparatus shows it, as the cursor. */
+    /** Where new writing goes in: x, and the line's top and bottom. [LooseCursor] shows it. */
     var caret: RectF? = null
         set(v) { field = v; invalidate() }
 
