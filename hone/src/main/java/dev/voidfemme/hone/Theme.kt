@@ -56,6 +56,24 @@ data class Theme(
     /** What reads on a [signal] field: the page or the text colour, whichever contrasts more. */
     val onSignal: Int get() = if (contrast(signal, page) >= contrast(signal, text)) HexColor.withAlpha(page, 0xff) else HexColor.withAlpha(text, 0xff)
 
+    /** What a drawer or a blade is painted in, as it is seen. */
+    val drawer: Int get() = HexColor.withAlpha(HexColor.mix(HexColor.withAlpha(page, 0xff), HexColor.withAlpha(surface, 0xff), HexColor.alpha(surface) / 255.0), 0xff)
+
+    /**
+     * The outline a field of colour [c] needs to be seen in a drawer, or null when it stands out by itself.
+     * 3 to 1 is what the web's accessibility rules (WCAG 1.4.11) ask of a shape against what is round it.
+     */
+    fun edgeFor(c: Int): Int? {
+        val on = drawer
+        if (contrast(HexColor.withAlpha(HexColor.mix(on, HexColor.withAlpha(c, 0xff), HexColor.alpha(c) / 255.0), 0xff), on) >= SEEN) return null
+        val own = HexColor.withAlpha(text, 0xff)
+        // a theme whose own words are faint: black or white, whichever is further from the drawer
+        return if (contrast(own, on) >= SEEN) own else listOf(0xff000000.toInt(), -1).maxBy { contrast(it, on) }
+    }
+
+    /** A ring round colour [c]: the words' colour, or the page's when that would be lost against it. */
+    fun ringFor(c: Int): Int = HexColor.withAlpha(if (contrast(text, c) >= SEEN || contrast(text, c) >= contrast(page, c)) text else page, 0xff)
+
     /** The colours by their keys. */
     fun colors(): List<Pair<String, Int>> = listOf(
         "page" to page, "ink" to ink, "doodle" to doodleInk, "chrome" to chrome, "surface" to surface,
@@ -234,6 +252,7 @@ data class Theme(
         )
 
         val DEFAULT = BAUHAUS
+        private const val SEEN = 3.0
 
         /** WCAG-style contrast ratio between two colours (alpha ignored). */
         fun contrast(a: Int, b: Int): Double {
