@@ -114,6 +114,48 @@ class PivotLayer(context: Context) : View(context) {
     var onShelfTap: (() -> Unit)? = null
     private var shelved = false
 
+    /**
+     * A flick of a piece's red dot toward the supply at least this fast (dp a second) sends it home,
+     * as a flick does the apparatus; 0 is off. The same setting, flick-home, sets both.
+     */
+    var flickHomeSpeed = 0f
+    /** Pieces flicked home: out of the chain already, and still on their way. */
+    private val flying = ArrayList<ChainPivot>()
+    /** Where the last of them is now, dp, or null. */
+    val flyingAt: Vec2? get() = flying.lastOrNull()?.centre?.value
+    private var velocity: android.view.VelocityTracker? = null
+
+    /** Whether [d], let go now, was a flick home: fast enough, and near enough straight at the supply, as the apparatus has it. */
+    private fun flicksHome(d: PivotChain.Drag, pointer: Int): Boolean {
+        if (flickHomeSpeed <= 0f || d.part != PivotChain.Part.DOT || !movedFar) return false
+        val v = velocity?.let { it.computeCurrentVelocity(1000); Vec2(it.getXVelocity(pointer) / density, it.getYVelocity(pointer) / density) } ?: return false
+        val way = (supplyDot() ?: return false) - d.piece.centre.value
+        val speed = v.length()
+        if (speed < flickHomeSpeed || way.length() < 1f) return false
+        return v.dot(way) / (speed * way.length()) >= kotlin.math.cos(Math.toRadians(ApparatusConfig.FLICK_HOME_CONE_DEGREES.toDouble())).toFloat()
+    }
+
+    /** Off the page at once (what it was linked to stays where it stood), and seen flying to the supply. */
+    private fun flyHome(p: ChainPivot) {
+        val at = p.centre.value; val arrow = p.arm.shown.value
+        if (p !== fresh && chain.linked(p)) chain.moveDot(p, dotAt)
+        chain.remove(p.id)
+        p.centre.value = at; p.arm.shown.value = arrow
+        flying += p
+        onSay?.invoke("Pivot put away")
+    }
+
+    private fun stepFlying() {
+        if (flying.isEmpty()) return
+        val dot = supplyDot() ?: return flying.clear()
+        val tip = dot - Vec2(0f, SUPPLY_REACH)
+        flying.removeAll { p ->
+            p.centre.target = dot; p.centre.step(ApparatusConfig.STEP_SECONDS, ApparatusConfig.FOLLOW_OMEGA, ApparatusConfig.FOLLOW_ZETA)
+            p.arm.shown.target = tip; p.arm.shown.step(ApparatusConfig.STEP_SECONDS, ApparatusConfig.FOLLOW_OMEGA, ApparatusConfig.FOLLOW_ZETA)
+            (p.centre.value.distanceTo(dot) < 1f && p.arm.shown.value.distanceTo(tip) < 1f).also { if (it) onCue?.invoke(Cue(CueKind.SET_DOWN)) }
+        }
+    }
+
     /** Lets go of the piece in hand, where it is, without the finger lifting. */
     fun letGo() { if (pointerId >= 0) { drag = null; movedFar = true; finish(cancel = true) } }
 
@@ -155,9 +197,9 @@ class PivotLayer(context: Context) : View(context) {
             val dt = if (lastNs == 0L) ApparatusConfig.STEP_SECONDS else ((now - lastNs) / 1e9f).coerceAtMost(0.1f)
             lastNs = now
             carry += dt
-            while (carry >= ApparatusConfig.STEP_SECONDS) { chain.step(); carry -= ApparatusConfig.STEP_SECONDS }
+            while (carry >= ApparatusConfig.STEP_SECONDS) { chain.step(); stepFlying(); carry -= ApparatusConfig.STEP_SECONDS }
             invalidate()
-            if (chain.atRest() && pointerId < 0) { running = false; lastNs = 0L; carry = 0f }
+            if (chain.atRest() && flying.isEmpty() && pointerId < 0) { running = false; lastNs = 0L; carry = 0f }
             else Choreographer.getInstance().postFrameCallback(this)
         }
     }
@@ -172,6 +214,7 @@ class PivotLayer(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         Choreographer.getInstance().removeFrameCallback(frame)
         running = false
+        flying.clear(); velocity?.recycle(); velocity = null
         super.onDetachedFromWindow()
     }
 
@@ -193,6 +236,8 @@ class PivotLayer(context: Context) : View(context) {
     private fun dp(x: Float, y: Float) = Vec2(x / density, y / density)
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) velocity?.clear()
+        (velocity ?: android.view.VelocityTracker.obtain().also { velocity = it }).addMovement(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val tool = e.getToolType(0)
@@ -287,6 +332,7 @@ class PivotLayer(context: Context) : View(context) {
     }
 
     private fun finish(cancel: Boolean) {
+        val flicked = !cancel && drag?.let { flicksHome(it, pointerId) } == true
         pointerId = -1
         hand?.lifted()
         val tap = tapped?.takeIf { !cancel && !movedFar } ?: onShelfTap?.takeIf { shelved && !cancel && !movedFar }
@@ -328,6 +374,7 @@ class PivotLayer(context: Context) : View(context) {
                     if (d.piece !== fresh) onSay?.invoke("Pivot put away")
                     onCue?.invoke(Cue(CueKind.SET_DOWN))
                 }
+                flicked -> flyHome(d.piece)
                 // let go off the page : it comes back onto the edge of the page
                 offPage && page != null -> {
                     chain.moveDot(moved, Vec2(cx.coerceIn(page.left, page.right) / density, cy.coerceIn(page.top, page.bottom) / density))
@@ -434,9 +481,13 @@ class PivotLayer(context: Context) : View(context) {
             for (p in chain.pivots) if (!chain.linked(p)) drawPiece(canvas, p)
             drawMeetings(canvas)
         }
+        for (p in flying) drawPiece(canvas, p)
         over?.invoke(canvas)
         canvas.restoreToCount(save)
     }
+
+    /** Where the red dot of the piece waiting in the supply is, dp. */
+    private fun supplyDot(): Vec2? = supplyRect()?.let { w -> Vec2(w.centerX() / density, w.centerY() / density + (PivotChain.TRIANGLE_LENGTH + 6f) / 2f) }
 
     /** One piece waiting in the supply: a dot over its triangle, like the ones on the page. */
     private fun drawSupply(canvas: Canvas) {
@@ -648,6 +699,8 @@ class PivotLayer(context: Context) : View(context) {
     }
 
     companion object {
+        /** From the dot of the piece in the supply to its arrow's tip, dp. */
+        const val SUPPLY_REACH = PivotChain.TRIANGLE_LENGTH + 6f + PivotChain.DOT_RADIUS
         /** Half the length of a meeting's red line, dp. */
         const val MEETING_HALF = 12f
         /** Half the length of a link's red mark, dp. */

@@ -47,5 +47,7 @@ object Changes {
     ), listOf(
         "The cursor is simply there or not. It no longer folds, splits or swings, and it blinks like an ordinary caret.",
         "Tapping the page only places the cursor. Its keys come when you tap the cursor itself, and go when you tap it again or anywhere else. In a table, the table's keys come with them.",
+    ), listOf(
+        "Flick a pivot's red dot toward its place on the rail and it flies home, as the apparatus does. From a chain, only the pivot you flick goes.",
     ))
 }

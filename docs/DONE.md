@@ -151,7 +151,7 @@ Left- or right-handed: settings, **write with** (`SettingsDrawerTest.theHandMove
 
 The eraser: **erase**, held or lit, or the pen's own button with any key lit. Only the ink under it goes; one rub is one undo; locked layers and pictures are left (`EraserTest`).
 
-The apparatus and the pivots come off the rail and go back to it (`RailTest.theInstrumentComesOffTheRailAndGoesBack`).
+The apparatus and the pivots come off the rail and go back to it (`RailTest.theInstrumentComesOffTheRailAndGoesBack`). A flick of either one's red dot toward its place sends it home; the setting flick-home is for both (`FlickTest`).
 
 After Android has ended and reopened Hone: the page, ink still on its way in, the colours and the way back are all there. Turned sideways and back, and with the keyboard up and down: `AgainTest`.
 

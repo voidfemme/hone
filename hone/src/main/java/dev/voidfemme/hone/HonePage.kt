@@ -521,7 +521,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         apparatus.engine.snapping = prefs.snapping
         apparatus.wake()   // the red points it goes through come or go
         apparatus.engine.flickHomeSpeed = prefs.flickHomeSpeed
-        if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth; pivots.chain.ringClicks = prefs.snapping; trials.apply() }
+        if (::pivots.isInitialized) { pivots.inkColour = apparatus.inkColour; pivots.inkWidth = apparatus.inkWidth; pivots.flickHomeSpeed = prefs.flickHomeSpeed; pivots.chain.ringClicks = prefs.snapping; trials.apply() }
         feel?.let { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         canvas?.color = penColour(mode)
         if (Settings.Effect.LAYOUT in fx) docChanged()
@@ -917,6 +917,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         apparatus.penIsPivots = { at -> leadsUnder(at) }
         onLines = { parts -> apparatusLines(parts) }
         onNumberTap = { p -> host.speedTapped(p) }
+        flickHomeSpeed = prefs.flickHomeSpeed
         onRide = { path -> practice?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.Ride(path)); followChapter() }
         onChanged = { trials.note(); followChapter() }
         feel = Feel(activity, this).also { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }

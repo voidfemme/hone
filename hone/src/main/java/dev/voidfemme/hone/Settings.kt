@@ -101,7 +101,7 @@ object Settings {
         Setting("draw-ink", "colour of new drawings (theme, or #rrggbb)", { p -> p.drawInk?.let { "#" + String.format(Locale.ROOT, "%06x", it and 0xffffff) } ?: "theme" },
             { p, v -> if (v.lowercase() == "theme") { p.drawInk = null; null } else HexColor.parse(v)?.let { p.drawInk = HexColor.withAlpha(it, 0xff); OK } ?: "theme, or a colour like #3d7bd9" }, Effect.NONE),
         floatSetting("first-line-indent", "in letter heights", 0.0, 6.0, { it.docIndent }, { p, v -> p.docIndent = v }),
-        floatSetting("flick-home", "flick the red dot toward its storage at least this fast, dp a second, and the apparatus flies home; lower is easier, 0 turns it off", 0.0, 6000.0,
+        floatSetting("flick-home", "flick the red dot of the apparatus or a pivot toward its place on the rail at least this fast, dp a second, and it flies home; lower is easier, 0 turns it off", 0.0, 6000.0,
             { it.flickHomeSpeed }, { p, v -> p.flickHomeSpeed = v }, Effect.NONE),
         boolSetting("glide", "words glide into place instead of jumping", { it.animate }, { p, v -> p.animate = v }, Effect.NONE),
         boolSetting("grid", "grid mode: words on an even grid, sums line up", { it.gridMode },

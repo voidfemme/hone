@@ -273,7 +273,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("palmGuard", true)
         set(v) = sp.edit().putBoolean("palmGuard", v).apply()
 
-    /** A flick of the red dot toward its storage this fast, dp a second, sends it home; 0 is off. */
+    /** A flick of the apparatus's or a pivot's red dot toward its storage this fast, dp a second, sends it home; 0 is off. */
     var flickHomeSpeed: Float
         get() = sp.getFloat("flickHomeSpeed", dev.voidfemme.hone.core.apparatus.ApparatusConfig.FLICK_HOME_SPEED)
         set(v) = sp.edit().putFloat("flickHomeSpeed", if (v <= 0f) 0f else v.coerceIn(300f, 6000f)).apply()
