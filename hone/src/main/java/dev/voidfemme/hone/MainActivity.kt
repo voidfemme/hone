@@ -233,6 +233,8 @@ class MainActivity : ComponentActivity() {
         override fun readingTapped() { drawer.close(); blades.askWidth() }
         override fun speedTapped(p: dev.voidfemme.hone.core.apparatus.ChainPivot) { drawer.close(); blades.askSpeed(p) }
         override fun unboundTapped(control: Long) { page.selectedControl = control; blade.open("sets") }
+        override fun wantsMark(mark: InkMark) = mark == InkMark.RETURN && page.settings.linesAsWritten
+        override fun drew(mark: InkMark, at: android.graphics.RectF): Boolean { page.paragraphBreak(); return true }
         override fun foldedTapped() { say("Drag the apparatus onto the page.") }
         override fun strokeDone() { page.selectedControl?.let { page.selectedControl = null }; page.readKey = null; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
     }

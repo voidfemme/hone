@@ -116,6 +116,7 @@ object Settings {
         Setting("hold-words", "words kept on screen before they go into the document; 0 turns it off (0 to 6)", { it.holdWords.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in 0..6 }?.let { p.holdWords = it; OK } ?: "a whole number from 0 to 6" }, Effect.NONE, ValueSpec.Number(0.0, 6.0, whole = true)),
         boolSetting("learn-letters", "learn your letters as you write (from words that read cleanly)", { it.learn }, { p, v -> p.learn = v }, Effect.NONE),
+        boolSetting("lines-as-written", "a dot, dash, number or box starts a line where you write it, three short lines stay three lines, and ↵ can be drawn", { it.linesAsWritten }, { p, v -> p.linesAsWritten = v }, Effect.NONE),
         floatSetting("letter-size", "how big writing shows, dp", 4.0, 48.0, { it.docXhDp }, { p, v -> p.docXhDp = v }),
         boolSetting("left-handed", "you write with your left hand, so the rail stands on the right", { it.leftHanded }, { p, v -> p.leftHanded = v }, Effect.NONE),
         boolSetting("letters-heat-map", "colour the forms of your letters and words by where your samples disagree",

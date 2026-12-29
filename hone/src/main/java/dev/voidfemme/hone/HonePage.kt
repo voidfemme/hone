@@ -142,6 +142,7 @@ import dev.voidfemme.hone.core.withJoined
 import dev.voidfemme.hone.core.withSplit
 import dev.voidfemme.hone.core.withValue
 import dev.voidfemme.hone.core.withoutHidden
+import dev.voidfemme.hone.core.WrittenLines
 import dev.voidfemme.ink.InkCanvas
 import dev.voidfemme.ink.InkListener
 import dev.voidfemme.ink.InkStroke
@@ -1999,6 +2000,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             return
         }
         val holding = next == HeldWords.Next.HOLD
+        // a dot or dash with nothing beside it starts a line: what was being written is done
+        if (!doodle && signAtStart(tagged)) {
+            if (pending.isNotEmpty()) { if (holding) settlePending() else commitPending() }
+            signs.add(tagged.id)
+            Perf.input("sign_starts_line")
+            return waits(tagged, more, holding, doodle)
+        }
         // a quote written just after the last word waits to see which word it goes with: the
         // next writing settles it (closing the word before, or opening what's written now)
         if (holding && !doodle && HeldWords.placeWaitingQuote(held, pending, tagged, writtenXh())) {
@@ -2025,8 +2033,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             (pending.isEmpty() || farFromPending(tagged) || lateCross(tagged) || offPending(tagged)) && attachToWord(tagged)) return
         // somewhere else (another line, well to one side, a drawing): what's waiting goes in first
         if (rewriting == null && (pending.isNotEmpty() || held.isNotEmpty()) && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
-        pending.add(tagged)
-        more.mapTo(pending) { drawing(it) }
+        waits(tagged, more.map { drawing(it) }, holding, doodle)
+    }
+
+    /** [s] (and [more] of it) waits on screen with what is being written. */
+    private fun waits(s: InkStroke, more: List<InkStroke>, holding: Boolean, doodle: Boolean) {
+        pending.add(s)
+        pending.addAll(more)
         drawPending()
         handler.removeCallbacks(commitTask)
         handler.removeCallbacks(settleTask)
@@ -2037,6 +2050,49 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             else handler.postDelayed(commitTask, (if (doodle) 1400L else 900L + markWait()) + tableWait())
         }
         followChapter()
+    }
+
+    /** Dots and dashes written with nothing beside them, by id: each starts a line, unless what follows makes it part of a letter. */
+    private val signs = HashSet<Long>()
+    /** Words that a short line was once broken before. Taken back, it isn't done again. */
+    private val broken = HashSet<Long>()
+
+    /** Words that have gone in since the lines were last looked at. */
+    private val justIn = ArrayList<Long>()
+
+    /** Whether [s] is a dot or a dash at the start of a line ([WrittenLines.startsLine]). */
+    private fun signAtStart(s: InkStroke): Boolean {
+        if (!prefs.linesAsWritten || rewriting != null || practice != null || chapter != null || tableEdit != null || tableAdding != null) return false
+        val xh = writtenXh()
+        if (WrittenLines.mark(s, xh) == null) return false
+        // in a cell it is the cell's, and beside the cursor it is the word's there
+        val b = boxOf(s) ?: return false
+        if (cellAtScreen(b.centerX, b.centerY) != null || caret?.let { !endsParagraph(it) } == true) return false
+        val letters = { piece: List<InkStroke> -> piece.filter { it.id !in signs }.takeIf { it.isNotEmpty() }?.let { p -> Box.of(p.flatMap { it.points.vecs() }) } }
+        // drawings too: a dot beside or in one is part of it
+        val shown = held.mapNotNull(letters) + listOfNotNull(letters(pending)) + touchFlow?.placed.orEmpty().map { it.box }
+        val lately = s.points.first().timeMs - 120_000
+        val written = recentWords().filter { w -> w.main.any { it.tags[Tags.SYNTHETIC] != "1" && it.points.isNotEmpty() && it.points.last().timeMs in lately..s.points.first().timeMs } }.map { it.written.box }
+        return WrittenLines.startsLine(b, shown, emptyList(), xh) && WrittenLines.startsLine(onSheet(b), emptyList(), written, xh)
+    }
+
+    private fun endsParagraph(c: Where): Boolean = c is Where.After && doc.position(c.id)?.let { (p, i) -> i == doc.paragraphs[p].items.lastIndex } == true
+
+    /** Three short lines or more under one another, the last of them just written: each is its own. Undo joins them again. */
+    private fun keepShortLines() {
+        val ids = justIn.toList(); justIn.clear()
+        if (!prefs.linesAsWritten) return
+        val xh = writtenXh()
+        val width = (canvas?.view?.width ?: return) * maxOf(1.0, zoom.toDouble())
+        for (id in ids) {
+            val starts = WrittenLines.column(doc, id, xh, width)
+            val joined = starts.filter { (doc.position(it)?.second ?: 0) > 0 }
+            if (joined.isEmpty() || joined.any { it in broken }) continue
+            broken.addAll(joined)
+            Perf.input("short_lines", "lines" to starts.size)
+            edit { for (s in joined) doc = doc.breakBefore(s) }
+            say("Kept as lines. Undo joins them.")
+        }
     }
 
     /**
@@ -2401,6 +2457,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 commitNow(ink)
             }
         }
+        keepShortLines()
     }
 
     /** One piece of writing joins the document. A drawn mark ([InkMark]) in it goes to the host first. */
@@ -2490,6 +2547,35 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** New ink joins the document: words after the last word (or at the caret), drawings where you drew them. */
     private fun placeInk(ink: List<InkStroke>, underline: InkStroke? = null) {
+        val first = ink.firstOrNull()?.takeIf { signs.remove(it.id) }
+        if (first != null && doc.textWritable()) {
+            val at = boxOf(first); val xh = writtenXh(); val says = WrittenLines.mark(first, xh)
+            if (at != null && says != null && WrittenLines.clear(at, ink.drop(1), xh)) {
+                placeSign(first, says, at)
+                if (ink.size > 1) placeInk(ink.drop(1), underline)
+                return
+            }
+        }
+        placeWritten(ink, underline)
+    }
+
+    /** A dot or a dash that starts a line: a word of its own that says so, in a paragraph of its own. */
+    private fun placeSign(s: InkStroke, says: String, at: Box) {
+        val onSheet = onSheet(at); val xh = writtenXh()
+        // its line runs half a letter under it, as under a hyphen
+        val w = DocWord(Doc.newId(), onSheet(listOf(s)), emptyList(), dev.voidfemme.hone.core.LineMetrics(dev.voidfemme.hone.core.Line(0.0, onSheet.centerY + 0.5 * xh), xh, 0.0, false),
+            dev.voidfemme.hone.core.WordText(says, null, 1.0))
+        val pg = laid?.pages
+        if (pg != null && doc.meta.page != null) { if (returns == 0 && pg.frameAt(onSheet.minX, onSheet.centerY, 2.5 * prefs.docLineSpacing * pg.xHeight) != null) returns = 1; return placeOnPage(listOf(w), onSheet, pg) }
+        val c = caret?.takeIf { doc.find(anchorOf(it)) != null && doc.isEditable(anchorOf(it)) }
+        edit {
+            if (c != null) { doc = doc.insert(c, listOf(w)).breakBefore(w.id, maxOf(0, returns - 1)); caret = Where.After(w.id) }
+            else doc = doc.appendParagraph(listOf(w), maxOf(0, returns - 1))
+            returns = 0
+        }
+    }
+
+    private fun placeWritten(ink: List<InkStroke>, underline: InkStroke? = null) {
         val box = Box.of(ink.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: return display()
         val placed = lastFlow?.placed.orEmpty()
         val X = docXf().toDouble()
@@ -2555,6 +2641,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val pg = laid?.pages
         if (pg != null && doc.meta.page != null) {
             placeOnPage(items, onSheet(box), pg)
+            justIn += items.map { it.id }
             if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
             return
         }
@@ -2570,6 +2657,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 returns = 0
                 if (c != null) caret = Where.After(items.last().id)   // keep writing on from there
             }
+            if (c == null || endsParagraph(caret!!)) justIn += items.map { it.id }
         } else {
             // a drawing goes where you drew it, and stays there: a free block at that spot (text goes around it);
             // so do words while Text is locked or hidden: a block of their own, on a layer that takes them
@@ -3536,6 +3624,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         for ((id, parts) in r.splits) if (d.find(id) != null && sameInk(id)) d = d.replace(setOf(id), parts)
         // list items read into one paragraph ("1. this 2. that") each start their own
         doc = d.splitLists()
+        // and one read at the start of a written line does too, whatever came before it
+        if (prefs.linesAsWritten) doc = WrittenLines.signs(doc, r.texts.keys + r.splits.values.mapNotNull { it.firstOrNull()?.id }, writtenXh())
         // nothing new to read is nothing to say
         if (r.read + r.unsure + r.learned + r.splits.size > 0) say("Read ${r.read} word(s)" + (if (r.unsure > 0) ", ${r.unsure} unsure (marked ?)" else "") + ", ${r.handsOff} left alone, learned ${r.learned} sample(s)" +
             (if (r.splits.isNotEmpty()) ", split ${r.splits.size} joined word(s)" else ""))

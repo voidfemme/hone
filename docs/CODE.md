@@ -52,7 +52,9 @@ Beside `HonePage`:
 
 "Notes about what changed in Hone" has no text here, because the old notes describe the old app. Write new ones once yours is finished, as ordinary documents.
 
-`InkMark` is a hook, off by default: a few pen marks the page can recognise and hand to you instead of keeping as ink. Use it or don't.
+`InkMark` is a hook, off by default: a few pen marks the page can recognise and hand to you instead of keeping as ink. `MainActivity` takes the ↵ while **lines stay as written** is on.
+
+`core/WrittenLines.kt` decides which written lines stay apart. A line that merely stops short is not enough: in prose the pen goes back to the left early about one time in ten.
 
 ## Rules of the code
 

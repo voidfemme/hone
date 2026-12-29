@@ -225,6 +225,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoNumber", true)
         set(v) = sp.edit().putBoolean("autoNumber", v).apply()
 
+    /** Lines that start with a sign, short lines under one another and a drawn ↵ keep their lines ([dev.voidfemme.hone.core.WrittenLines]). */
+    var linesAsWritten: Boolean
+        get() = sp.getBoolean("linesAsWritten", true)
+        set(v) = sp.edit().putBoolean("linesAsWritten", v).apply()
+
     /** Grid mode: the squares shown on the page (the grid is there either way). */
     var gridSquares: Boolean
         get() = sp.getBoolean("gridSquares", true)

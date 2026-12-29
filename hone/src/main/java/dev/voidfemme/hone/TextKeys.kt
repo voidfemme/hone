@@ -86,7 +86,7 @@ class TextDrawer(private val page: HonePage, private val type: () -> Unit, priva
             head("ink"), Parts.keys(c, keys.inks()),
             head("mark"), Parts.keys(c, keys.highlights()),
             head("heading"), Parts.keys(c, keys.headings()),
-            head("list"), Parts.keys(c, keys.lists()), Parts.setting(page, "auto-number", "number the next item", changed),
+            head("list"), Parts.keys(c, keys.lists()), Parts.setting(page, "lines-as-written", "lines stay as written", changed), Parts.setting(page, "auto-number", "number the next item", changed),
             Parts.heading(c, "text size"),
             if (page.document.meta.page == null) Parts.setting(page, "letter-size", "text size", changed) else Parts.note(c, "On paper it is set in page, paper: letters on paper."),
             Parts.heading(c, "paragraph"), Parts.keys(c, keys.paragraph()),
