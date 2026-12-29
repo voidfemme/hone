@@ -1,5 +1,7 @@
 # Brief: design and build the interface for Hone
 
+**Kept as it was given.** Since 29 December 2026 this project is Hone's `main`, and the other copy it speaks of is the `legacy` branch. Where this and `CLAUDE.md` differ, `CLAUDE.md` is right.
+
 You are in the folder of a working Android app with its interface taken out. Hone is a word processor for handwriting: you write with a pen, and the words flow, wrap, get styled, searched, linked and tidied while staying your own ink. Everything it does is here, built and tested. Nothing here lets a person reach most of it. Your job is to design that and build it, completely.
 
 Read these first, all in `docs/`:

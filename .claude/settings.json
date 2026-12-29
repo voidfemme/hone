@@ -1,8 +1,6 @@
 {
   "permissions": {
     "deny": [
-      "Read(~/programs/android/hone/**)",
-      "Edit(~/programs/android/hone/**)",
       "Edit(/hone-core/src/test/java/dev/voidfemme/hone/core/apparatus/**)",
       "Edit(/hone/src/test/java/dev/voidfemme/hone/InstrumentUnchangedTest.kt)",
       "Edit(/hone/src/test/java/dev/voidfemme/hone/Places.kt)",
