@@ -100,7 +100,7 @@ class TextDrawer(private val page: HonePage, private val type: () -> Unit, priva
 
 /** A key with a colour: a square of it before its name. */
 @SuppressLint("ViewConstructor")
-class InkKey(context: Context, word: String, name: String, private val colour: () -> Int, lit: () -> Boolean, act: () -> Unit) : WordKey(context, word, name, lit, false, act) {
+open class InkKey(context: Context, word: String, name: String, private val colour: () -> Int, lit: () -> Boolean, act: () -> Unit) : WordKey(context, word, name, lit, false, act) {
     private val p = Paint()
     init { setPadding(Parts.px(context, 38f), 0, Parts.px(context, 12f), 0) }
     override fun onDraw(c: Canvas) {

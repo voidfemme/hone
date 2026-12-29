@@ -4456,6 +4456,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         doc.boxOf(fig.id)?.takeIf { it.items.size == 1 }?.let { b -> doc = doc.update(b.id) { (it as DocBox).copy(width = (b.width - 1.0) * to / fig.scale + 1.0) } }
     }
 
+    /** The colour of the selected drawings is being picked: they show it as it is, without the mark over them. */
+    var pickingColour: Boolean
+        get() = wordLayer.showsInk
+        set(on) { wordLayer.showsInk = on }
     /** Every stroke of a drawing in one colour, or (null) the theme's. A picture's frame is left alone. */
     fun colourFigure(fig: DocFigure, c: Int?) = colourFigures(listOf(fig), c)
     /** The same for several, undone in one step. */

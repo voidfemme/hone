@@ -15,7 +15,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Letter size | text, **text size**; settings, fit to you; stretch the cursor's foot. Only the writing changes: drawings stay where and as large as they are | `ZoomTest.textSizeIsItsOwn` |
 | Hold the page still, or let touch move it | settings, **hold page** | `SettingsDrawerTest.palmAndHoldingThePage`, `PageTouchTest.aFingerScrollsUnlessThePageIsHeld` |
 | Day or night colours | settings, **day / night** | `DrawerTest.aPullLandsOnAKey` |
-| Theme: every colour, paper texture, grain, line weight, typeface and lowercase words | settings, theme | `SettingsDrawerTest.everyPartOfTheThemeCanBeSet` |
+| Theme: every colour, paper texture, grain, line weight, typeface and lowercase words | settings, theme | `DrawerTest.everyPartOfTheThemeCanBeSet`, `ColourPickerTest.aColourOfTheTheme` |
 | Words glide into place when the page changes (on or off) | settings, fit to you | `SettingsDrawerTest.switchesRangesAndFigures` |
 | Sound volume and vibration of the apparatus and pivots | settings, fit to you | `SettingsDrawerTest.switchesRangesAndFigures` |
 | Palm rejection, and how large a touch counts as a palm | settings, palm | `SettingsDrawerTest.palmAndHoldingThePage` |
@@ -84,11 +84,11 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Settling and turning in steps, all on or all off | tools, **snapping** (one pull) | `ToolsTest.foldAwayAndSnapping` |
 | Settle calipers on lines and edges: how near | tools, width | `ToolsTest.aWidthIsTyped` |
 | Cursor blinking and smallest height | tools, line, at the bottom | `ToolsTest.colourAndLine` |
-| Colour of new drawings | tools, **colour** | `ToolsTest.colourAndLine` |
+| Colour of new drawings: a key, the compass, or typed | tools, **colour** | `ToolsTest.colourAndLine`, `ColourPickerTest` |
 | Pen line width | tools, **line** | `ToolsTest.colourAndLine` |
 | Add and rename drawing layers | tools, **layers** | `ToolsTest.layersAreMadeNamedMovedHiddenLockedMergedAndDeleted` |
 | Hide, lock, reorder, merge or delete a drawing layer | tools, **layers** | `ToolsTest.layersAreMadeNamedMovedHiddenLockedMergedAndDeleted` |
-| Change a drawing's colour | the drawing's blade, colour | `ToolsTest.colourPlaceAndLayerOfADrawing` |
+| Change a drawing's colour: a key, the compass, or typed | the drawing's blade, colour | `ToolsTest.colourPlaceAndLayerOfADrawing`, `ColourPickerTest.aDrawingsColour` |
 | Turn or resize a drawing | two round handles on it; its blade, turn | `ToolsTest.turningAndSizing` |
 | Move a drawing to the front, to the back, or to another layer | its blade: place, layer | `ToolsTest.frontAndBack` |
 | Join drawings into one, or split them again | its blade, more; with several chosen, **join** is the first key | `ToolsTest.joinedAndSplit`, `DetailTest.chosenByAreaMovedTogetherAndJoined` |
@@ -217,3 +217,18 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 
 ## Fixed: tables drawn row by row
 - Rows drawn first and columns after went in as separate drawings, and the lines jumped to the end of the text. Lines drawn with **draw** now stay where they were drawn, and a line that makes a table with loose ones already there gathers them, however long the pause (`InsertTest.linesDrawnSlowlyInAnyOrderStillMakeOneTable`).
+
+## The colour compass
+Any colour can be picked by hand as well as typed. Its key (**another** in tools and on a drawing's blade, the colour's own name in the theme) turns red and the compass unfolds under it.
+
+- The hand points at the colour, and the circle on it is how light it is: white in the middle, black at the rim. A finger anywhere on the disc puts it there. With **snapping** on it settles on the nearest of the 84 fields; off, it goes anywhere.
+- The circles are filled with the colour being picked, in a black ring (white at night).
+- **strength** is how far the colour is from grey. **how solid** is there only for the theme, the one place where colours can be seen through.
+- **was** goes back to the colour it was when the compass came out. **on this page** has up to six colours the page's ink has already.
+- Only the compass changes under a moving finger. The colour is set when the finger lifts: one step to undo each time.
+- A grey or a black has no colour to turn, so the disc then offers colours of middling strength, unless the strength was put at nothing by hand.
+- While a drawing's colour is being picked, the yellow mark is left off it, since it would tint the colour. Its two handles still show that it is selected.
+- Undo and redo now show at once in whatever is open for the drawing (its colour, its keys).
+- With a screen reader or arrow keys: colour by colour round the disc, lighter, darker, and strength in fives.
+
+Tested by touch in `ColourPickerTest`, upright, sideways, at night, left-handed and in large text; the arithmetic in `ColourCompassTest`. Not tried on a tablet. Words have no picked colours yet, only the six keys.

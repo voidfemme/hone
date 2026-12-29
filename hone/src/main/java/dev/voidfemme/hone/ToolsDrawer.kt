@@ -59,7 +59,7 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
     private fun pen(): List<View> = listOf(
         head("colour"), Parts.note(c, "For new drawings, and the instruments' lines."),
         Parts.keys(c, HonePage.INKS.map { (v, name) -> InkKey(c, name.lowercase(), "draw in: ${name.lowercase()}", { v ?: Ui.theme.doodleInk }, { page.settings.drawInk == v }) { page.set("draw-ink", v?.let(::hex) ?: "theme"); changed() } }),
-        ColourRow(c, "another", { page.penColour(HonePage.Mode.DOODLE) }) { page.set("draw-ink", hex(it)); changed() },
+        ColourRow(page, "another", { page.penColour(HonePage.Mode.DOODLE) }) { page.set("draw-ink", hex(it)); changed() },
         head("line"), Sample(c), setting("stroke-width", "width of the pen's line"), setting("eraser-size", "width of the eraser"),
         head("drawings"), setting("details-join", "details join their drawing"),
         head("the instruments"),

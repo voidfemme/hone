@@ -66,6 +66,9 @@ class WordLayer(context: Context) : View(context) {
     var selected: Set<String> = emptySet()
         set(v) { val keep = if (passThrough.isEmpty() || v.none { it in passThrough }) v else v.filterTo(HashSet()) { it !in passThrough }; field = keep; onSelection?.invoke(keep); invalidate() }
     var onSelection: ((Set<String>) -> Unit)? = null
+    /** Drawings' own colour is being picked: the mark on the selected ones would tint it, so it is left off. */
+    var showsInk = false
+        set(v) { if (v != field) { field = v; invalidate() } }
 
     /** To-do boxes on screen and whether each is ticked; and the words of ticked items, struck through. */
     var todos: List<Pair<RectF, Boolean>> = emptyList()
@@ -159,7 +162,7 @@ class WordLayer(context: Context) : View(context) {
             canvas.drawText("¶", x, y, pilcrowPaint)
         }
         for (w in words) {
-            if (w.key in selected && !(w.drawing && drawnRound(canvas, w))) canvas.drawRect(w.box.left - 6, w.box.top - 6, w.box.right + 6, w.box.bottom + 6, selPaint)
+            if (w.key in selected && !(w.drawing && (showsInk || drawnRound(canvas, w)))) canvas.drawRect(w.box.left - 6, w.box.top - 6, w.box.right + 6, w.box.bottom + 6, selPaint)
             if (showText) {
                 val t = when {
                     w.info == null -> null

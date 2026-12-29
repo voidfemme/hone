@@ -165,6 +165,8 @@ class MainActivity : ComponentActivity() {
     private fun step(back: Boolean): Boolean {
         val can = if (back) page.canUndo else page.canRedo
         if (back) page.undoLast() else page.redoLast()
+        // what is open about it (a drawing's colour) shows it as it is again
+        refresh()
         return can
     }
 

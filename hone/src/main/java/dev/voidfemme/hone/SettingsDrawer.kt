@@ -2,10 +2,7 @@ package dev.voidfemme.hone
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.view.View
-import android.widget.LinearLayout
 import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.ValueSpec
 
@@ -47,10 +44,10 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
     private fun theme(): List<View> {
         val out = arrayListOf(Parts.heading(c, "theme"),
             Parts.keys(c, Theme.presets.map { (n, t) -> WordKey(c, n, "theme: $n", { Ui.theme == t }) { put(t) } }),
-            Parts.heading(c, "colours"), Parts.note(c, "Typed as #rrggbb, or #rrggbbaa to let what's under show through."))
+            Parts.heading(c, "colours"), Parts.note(c, "Press one to pick it, or type it as #rrggbb, or #rrggbbaa to let what's under show through."))
         val names = mapOf("page" to "page", "ink" to "writing", "doodle" to "drawings", "chrome" to "round the page", "surface" to "drawers", "text" to "words and lines",
             "accent" to "active", "labels" to "quiet words", "selection" to "selected", "link" to "links")
-        for ((k, _) in Ui.theme.colors()) out.add(ColourRow(c, names[k] ?: k, { Ui.theme.colors().first { it.first == k }.second }) { v -> put(Ui.theme.with(k, v)) })
+        for ((k, _) in Ui.theme.colors()) out.add(ColourRow(page, names[k] ?: k, { Ui.theme.colors().first { it.first == k }.second }, seeThrough = true, used = false) { v -> put(Ui.theme.with(k, v)) })
         out.add(Parts.heading(c, "paper and lines"))
         fun range(name: String, about: String, min: Double, max: Double, get: () -> Double, set: (Double) -> Theme): View {
             val spec = ValueSpec.Number(min, max)
@@ -85,28 +82,6 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
         Parts.heading(c, "the recogniser"), Parts.note(c, "Google's other models, for gestures, shapes, drawings and emoji. Nothing else in Hone uses them."),
         Parts.keys(c, listOf(WordKey(c, "try it", "try the recogniser on a drawing") { trying() })),
     )
-}
-
-/** A colour: a square of it, its name, and its figures to type. */
-@SuppressLint("ViewConstructor")
-class ColourRow(context: Context, name: String, private val get: () -> Int, private val set: (Int) -> Unit) : LinearLayout(context), Follows {
-    private val swatch = object : View(context) {
-        val p = Paint()
-        override fun onDraw(c: Canvas) {
-            val r = Ui.rule(context).toFloat(); val s = Ui.dp(context, 24f); val t = (height - s) / 2
-            p.style = Paint.Style.FILL; p.color = get(); c.drawRect(0f, t, s, t + s, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = r; p.color = Ui.theme.text; c.drawRect(r / 2, t, s, t + s, p)
-        }
-    }
-    private val field = FieldRow(context, "$name colour", { HexColor.format(get()) }, { v -> HexColor.parse(v)?.let { set(it); null } ?: "a colour" })
-
-    init {
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        addView(swatch, LayoutParams(Parts.px(context, 36f), Parts.px(context, 48f)))
-        addView(Parts.words(context, name.shown()), LayoutParams(0, -2, 1f))
-        addView(field, LayoutParams(Parts.px(context, 112f), -2))
-    }
-    override fun follow() { field.follow(); swatch.invalidate() }
 }
 
 /** Something that can't be taken back: the first press asks, a second one within a few seconds does it. */
