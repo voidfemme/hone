@@ -54,11 +54,14 @@ class FigurePlace(val k: Double, val dx: Double, val dy: Double) {
 /** [strokes] (the drawing's own) as they look in [pose]: for what is not a screen, such as an export. */
 fun Live.posed(strokes: List<InkStroke>, pose: Pose): List<InkStroke> {
     if (pose.still) return strokes
-    val mine = if (pose.frame in 1..frames.size) frames[pose.frame - 1] else strokes.filter(::governs)
+    val whole = if (pose.frame in 1..frames.size) frames[pose.frame - 1] else strokes.filter(::governs)
+    val mine = if (pose.fill < 1.0) filled(whole, pose.fill) else whole
     val shown = mine.map { s -> InkStroke(s.points.map { p -> pose.of(Vec(p.x.toDouble(), p.y.toDouble())).let { p.copy(x = it.x.toFloat(), y = it.y.toFloat()) } }, s.color, s.width, s.id, s.tags) }
     return strokes.filterNot(::governs) + shown
 }
 
+/** The ink of this drawing that [l] moves: all it governs but what a part of it moves by itself. */
+fun DocFigure.inkOf(l: Live): List<InkStroke> = strokes.filter { s -> l.governs(s) && live.none { o -> o !== l && o.part != null && (l.part == null || o.part.startsWith("${l.part}.")) && o.governs(s) } }
 /** The document's live drawings. */
 fun Doc.liveFigures(): List<DocFigure> = allFigures().filter { it.live.isNotEmpty() }
 /** [part] of drawing [id] made live as [to] says; null, or nothing, makes it an ordinary drawing again. */

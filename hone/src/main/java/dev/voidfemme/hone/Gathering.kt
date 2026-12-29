@@ -24,7 +24,7 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
     /** One to-do found: [doc] null is the open page. */
     private class Item(val doc: String?, val todo: Todo, val usual: Double)
     private class Source(val id: String, val title: String, val items: List<Item>)
-    private class Found(val sources: List<Source>, val unread: Int)
+    private class Found(val sources: List<Source>, val unread: Int, /** Boxes ticked, and all, on each page it looks at, whether or not the list shows them. */ val boxes: Map<String, Pair<Int, Int>>)
 
     /** What a spot in a list does: a box ticks, words and titles go where they came from. */
     sealed class Spot {
@@ -80,7 +80,8 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
                 } }
                 val sorted = if (s.order == GatherSpec.Order.LATEST) from.sortedByDescending { it.second.stamp } else from.sortedBy { it.second.title.lowercase() }
                 Found(sorted.filter { (_, b) -> (if (s.what != GatherSpec.What.TICKED) b.open else 0) + (if (s.what != GatherSpec.What.OPEN) b.ticked else 0) > 0 }.map { (id, b) ->
-                    Source(id, b.title, read.getOrPut(id) { runCatching { items(DocIo.load(engine.store, id), id) }.getOrDefault(emptyList()) }) }, sorted.count { it.second.unread > 0 })
+                    Source(id, b.title, read.getOrPut(id) { runCatching { items(DocIo.load(engine.store, id), id) }.getOrDefault(emptyList()) }) }, sorted.count { it.second.unread > 0 },
+                    from.associate { (id, b) -> id to (b.ticked to b.ticked + b.open) })
             }
         }) { r ->
             val got = r.getOrNull() ?: return@run
@@ -172,7 +173,7 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
                 if (lines.isNotEmpty()) { title?.let { out.add(it) }; out.addAll(lines) }
             }
             // this page's own come first, as they are now
-            part(own.takeIf { s.from == GatherSpec.From.EVERY || s.from == GatherSpec.From.HERE || s.from == GatherSpec.From.TAGGED && d.allTags().any { it.equals(s.tag, true) } }.orEmpty(),
+            part(own.takeIf { looksHere(s, d) }.orEmpty(),
                 if (s.from == GatherSpec.From.HERE) null else say(l.id, HERE, Spot.Rest, WordStyle(bold = true)))
             for (src in f.sources) part(src.items, say(l.id + src.id.hashCode(), short(src.title), Spot.Go(src.id, null), WordStyle(bold = true, link = WordStyle.docLink(src.id))))
             if (out.isEmpty()) say(l.id, NONE, Spot.Rest, WordStyle.NONE)?.let { out.add(it) }
@@ -180,6 +181,31 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
             l.id to out
         }
         return Filled(d.withGathered(under), ink, frames, spots).also { filled = it; filledFor = listOf(d, clean, usual, version) }
+    }
+
+    private fun looksHere(s: GatherSpec, d: Doc) = s.from == GatherSpec.From.EVERY || s.from == GatherSpec.From.HERE || s.from == GatherSpec.From.TAGGED && d.allTags().any { it.equals(s.tag, true) }
+
+    private var counted: Map<Long, Pair<Int, Int>> = emptyMap()
+    private var countedFor: Pair<Doc, Int>? = null
+    /**
+     * How many of the boxes on the pages that list [list] of [d] looks at are ticked, and how many there are: all of
+     * them, also when the list only shows the open ones, or ticking one would only make the list shorter. Null: the
+     * list is gone, or hasn't been looked for yet.
+     */
+    fun count(d: Doc, list: Long): Pair<Int, Int>? {
+        val now = countedFor
+        if (now == null || now.first !== d || now.second != version) {
+            countedFor = d to version
+            counted = d.gathers().mapNotNull { l ->
+                val f = found[l.spec] ?: return@mapNotNull null
+                val mine = if (looksHere(l.spec, d)) d.everyTodo() else emptyList()
+                var ticked = mine.count { it.checked } + f.boxes.values.sumOf { it.first }
+                // what was ticked from here since those pages were read
+                for (src in f.sources) for (i in src.items) { val on = ticks[src.id to i.todo.box.id] ?: continue; if (on != i.todo.checked) ticked += if (on) 1 else -1 }
+                l.id to (ticked to mine.size + f.boxes.values.sumOf { it.second })
+            }.toMap()
+        }
+        return counted[list]
     }
 
     /** A box on another page ticked or not, there and here. */
