@@ -84,6 +84,25 @@ class ColourPickerTest : Picking() {
         val q = ColourCompass.of(page.settings.drawInk!!); assertEquals("and back from black as it was", p.strength, q.strength, 0.02)
     }
 
+    /** What is painted at a spot of [v], as #rrggbb. */
+    private fun painted(v: android.view.View, x: Float, y: Float): String? {
+        val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b))
+        return hex(b.getPixel(x.toInt(), y.toInt())).also { b.recycle() }
+    }
+
+    @Test fun theHandleIsTheColour() {
+        for (night in listOf(false, true)) {
+            page.setNight(night); tools(); val v = disc(); val out = (ColourCompass.reach(ColourCompass.lightOf(3)) / ColourCompass.SIZE * v.width).toFloat()
+            val f = finger().down(spot(1.0, 0.9)).to(spot(3.0, 0.5))
+            val x = v.width / 2f + out; val y = v.height / 2f
+            assertEquals("while it moves", typed("another"), painted(v, x, y))
+            assertEquals("its ring", hex(Ui.theme.text), painted(v, x, y - 11.5f * d))
+            f.up(); val s = key("strength"); tap(along("strength", 0.5f))
+            assertEquals("on the ruler too", typed("another"), painted(s, 10 * d + 0.5f * (s.width - 20 * d), s.height - 12 * d))
+            press("tools"); idle(300); page.set("draw-ink", "theme")
+        }
+    }
+
     @Test fun aColourOutOfBlack() {
         tools(); assertEquals("#141414", typed("another")); picture("compass-from-black")
         tap(spot(4.0, 0.5)); assertTrue("one touch gives a colour", ColourCompass.of(page.settings.drawInk!!).strength > 0.5); assertEquals(4.0, ColourCompass.of(page.settings.drawInk!!).turn, 0.1)

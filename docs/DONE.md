@@ -221,7 +221,8 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 ## The colour compass
 Any colour can be picked by hand as well as typed. Its key (**another** in tools and on a drawing's blade, the colour's own name in the theme) turns red and the compass unfolds under it.
 
-- The hand points at the colour, and its red circle is how light it is: white in the middle, black at the rim. A finger anywhere on the disc puts it there. With **snapping** on it settles on the nearest of the 84 fields; off, it goes anywhere.
+- The hand points at the colour, and the circle on it is how light it is: white in the middle, black at the rim. A finger anywhere on the disc puts it there. With **snapping** on it settles on the nearest of the 84 fields; off, it goes anywhere.
+- The circles are filled with the colour being picked, in a black ring (white at night).
 - **strength** is how far the colour is from grey. **how solid** is there only for the theme, the one place where colours can be seen through.
 - **was** goes back to the colour it was when the compass came out. **on this page** has up to six colours the page's ink has already.
 - Only the compass changes under a moving finger. The colour is set when the finger lifts: one step to undo each time.

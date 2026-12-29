@@ -186,6 +186,17 @@ fun HonePage.coloursUsed(most: Int = 6): List<Int> {
     return many.entries.sortedByDescending { it.value }.take(most).map { it.key }
 }
 
+/**
+ * What a finger holds in the compass: a circle of the colour it is picking, in a ring of the theme's
+ * black (white at night). A hair of the page round that keeps the ring apart from a dark field.
+ */
+private fun View.handle(c: Canvas, x: Float, y: Float, r: Float, colour: Int, p: Paint) {
+    val t = Ui.theme; p.style = Paint.Style.FILL
+    p.color = HexColor.withAlpha(t.page, 0xff); c.drawCircle(x, y, r + Ui.dp(context, 1.5f), p)
+    p.color = HexColor.withAlpha(t.text, 0xff); c.drawCircle(x, y, r, p)
+    p.color = HexColor.withAlpha(colour, 0xff); c.drawCircle(x, y, r - Ui.dp(context, 3f), p)
+}
+
 /** The disc and its hand. A finger anywhere on it puts the hand there. */
 @SuppressLint("ViewConstructor")
 class ColourDisc(context: Context, private val settle: () -> Boolean, private val now: () -> Pick, /** What a touch goes on from. */ private val get: () -> Pick,
@@ -231,9 +242,8 @@ class ColourDisc(context: Context, private val settle: () -> Boolean, private va
         p.color = ground; c.drawRect(m - 2 * bar, rim, m + 2 * bar, m, p)
         p.color = ink; c.drawRect(m - bar, rim - bar, m + bar, m, p)
         hand.rewind(); hand.moveTo(m, bar / 2); hand.lineTo(m + rim * 0.5f, rim); hand.lineTo(m - rim * 0.5f, rim); hand.close(); c.drawPath(hand, p)
-        val y = m - (ColourCompass.reach(at.light) * k).toFloat(); val r = Ui.dp(context, if (width < Ui.dp(context, 240f)) 9f else 10f)
-        p.color = ground; c.drawCircle(m, y, r + Ui.dp(context, 2.5f), p)
-        p.color = t.signal; c.drawCircle(m, y, r, p)
+        val y = m - (ColourCompass.reach(at.light) * k).toFloat()
+        handle(c, m, y, Ui.dp(context, if (width < Ui.dp(context, 240f)) 11f else 13f), now().argb, p)
         c.restore()
         p.color = ink; c.drawCircle(m, m, 5f * k, p)
         if (isFocused) { p.color = t.link; p.style = Paint.Style.STROKE; p.strokeWidth = 2f * Ui.rule(context); c.drawCircle(m, m, m - rim * 0.5f, p) }
@@ -284,7 +294,7 @@ class ColourDisc(context: Context, private val settle: () -> Boolean, private va
     }
 }
 
-/** How much of one thing the colour has: nine flat fields from none to all of it, and the line and circle of every range. */
+/** How much of one thing the colour has: nine flat fields from none to all of it, and the line of every range, with the compass's own circle on it. */
 @SuppressLint("ViewConstructor")
 class Ruler(context: Context, private val name: String, private val get: () -> Double, private val field: (Pick, Double) -> Int, private val overLine: Boolean,
             private val pick: () -> Pick, private val back: () -> Unit, private val put: (Double, Boolean) -> Unit) : View(context) {
@@ -319,7 +329,7 @@ class Ruler(context: Context, private val name: String, private val get: () -> D
         p.isAntiAlias = true
         val y = height - Ui.dp(context, 12f); val x = l + (wide * get().coerceIn(0.0, 1.0)).toFloat()
         p.color = t.text; c.drawRect(l, y - r / 2, l + wide, y + r / 2, p); c.drawRect(l, y - r, x, y + r, p)
-        p.color = t.signal; c.drawCircle(x, y, knob, p)
+        handle(c, x, y, knob, at.argb, p)
         if (isFocused) { p.color = t.link; c.drawRect(0f, height - r, width.toFloat(), height.toFloat(), p) }
     }
 
