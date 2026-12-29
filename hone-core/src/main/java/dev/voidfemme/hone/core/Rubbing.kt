@@ -166,7 +166,7 @@ fun Doc.rubbed(gone: Map<Long, List<ClosedRange<Double>>>, xh: Double = 0.0): Do
         }
         is DocFigure -> if (item.imageFile == null && item.strokes.any { it.id in gone }) {
             val left = cut(item.strokes)
-            if (left.isEmpty()) empty.add(item.id) else now[item.id] = item.copy(strokes = left)
+            if (left.isEmpty()) empty.add(item.id) else now[item.id] = item.copy(strokes = left, live = item.live.filter { l -> left.any(l::governs) })
         }
         is DocTable -> if (item.lines.any { it.id in gone }) {
             val left = cut(item.lines)

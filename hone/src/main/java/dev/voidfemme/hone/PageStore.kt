@@ -410,6 +410,7 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
                             sb.append(']')
                             l.part?.let { sb.append(",\"part\":"); str(sb, it) }
                             l.follow?.let { sb.append(",\"follow\":"); str(sb, it.write()) }
+                            if (l.frames.isNotEmpty()) { sb.append(",\"plays\":"); str(sb, l.turning.write()) }
                             sb.append('}')
                         }
                         sb.append(']')
@@ -671,7 +672,8 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
                 if (o.isNull("link")) null else o.optString("link").takeIf { it.isNotEmpty() },
                 o.optJSONArray("live")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { l ->
                     val fs = l.optJSONArray("frames") ?: JSONArray()
-                    dev.voidfemme.hone.core.Live(if (l.isNull("part")) null else l.optString("part"), dev.voidfemme.hone.core.Follow.read(if (l.isNull("follow")) null else l.optString("follow")), (0 until fs.length()).map { strokes(fs.get(it)) })
+                    dev.voidfemme.hone.core.Live(if (l.isNull("part")) null else l.optString("part"), dev.voidfemme.hone.core.Follow.read(if (l.isNull("follow")) null else l.optString("follow")), (0 until fs.length()).map { strokes(fs.get(it)) },
+                        dev.voidfemme.hone.core.Turning.read(if (l.isNull("plays")) null else l.optString("plays")))
                 }.filter { !it.isNothing } }.orEmpty())
             "table" -> {
                 fun nums(a: JSONArray) = (0 until a.length()).map { a.getDouble(it) }

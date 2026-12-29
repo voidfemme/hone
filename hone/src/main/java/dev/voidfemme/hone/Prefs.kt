@@ -265,6 +265,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoClean", true)
         set(v) = sp.edit().putBoolean("autoClean", v).apply()
 
+    /** How many earlier frames of a flip book show through while one is drawn. */
+    var framesThrough: Int
+        get() = sp.getInt("framesThrough", 1)
+        set(v) = sp.edit().putInt("framesThrough", v.coerceIn(0, 3)).apply()
+
     var eraserDp: Float
         get() = sp.getFloat("eraserDp", 14f)
         set(v) = sp.edit().putFloat("eraserDp", v.coerceIn(4f, 60f)).apply()

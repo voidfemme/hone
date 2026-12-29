@@ -81,9 +81,11 @@ object JoinDrawings {
         // ink units to screen: as the layout drew the whole drawing
         val kx = if (ink.width > 1e-9) shown.width / ink.width else if (ink.height > 1e-9) shown.height / ink.height else 1.0
         val ky = if (ink.height > 1e-9) shown.height / ink.height else kx
+        // the frames of all of it are pictures of all of it: they stay with the first part, and aren't there once for each
+        val first = groups.entries.first { it.value.isNotEmpty() }.key
         return groups.entries.filter { it.value.isNotEmpty() }.mapNotNull { (key, sts) ->
             val b = inkBox(sts) ?: return@mapNotNull null
-            DocFigure(Doc.newId(), sts, fig.wrap, fig.scale, live = fig.live.mapNotNull { it.outside(key) }) to
+            DocFigure(Doc.newId(), sts, fig.wrap, fig.scale, live = fig.live.mapNotNull { (if (it.part == null && key != first) it.copy(frames = emptyList()) else it).outside(key)?.takeIf { l -> !l.isNothing } }) to
                 Box(shown.minX + (b.minX - ink.minX) * kx, shown.minY + (b.minY - ink.minY) * ky,
                     shown.minX + (b.maxX - ink.minX) * kx, shown.minY + (b.maxY - ink.minY) * ky)
         }.takeIf { it.size >= 2 }

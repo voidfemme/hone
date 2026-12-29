@@ -15,7 +15,8 @@ import kotlin.math.sin
  * ("1", or "1.0" for a part of a part); null is the whole drawing. [frames] are the drawings after
  * the first, which is the drawing's own ink; they are in the same coordinates as that ink.
  */
-data class Live(val part: String? = null, val follow: Follow? = null, val frames: List<List<InkStroke>> = emptyList()) {
+data class Live(val part: String? = null, val follow: Follow? = null, val frames: List<List<InkStroke>> = emptyList(),
+                /** How its frames play when it is flicked (FlipBook.kt). */ val turning: Turning = Turning()) {
     val isNothing get() = follow == null && frames.isEmpty()
     fun governs(s: InkStroke): Boolean = part == null || s.tags[JoinDrawings.PART].let { it == part || it?.startsWith("$part.") == true }
     /** The same once its drawing is part [i] of another. */

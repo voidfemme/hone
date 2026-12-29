@@ -24,7 +24,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private val machine = MachineKeys(page, tick, { askedNoMore() }, changed)
     private val gather = GatherKeys(page, changed)
     private fun link() = LinkKeys(page, page.selectedItems().mapTo(LinkedHashSet()) { it.id }) { blade.open(null); changed() }.views()
-    enum class Kind { WORDS, TODO, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, MACHINE, SHELF, LINES, CONTROL, GATHER, READ, KEPT, SEVERAL }
+    enum class Kind { WORDS, TODO, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, MACHINE, SHELF, LINES, CONTROL, GATHER, READ, KEPT, SEVERAL, FRAMES }
 
     /** Something is to be typed for the instrument: the calipers' width, or a pivot's speed. */
     private var asked: Kind? = null
@@ -55,6 +55,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.LINES -> page.endTableEdit()
             Kind.CONTROL -> page.selectedControl = null
             Kind.GATHER -> page.openGather = null
+            Kind.FRAMES -> page.closeFrames()
             Kind.READ, Kind.KEPT -> page.readKey = null
             Kind.CURSOR, Kind.CELL -> cursorAsked = false
             else -> page.selection = emptySet()
@@ -77,6 +78,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             page.rewriting != null -> Kind.REWRITE
             asked == Kind.WIDTH && page.caliperWidth().isEmpty() || (asked == Kind.SPEED || asked == Kind.MACHINE) && page.pivots.chain.pivots.none { it === pivot } || asked == Kind.MACHINE && pivot?.machine == null || asked == Kind.SHELF && !page.trials.shelfShown -> { askedNoMore(); null }
             asked != null -> asked
+            page.frames != null -> Kind.FRAMES
             page.tableEdit != null || page.tableAdding != null -> Kind.LINES
             page.selectedControl != null -> Kind.CONTROL
             page.openGather != null && page.selection.isEmpty() && page.gatherList() != null -> Kind.GATHER
@@ -87,15 +89,16 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
         }
         if (page.selection.isNotEmpty() || !page.hasCaret) cursorAsked = false
         if (kind == null) return blade.hide()
-        blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else if (kind == Kind.GATHER) page.openGather else if (kind == Kind.READ || kind == Kind.KEPT) page.readKey else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
+        blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else if (kind == Kind.GATHER) page.openGather else if (kind == Kind.FRAMES) page.frames else if (kind == Kind.READ || kind == Kind.KEPT) page.readKey else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
             Kind.WORDS, Kind.BOTH, Kind.TODO -> wordKeys()
-            Kind.DRAWINGS -> drawingKeys()
+            Kind.DRAWINGS -> drawingKeys() + key("frames", "its frames") { figures.singleOrNull()?.let { page.openFrames(it) } }
             Kind.SEVERAL -> listOf(joinKey()) + drawingKeys()
             Kind.CURSOR -> cursorKeys()
             Kind.CELL -> listOf(BladeKey("table", part = tables::part)) + cursorKeys()
             Kind.LINES -> tables.lineKeys()
             Kind.CONTROL -> ControlKeys(page, changed).keys()
             Kind.GATHER -> gather.keys()
+            Kind.FRAMES -> FrameKeys(page, changed).keys()
             Kind.REWRITE -> rewriteKeys()
             Kind.READ, Kind.KEPT -> ReadKeys(page, changed).keys()
             Kind.WIDTH -> widthKeys()
@@ -113,6 +116,8 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.LINES -> (page.tableEdit?.let { page.candidateRect(it) } ?: page.tableAdding?.let { page.tableRect(it) })?.let { blade.at(it) }
             Kind.CONTROL -> page.selectedControl?.let { page.controlRect(it) }?.let { blade.at(it) }
             Kind.GATHER -> page.gatherList()?.let { l -> val keys = l.words.mapTo(HashSet()) { it.group.key }; page.shownWords.filter { it.key in keys }.map { it.box }.takeIf { it.isNotEmpty() }?.let { bs -> blade.at(RectF(bs[0]).apply { bs.forEach { union(it) } }) } }
+            // room beside the drawing for what its other frames reach
+            Kind.FRAMES -> page.framesRect()?.let { blade.at(it.apply { inset(0f, -Ui.dp(this@Blades.c, 48f)) }) }
             Kind.READ, Kind.KEPT -> page.read()?.let { r -> blade.at(readBox(page, r.locus).apply { if (r.key == "legs") inset(0f, -Ui.dp(this@Blades.c, 64f)) }) }
             Kind.CURSOR, Kind.CELL -> (page.looseCaret()?.apply { top -= Ui.dp(this@Blades.c, 10f); bottom += Ui.dp(this@Blades.c, 24f) } ?: page.cursor)?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
             Kind.SHELF -> page.shelfRect()?.let { blade.at(RectF(0f, it.top - page.surface.top, 1f, it.bottom - page.surface.top)) }
