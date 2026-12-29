@@ -96,11 +96,32 @@ class ColourPickerTest : Picking() {
             val f = finger().down(spot(1.0, 0.9)).to(spot(3.0, 0.5))
             val x = v.width / 2f + out; val y = v.height / 2f
             assertEquals("while it moves", typed("another"), painted(v, x, y))
-            assertEquals("its ring", hex(Ui.theme.text), painted(v, x, y - 11.5f * d))
+            assertEquals("its outline", hex(Ui.theme.text), painted(v, x, y - 14f * d))
+            assertEquals("the pivot", typed("another"), painted(v, v.width / 2f, v.height / 2f)); assertEquals("the hand between them", typed("another"), painted(v, v.width / 2f + out / 2, y))
             f.up(); val s = key("strength"); tap(along("strength", 0.5f))
             assertEquals("on the ruler too", typed("another"), painted(s, 10 * d + 0.5f * (s.width - 20 * d), s.height - 12 * d))
             press("tools"); idle(300); page.set("draw-ink", "theme")
         }
+    }
+
+    @Test fun theArrowPointsAtTheColour() {
+        page.setNight(true); tools(); tap(spot(3.0, 0.5)); val v = disc(); val u = v.width / ColourCompass.SIZE.toFloat(); val m = v.width / 2f
+        val far = ((ColourCompass.RING_IN + ColourCompass.RING_OUT) / 2).toFloat() * u
+        assertEquals("in the ring, over its column", typed("another"), painted(v, m + far, m)); assertEquals("and only there", "#00000000", painted(v, m, m + far))
+        val light = ColourCompass.of(page.settings.drawInk!!).light
+        val (x, y) = at(v, 0f, 0f)
+        finger().down(x + m + far to y + m).to(x + m + far * 0.8f to y + m + far * 0.6f).to(x + m to y + m + far).up(); idle(100)
+        val now = ColourCompass.of(page.settings.drawInk!!); assertEquals("dragged round to violet", 6.0, now.turn, 0.1); assertEquals("no darker for it", light, now.light, 0.01)
+        assertEquals(typed("another"), painted(v, m, m + far)); assertEquals("#00000000", painted(v, m + far, m)); picture("compass-ring")
+    }
+
+    @Test fun aHardColourGetsAnOutline() {
+        for ((_, t) in Theme.presets) {
+            for (c in listOf(t.drawer, t.page, t.surface)) assertTrue("the drawer's own colour is outlined, so it shows", Theme.contrast(t.edgeFor(HexColor.withAlpha(c, 0xff))!!, t.drawer) >= 3)
+            for (c in listOf(-1, 0xff000000.toInt(), 0xff239494.toInt(), t.page, t.text)) assertTrue("the ring is seen round it", Theme.contrast(t.ringFor(c), c) >= 3)
+        }
+        assertNull("one that stands out has none", Theme.BAUHAUS.edgeFor(0xff1e4fa3.toInt()))
+        assertEquals("words that are faint themselves are no outline", 0xff000000.toInt(), Theme.BAUHAUS.copy(text = 0xffe0ddd0.toInt()).edgeFor(-1))
     }
 
     @Test fun aColourOutOfBlack() {
