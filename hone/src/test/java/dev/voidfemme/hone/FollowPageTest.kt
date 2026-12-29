@@ -177,6 +177,7 @@ class FollowPageTest : Drawers() {
         given("[] one [] two [x] three [] four"); finger().down(onWord("one")).also { idle(600) }.up(); idle(200); press("gather"); idle(200); pressIn("gather them here"); wait("the list") { page.document.gathers().isNotEmpty() }; idle(1000)
         idle(4000)   // the list is settled, and the page with it
         draw(395.0 to 680.0, 395.0 to 700.0, 392.0 to 910.0, 518.0 to 910.0, 515.0 to 700.0, 515.0 to 680.0)
+        idle(3000)   // the page moves up a little after this one
         val foot = page.shownWords.first { it.key == key(figures.last()) }.box.bottom / d - 10.0
         // what is in the jar: a zigzag from its foot to its neck
         draw(*(0..40).map { (if (it / 2 % 2 == 0) 410.0 else 500.0) to foot - it * 5 }.toTypedArray()); val jam = figures.last().id
