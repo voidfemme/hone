@@ -54,6 +54,9 @@ class FollowPageTest : Drawers() {
     }
     private fun pointsAt(id: Long, degrees: Double, cx: Double = 300.0, cy: Double = 400.0) { val a = points(id, cx, cy).first; assertTrue("$a, not $degrees", abs(((a - degrees) % 360 + 540) % 360 - 180) < 3) }
 
+    /** Waits until what is read and tidied beside the screen thread is in: that goes by real time, however busy the machine is. */
+    private fun settled() { var same = 0; wait("the page to settle") { val l = laid; Thread.sleep(30); idle(100); if (l === laid) same++ else same = 0; same >= 8 } }
+
     private val zone = TimeZone.getDefault()
     @After fun home() = TimeZone.setDefault(zone)
     /** The page's clock starts at [t] and goes with the test's. */
@@ -82,7 +85,7 @@ class FollowPageTest : Drawers() {
         assertEquals(Ticker.Every.MINUTE, ticker.every); assertTrue(ticker.going)
 
         // it goes on: drawn again, and nothing laid out, nothing to undo, nothing to save
-        val was = laid; val doc = page.document; val n = undo.size; page.paused(); page.resumed(); idle(200)
+        settled(); val was = laid; val doc = page.document; val n = undo.size; page.paused(); page.resumed(); settled()
         wait("the page to be written") { java.io.File(page.activity.filesDir, "docs").walk().none { it.name.endsWith(".tmp") } }
         val file = java.io.File(page.activity.filesDir, "docs").walk().filter { it.isFile }.associate { it.path to it.lastModified() to it.length() }
         idle(61_000); assertSame(was, laid); assertSame(doc, page.document); assertEquals(n, undo.size)
@@ -164,7 +167,7 @@ class FollowPageTest : Drawers() {
         val to = reach("turned to, degrees") as EditText; to.requestFocus(); to.setText("180"); to.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE); idle(300)
         assertEquals(180.0, page.followOf(fig(needle))!!.to, 0.0)
         // moved while the needle is still selected: it is let go, and goes along, with nothing laid out until the slider is
-        idle(1500); val r = page.controlRect(c)!!; val was = laid; val n = undo.size
+        settled(); val r = page.controlRect(c)!!; val was = laid; val n = undo.size
         val f = finger().down(onPage(r.left + 9 * d, r.bottom - 17 * d)).to(onPage(r.centerX(), r.bottom - 17 * d)); assertTrue(page.selection.isEmpty())
         assertSame(was, laid); assertEquals(n, undo.size); assertEquals(90.0, pose(needle).turn, 4.0); pointsAt(needle, 90.0, 300.0, 500.0)
         f.up(); idle(400); assertEquals(n + 1, undo.size); assertEquals(90.0, pose(needle).turn, 4.0); picture("follow-slider")
@@ -212,7 +215,7 @@ class FollowPageTest : Drawers() {
         tap(page.shownWords.first { (spots[it.key] as? Gathering.Spot.Box)?.box == two.id }.box.let { onPage(it.centerX(), it.centerY()) }); idle(600); assertTrue(page.document.everyTodo().first { it.box.id == two.id }.checked)
         assertEquals(0.5, pose(jam).fill, 1e-9); assertEquals("2 of 4", said()); picture("jar")
         // asked for something else, it is still the same list
-        page.openGather = page.document.gathers().single().id; page.setGather(page.gatherList()!!.spec.copy(what = dev.voidfemme.hone.core.GatherSpec.What.ALL)); idle(1500); page.openGather = null; idle(300)
+        page.openGather = page.document.gathers().single().id; page.setGather(page.gatherList()!!.spec.copy(what = dev.voidfemme.hone.core.GatherSpec.What.ALL)); idle(1500); page.openGather = null; wait("the new list counted") { said() != null }; idle(300)
         assertEquals(0.5, pose(jam).fill, 1e-9); assertEquals("2 of 4", said())
         page.openGather = page.document.gathers().single().id; page.removeGather(); idle(500); assertTrue("the list gone, it is as it was drawn", pose(jam).still); assertNull(said())
     }
@@ -223,7 +226,7 @@ class FollowPageTest : Drawers() {
         press("sets"); idle(300); pressIn("shows the time"); idle(300)
         val shown = { views().filterIsInstance<ControlLayer>().single().controls.single { it.id == c } }
         assertTrue(shown().live); assertTrue("${shown().raw}", shown().raw!!.startsWith("10:10")); assertEquals(Ticker.Every.MINUTE, ticker.every); picture("readout-time")
-        val was = laid; val n = undo.size; idle(31_000); assertTrue(shown().raw!!.startsWith("10:11")); assertSame(was, laid); assertEquals(n, undo.size)
+        settled(); val was = laid; val n = undo.size; idle(31_000); assertTrue(shown().raw!!.startsWith("10:11")); assertSame(was, laid); assertEquals(n, undo.size)
         pressIn("shows the date"); idle(300); assertTrue("${shown().raw}", "2026" in shown().raw!!); pressIn("sets a new value"); idle(300); assertNull(ticker.every)
     }
 
