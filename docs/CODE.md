@@ -62,6 +62,14 @@ Beside `HonePage`:
 
 `core/Gather.kt` and `Gathering.kt` are the lists that gather to-dos. Only the list's sentence is in the document, with what it asks for in a tag on its strokes; what it found is laid out under it and never saved. `Gathering.fill` is where the two are put together, so anything that lays out the page (`layOut`, exports) goes through it. A box on another page is ticked by `Gathering.tick`, on the documents' thread; undo keeps it in `elsewhere`, beside the document it was done from.
 
+`core/GatherFinds.kt` finds what else a list can gather: headings, the lines around links, the words a page is named by. `GatherOffers.kt` says what a selection is an example of. `GatherSpec.write` keeps four parts; a heading's size or a link's page goes inside the first (`HEADINGS:1`, `LINKS:doc-000012`), so an older Hone reads null. `HonePage.listHeld` and `openedTo` keep the page still while a list fills.
+
+`core/Live.kt` is what makes a drawing, or one part of a joined one, live: what it follows and its other frames, in the coordinates of its own ink. How it looks at a moment is a `Pose`, worked out when it is shown and never saved. `LiveLayer.kt` draws live drawings, and what lies in front of them, over the page's ink, so a pose changes without a layout or an edit. `HonePage.poseOf` decides which pose: the open frame, then as drawn while selected, then what it follows, then a flick. Exports go through `Doc.posed`.
+
+`core/Follow.kt` is what a live drawing follows. `Following.at` turns a `Dial` (how far along, or where a hand points) into a `Pose`. `HonePage.reading` finds the `Dial` for a `Binding`: a new source is a new `Binding` and a line there. `Ticker.kt` wakes the page on whole seconds or minutes, only while something shown needs it. `liveAt` finds a drawing where it is shown, not where it was drawn.
+
+`core/FlipBook.kt` is a drawing's frames: what is done to them (`FlipBook`) and which one shows at a moment (`Play`, worked out from the time). Frame 0 is the drawing's own ink; the rest are in `Live.frames`. While `HonePage.frames` is set, the pen and the eraser work on that frame only.
+
 ## Rules of the code
 
 - The apparatus and the pivots are edited only where an experiment needs to connect, and their tests never (`docs/BRIEF.md` lists the files).

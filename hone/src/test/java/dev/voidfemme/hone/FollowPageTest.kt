@@ -177,9 +177,9 @@ class FollowPageTest : Drawers() {
         page.set("details-join", "off"); line(300.0, 500.0, 300.0, 420.0); val f = figures.single().id
         val c = page.placeControl(ControlKind.SLIDER, 200 * d, 700 * d)!!; page.bindControl(c, Binding.PageValue("x")); page.selectedControl = null; idle(400)
         hold(300.0, 450.0); press("motion"); idle(300); assertNull("one drawing changes to nothing", find("it changes frame")); pressIn("its frames"); idle(300)
-        for (x in listOf(340.0, 380.0)) { press("new frame"); idle(200); ink(*lineOf(300.0 to 500.0, x to 425.0)); wait("the frame") { !page.waiting }; idle(200) }
+        for (x in listOf(340.0, 380.0)) { press("new frame"); idle(200); ink(*(0..12).map { p(300 + (x - 300) * it / 12, 500.0 - 75 * it / 12) }.toTypedArray()); wait("the frame") { !page.waiting }; idle(200) }
         press("done with the frames"); idle(400); assertEquals(2, fig(f).live.single().frames.size)
-        press("write"); hold(300.0, 450.0); press("motion"); idle(300); pressIn("follows the value: x"); idle(300); pressIn("it changes frame"); idle(300); picture("follow-frames")
+        press("write"); hold(300.0, 450.0); press("motion"); idle(300); pressIn("follows the value: x"); idle(300); pressIn("it changes frame"); idle(300); picture("follow-frames"); off()
         val ways = fig(f).live.single(); assertEquals(Follow.How.FRAME, ways.follow!!.how); assertEquals(2, ways.frames.size)
         idle(1500); val r = page.controlRect(c)!!
         finger().down(onPage(r.left + 9 * d, r.bottom - 17 * d)).to(onPage(r.centerX(), r.bottom - 17 * d)).up(); idle(400); assertEquals(1, pose(f).frame)

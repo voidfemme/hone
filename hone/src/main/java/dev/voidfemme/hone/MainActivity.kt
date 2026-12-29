@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
     private fun handle() {
         val f = page.selection.singleOrNull()?.takeIf { drawer.shows == null && !fingers.choosing }?.let { page.document.figureByKey(it) }
         // while it is said what the drawing follows, the point it turns about is on it, and the handles are not
-        val dot = turnDot.put(f?.takeIf { blade.openPart == "follow" })
+        val dot = turnDot.put(f?.takeIf { blade.openPart == "motion" })
         handles.put(f.takeIf { !dot }, f?.let { g -> page.shownWords.firstOrNull { it.key in page.selection }?.box })
     }
 

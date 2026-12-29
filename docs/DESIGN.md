@@ -24,7 +24,7 @@ Pictures, to the tablet's scale: `design/1-rail.png`, `design/1-rail-moves.png`,
 6. **Every catch is felt.** A part passing a key ticks; a part arriving clicks, with the instrument's own sounds, volume and vibration setting.
 7. **Mistakes are cheap.** One stroke is one undo.
 
-No points, streaks, unlocks or celebrations. No bounce, and nothing moves by itself. The page stays calm; the play is in the parts around it.
+No points, streaks, unlocks or celebrations. No bounce, and nothing moves by itself, except a drawing you told to follow the time: it goes on in steps, a second or a minute at a time. The page stays calm; the play is in the parts around it.
 
 ## Low floor, high ceiling: one stroke
 **Touch a name, pull it out, slide to a key, let go.** The seven names on the rail and the seven quick keys of every drawer sit in the same seven rows. So a command is always "from this row, out, to that row": 49 of them, each one stroke.

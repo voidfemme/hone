@@ -58,5 +58,9 @@ object Changes {
         "Back up everything into one file: settings, machine, back up. Bring in, just under it, puts it all back, here or in another Hone.",
     ), listOf(
         "The eraser keeps up on a drawing with hundreds of lines, where Hone used to stop answering. The rest of a drawing also stays where it is when you rub out its lower left corner.",
+    ), listOf(
+        "Hold a heading and press gather for a contents list that stays right, or every page's headings. Hold a linked word for everything that links to the same page, or gather a tag's pages from page, title and tags.",
+        "Draw a clock and let it tell the time: hold a hand, press motion, and say whether it is the hour, the minute or the second. A drawing can also follow a slider, or fill up as a list's boxes are ticked, and a readout can show the time or the date.",
+        "A drawing can be a flip book. Select it, press motion, then frames, and draw each one right on the page; then flick the drawing to set it going. Copied drawings can be pasted now, too.",
     ))
 }

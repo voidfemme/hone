@@ -61,20 +61,20 @@ class FollowPart(private val page: HonePage, private val figures: () -> List<Doc
             out.add(Parts.keys(c, listOf(key("split", "split it into its drawings", { false }) { page.splitDrawing(f); changed() })))
         }
         val names = page.setNames(); val lists = ticksOf(page.gatherLists())
-        out.add(note("It goes by the time"))
+        out.add(note("Let it follow the time"))
         out.add(Parts.keys(c, listOf(Binding.Time.Of.HOUR, Binding.Time.Of.MINUTE, Binding.Time.Of.SECOND).map { by(it.word, "follows the ${it.word}", Binding.Time(it)) }))
         if (names.isNotEmpty()) {
-            out.add(note("by a value that a control on this page sets"))
+            out.add(note("or a value that a control on this page sets"))
             out.add(Parts.keys(c, names.map { by(it, "follows the value: $it", Binding.PageValue(it)).exactly() }))
         }
         if (lists.isNotEmpty()) {
-            out.add(note("by how many boxes are ticked"))
+            out.add(note("or how many boxes are ticked"))
             out.add(Parts.keys(c, lists.map { (b, word, says) -> by(word, "follows $word: $says", b) }))
         }
-        if (names.isEmpty() && lists.isEmpty()) out.add(note("With a slider or a switch on the page, or a list that gathers boxes, it can go by that too."))
+        if (names.isEmpty() && lists.isEmpty()) out.add(note("With a slider or a switch on the page, or a list that gathers boxes, it can follow that too."))
         val n = now ?: return out
         if (n.bind is Binding.Count) out.add(Parts.note(c, ALL_BOXES))
-        out.add(note("and"))
+        out.add(note("and it"))
         val frames = f.live.firstOrNull { it.part == null }?.frames.orEmpty().isNotEmpty()
         fun does(word: String, h: Follow.How) = key(word, "it $word", { now?.how == h }) { fig?.let { g -> page.followOf(g)?.let { set(g, it.copy(how = h, about = it.about ?: page.turnsAbout(g))) } } }
         out.add(Parts.keys(c, listOfNotNull(does("turns", Follow.How.TURN), does("stretches", Follow.How.STRETCH), does("fills", Follow.How.FILL), if (frames || n.how == Follow.How.FRAME) does("changes frame", Follow.How.FRAME) else null)))
