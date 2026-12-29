@@ -1016,16 +1016,20 @@ object Flow {
 
     private fun InkStroke.withTags(extra: Map<String, String>) = if (extra.isEmpty()) this else InkStroke(points, color, width, id, tags + extra)
 
+    /** Nearer than this, px, is the same place: it comes from counting, not from anything moving. */
+    private const val SAME = 0.01
+
     /** [move], or the stroke the last layout made from this very stroke with the same move. */
     private fun cachedMove(cache: FlowCache, st: InkStroke, k: Double, fromX: Double, fromY: Double, toX: Double, toY: Double): InkStroke {
         val m = cache.last[st.id]
-        val out = if (m != null && m.src === st && m.k == k && m.fromX == fromX && m.fromY == fromY && m.toX == toX && m.toY == toY) {
-            cache.reused++; m.out
-        } else {
-            cache.made++; move(st, k, fromX, fromY, toX, toY)
+        // where its ink ends up is what counts: a drawing that grew lies by another corner, but its lines are where they were
+        if (m != null && m.src === st && m.k == k && kotlin.math.abs(toX - fromX * k - (m.toX - m.fromX * k)) < SAME && kotlin.math.abs(toY - fromY * k - (m.toY - m.fromY * k)) < SAME) {
+            cache.reused++
+            cache.next[st.id] = m   // as it was first moved, so that many small differences don't add up
+            return m.out
         }
-        cache.next[st.id] = FlowCache.Moved(st, k, fromX, fromY, toX, toY, out)
-        return out
+        cache.made++
+        return move(st, k, fromX, fromY, toX, toY).also { cache.next[st.id] = FlowCache.Moved(st, k, fromX, fromY, toX, toY, it) }
     }
 
     /** Scales [st] by [k] about (fromX, fromY) and puts that point at (toX, toY). */

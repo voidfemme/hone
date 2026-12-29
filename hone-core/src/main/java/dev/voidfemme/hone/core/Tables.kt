@@ -102,7 +102,12 @@ object Tables {
     }
 
     /** Whether [s] could be a line of a table (so a pause between table lines doesn't split the table up). */
-    fun lineLike(s: InkStroke, xh: Double) = pieces(s, xh) != null
+    fun lineLike(s: InkStroke, xh: Double): Boolean {
+        // asked of every line of a drawing whenever one is added to it, and lines don't change
+        asked[s]?.let { (at, yes) -> if (at == xh) return yes }
+        return (pieces(s, xh) != null).also { asked[s] = xh to it }
+    }
+    private val asked = java.util.Collections.synchronizedMap(java.util.WeakHashMap<InkStroke, Pair<Double, Boolean>>())
 
     /** The table drawn in [strokes] (written at letter height [xh]), or null if there isn't one. [pieces]: for one who has them already. */
     fun detect(strokes: List<InkStroke>, xh: Double, pieces: (InkStroke, Double) -> List<Rule>? = ::pieces): Found? {
