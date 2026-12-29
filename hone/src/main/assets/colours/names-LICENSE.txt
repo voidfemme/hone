@@ -1,4 +1,4 @@
-names.csv is the short list of color-name-list 14.90.0 (https://github.com/meodai/color-names), less five names.
+names.csv is the short list of color-name-list 14.90.0 (https://github.com/meodai/color-names), less Indian Red, and with Harem Silk called Harlot Silk.
 
 MIT License
 
