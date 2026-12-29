@@ -18,9 +18,12 @@ object ColourCompass {
     const val RINGS = 7
     const val SIZE = 288.0
     /** The handle goes from here (white) ... */
-    const val INNER = 20.0
+    const val INNER = 17.0
     /** ... to here (black), where the disc ends. */
-    const val RIM = 130.0
+    const val RIM = 111.0
+    /** Round it, past a margin the hand's arrow stands in, the one field that is picked. */
+    const val RING_IN = 126.0
+    const val RING_OUT = 143.0
 
     val NAMES = listOf("yellow", "yellow-orange", "orange", "red-orange", "red", "red-violet", "violet", "blue-violet", "blue", "blue-green", "green", "yellow-green")
 

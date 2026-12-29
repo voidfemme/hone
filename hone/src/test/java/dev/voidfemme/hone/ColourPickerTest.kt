@@ -103,6 +103,17 @@ class ColourPickerTest : Picking() {
         }
     }
 
+    @Test fun theArrowPointsAtTheColour() {
+        page.setNight(true); tools(); tap(spot(3.0, 0.5)); val v = disc(); val u = v.width / ColourCompass.SIZE.toFloat(); val m = v.width / 2f
+        val far = ((ColourCompass.RING_IN + ColourCompass.RING_OUT) / 2).toFloat() * u
+        assertEquals("in the ring, over its column", typed("another"), painted(v, m + far, m)); assertEquals("and only there", "#00000000", painted(v, m, m + far))
+        val light = ColourCompass.of(page.settings.drawInk!!).light
+        val (x, y) = at(v, 0f, 0f)
+        finger().down(x + m + far to y + m).to(x + m + far * 0.8f to y + m + far * 0.6f).to(x + m to y + m + far).up(); idle(100)
+        val now = ColourCompass.of(page.settings.drawInk!!); assertEquals("dragged round to violet", 6.0, now.turn, 0.1); assertEquals("no darker for it", light, now.light, 0.01)
+        assertEquals(typed("another"), painted(v, m, m + far)); assertEquals("#00000000", painted(v, m + far, m)); picture("compass-ring")
+    }
+
     @Test fun aColourOutOfBlack() {
         tools(); assertEquals("#141414", typed("another")); picture("compass-from-black")
         tap(spot(4.0, 0.5)); assertTrue("one touch gives a colour", ColourCompass.of(page.settings.drawInk!!).strength > 0.5); assertEquals(4.0, ColourCompass.of(page.settings.drawInk!!).turn, 0.1)

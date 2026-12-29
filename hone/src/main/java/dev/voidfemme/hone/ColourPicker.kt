@@ -203,6 +203,10 @@ class ColourDisc(context: Context, private val settle: () -> Boolean, private va
                  private val put: (Pick, Boolean) -> Unit, private val back: () -> Unit) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val hand = Path()
+    private val cell = Path()
+    private val round = RectF()
+    /** The finger went down on the ring outside the disc: it only turns the hand. */
+    private var turning = false
     /** The fields, painted once for each strength: under a moving hand they stay as they are. */
     private var fields: Bitmap? = null
     private var painted = -1.0
@@ -238,25 +242,38 @@ class ColourDisc(context: Context, private val settle: () -> Boolean, private va
         c.drawBitmap(paintFields(at.strength), 0f, 0f, null)
         p.style = Paint.Style.FILL
         val rim = m - (ColourCompass.RIM * k).toFloat(); val bar = Ui.dp(context, 2f)
-        c.save(); c.rotate((at.turn * 360 / ColourCompass.HOURS).toFloat(), m, m)
+        // the field of the ring over the column the hand is in, in the colour picked
+        val r0 = (ColourCompass.RING_IN * k).toFloat(); val r1 = (ColourCompass.RING_OUT * k).toFloat(); val step = 360f / ColourCompass.HOURS
+        val a = Math.round(at.turn) * step - step / 2 - 90f
+        cell.rewind(); round.set(m - r1, m - r1, m + r1, m + r1); cell.arcTo(round, a, step, true)
+        round.set(m - r0, m - r0, m + r0, m + r0); cell.arcTo(round, a + step, -step); cell.close()
+        p.color = HexColor.withAlpha(now().argb, 0xff); c.drawPath(cell, p)
+        // framed like every square of colour, so a pale one doesn't go into the drawer
+        p.style = Paint.Style.STROKE; p.strokeWidth = Ui.rule(context).toFloat(); p.color = ink; c.drawPath(cell, p); p.style = Paint.Style.FILL
+        c.save(); c.rotate((at.turn * step).toFloat(), m, m)
         p.color = ground; c.drawRect(m - 2 * bar, rim, m + 2 * bar, m, p)
         p.color = ink; c.drawRect(m - bar, rim - bar, m + bar, m, p)
-        hand.rewind(); hand.moveTo(m, bar / 2); hand.lineTo(m + rim * 0.5f, rim); hand.lineTo(m - rim * 0.5f, rim); hand.close(); c.drawPath(hand, p)
+        hand.rewind(); hand.moveTo(m, m - r0 + 2f * k); hand.lineTo(m + 7.5f * k, rim); hand.lineTo(m - 7.5f * k, rim); hand.close(); c.drawPath(hand, p)
         val y = m - (ColourCompass.reach(at.light) * k).toFloat()
         handle(c, m, y, Ui.dp(context, if (width < Ui.dp(context, 240f)) 11f else 13f), now().argb, p)
         c.restore()
         p.color = ink; c.drawCircle(m, m, 5f * k, p)
-        if (isFocused) { p.color = t.link; p.style = Paint.Style.STROKE; p.strokeWidth = 2f * Ui.rule(context); c.drawCircle(m, m, m - rim * 0.5f, p) }
+        if (isFocused) { p.color = t.link; p.style = Paint.Style.STROKE; p.strokeWidth = 2f * Ui.rule(context); c.drawCircle(m, m, m - 1.5f * Ui.rule(context), p) }
     }
 
-    private fun to(e: MotionEvent, done: Boolean) { val m = width / 2f; put(ColourCompass.at(((e.x - m) / unit).toDouble(), ((e.y - m) / unit).toDouble(), get(), settle()), done) }
+    private fun to(e: MotionEvent, done: Boolean) {
+        val m = width / 2f; val from = get()
+        val p = ColourCompass.at(((e.x - m) / unit).toDouble(), ((e.y - m) / unit).toDouble(), from, settle())
+        put(if (turning) p.copy(light = from.light) else p, done)
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // beside the disc is not on it: what it stands in can be scrolled there
-                if (hypot(e.x - width / 2f, e.y - width / 2f) > width / 2f) return false
+                val out = hypot(e.x - width / 2f, e.y - width / 2f); if (out > width / 2f) return false
+                turning = out > (ColourCompass.RIM + ColourCompass.RING_IN) / 2 * unit
                 parent.requestDisallowInterceptTouchEvent(true); to(e, false)
             }
             MotionEvent.ACTION_MOVE -> to(e, false)
