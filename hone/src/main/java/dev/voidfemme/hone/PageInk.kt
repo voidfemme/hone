@@ -9,7 +9,9 @@ import android.graphics.PorterDuff
 import dev.voidfemme.hone.core.Damage
 import dev.voidfemme.hone.core.Deco
 import dev.voidfemme.hone.core.HexColor
+import dev.voidfemme.hone.core.Rubbing
 import dev.voidfemme.hone.core.Tags
+import dev.voidfemme.ink.InkPoint
 import dev.voidfemme.ink.InkStroke
 
 /**
@@ -27,14 +29,15 @@ class PageInk {
     class Content(val gen: Int, val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray,
                   val faded: Set<Long>, val hidden: Set<Long>, val width: Float,
                   /** How near the sheet is, and how wide it is then, px. */ val zoom: Float = 1f, val across: Float = 0f,
-                  /** The strokes that are drawings, not writing. */ val drawn: Set<Long> = emptySet()) {
+                  /** The strokes that are drawings, not writing. */ val drawn: Set<Long> = emptySet(),
+                  /** What the eraser has taken of them so far ([Damage.Page.gone]). */ val gone: Map<Long, List<ClosedRange<Double>>> = emptyMap()) {
         /**
          * There is coloured ink on the page. The coloured layer lies over the masks, so drawings in the
          * theme's ink are painted into it too, each in its place in the pile: on top of the coloured
          * ink they were drawn on, not behind it.
          */
         internal val piled = drawn.isNotEmpty() && strokes.any { it.tags.containsKey(Tags.INK) && !it.tags.containsKey(Tags.DECO) || it.tags[Tags.KIND] == Tags.PICTURE }
-        internal val page = Damage.Page(strokes, tops, bottoms, faded, hidden, if (piled) drawn else emptySet())
+        internal val page = Damage.Page(strokes, tops, bottoms, faded, hidden, if (piled) drawn else emptySet(), gone)
     }
 
     /**
@@ -188,6 +191,9 @@ class PageInk {
                 if (st.tags[Tags.FONT] == null) flushFill()
                 continue
             }
+            // under the eraser: what is left of it, as heavy as it was, so nothing but what was rubbed looks different
+            val left = c.gone[st.id]?.let { Rubbing.kept(st.points.size, it) }
+            if (left != null && left.isEmpty()) continue
             // a picture: drawn into its frame, in full colour
             if (st.tags[Tags.KIND] == Tags.PICTURE) {
                 // the frame may be turned: the picture is drawn upright into it, then turned about its middle
@@ -236,19 +242,24 @@ class PageInk {
             }
             flushFill()
             val target = when { !mask -> cc!!; st.tags[Tags.KIND] == Tags.DOODLE -> cd!!; else -> ci }
-            val path = Path()
-            // a very long line goes down a stretch at a time: outlining it all at once takes a lot of memory
-            // (a faint one stays whole, or it would be darker where the stretches meet)
-            var inPath = 0
-            st.points.forEachIndexed { k, p ->
-                if (k == 0) path.moveTo(p.x, p.y - top) else path.lineTo(p.x, p.y - top)
-                if (++inPath >= STRETCH && !faded) { target.drawPath(path, pen); path.rewind(); path.moveTo(p.x, p.y - top); inPath = 1 }
-            }
-            if (st.points.size == 1) path.lineTo(st.points[0].x + 0.1f, st.points[0].y - top)
-            target.drawPath(path, pen)
+            if (left != null) { for (r in left) line(Rubbing.stretch(st.points, r.start, r.endInclusive), top, target, pen, faded); continue }
+            line(st.points, top, target, pen, faded)
         }
         flushFill()
         return missing
+    }
+
+    private fun line(points: List<InkPoint>, top: Float, target: Canvas, pen: Paint, faded: Boolean) {
+        val path = Path()
+        // a very long line goes down a stretch at a time: outlining it all at once takes a lot of memory
+        // (a faint one stays whole, or it would be darker where the stretches meet)
+        var inPath = 0
+        points.forEachIndexed { k, p ->
+            if (k == 0) path.moveTo(p.x, p.y - top) else path.lineTo(p.x, p.y - top)
+            if (++inPath >= STRETCH && !faded) { target.drawPath(path, pen); path.rewind(); path.moveTo(p.x, p.y - top); inPath = 1 }
+        }
+        if (points.size == 1) path.lineTo(points[0].x + 0.1f, points[0].y - top)
+        target.drawPath(path, pen)
     }
 
     private companion object {

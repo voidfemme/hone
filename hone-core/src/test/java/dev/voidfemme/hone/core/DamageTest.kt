@@ -59,4 +59,15 @@ class DamageTest {
         assertTrue(m.zipWithNext().all { (a, b) -> a.bottom < b.top })
         assertTrue(m.first().top >= 100f && m.last().bottom <= 1800f)
     }
+
+    @Test fun theEraserPaintsOnlyWhereItWent() {
+        val long = InkStroke(List(101) { InkPoint(10f * it, 100f, 0.5f, 0f, 0f, it.toLong()) }, 0, 4f, 1)
+        fun with(gone: Map<Long, List<ClosedRange<Double>>>) = Damage.Page(listOf(long), floatArrayOf(100f), floatArrayOf(100f), emptySet(), emptySet(), gone = gone)
+        val a = with(emptyMap()); val b = with(mapOf(1L to listOf(20.0..30.0))); val c = with(mapOf(1L to listOf(20.0..31.0)))
+        assertTrue(bands(a, b)!!.single().let { it.left in 180f..200f && it.right in 300f..320f })
+        assertTrue("only the new end of it", bands(b, c)!!.single().let { it.left > 285f })
+        assertEquals("called off, it is back", 1, bands(c, a)!!.size)
+        assertEquals("all of it, however long", 1, bands(a, with(mapOf(1L to listOf(0.0..1e9))))!!.size)
+        assertEquals(0, bands(b, with(mapOf(1L to listOf(20.0..30.0))))!!.size)
+    }
 }

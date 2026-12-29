@@ -102,7 +102,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
             if (pen && (penErases || button)) {
                 if (!page.rubStart()) return true
                 doing = Doing.RUB; lastX = e.x; lastY = e.y
-                page.rubAlong(e.x, e.y, e.x, e.y); invalidate()
+                page.rubAlong(e.x, e.y, e.x, e.y); page.rubShow(); invalidate()
                 return true
             }
             if (pen && !penSelects) return false
@@ -254,7 +254,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         fun to(x: Float, y: Float) { page.rubAlong(lastX, lastY, x, y); lastX = x; lastY = y }
         for (h in 0 until e.historySize) to(e.getHistoricalX(h), e.getHistoricalY(h))
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> to(e.x, e.y)
+            MotionEvent.ACTION_MOVE -> { to(e.x, e.y); page.rubShow() }
             MotionEvent.ACTION_UP -> { to(e.x, e.y); doing = Doing.NOTHING; page.rubDone() }
             MotionEvent.ACTION_CANCEL -> { doing = Doing.NOTHING; page.rubCancel() }
         }

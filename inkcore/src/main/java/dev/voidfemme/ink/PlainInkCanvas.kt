@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.Rect
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import androidx.input.motionprediction.MotionEventPredictor
@@ -45,12 +48,42 @@ class PlainInkCanvas(context: Context) : View(context), InkCanvas {
         // the same ink with some more after it (the usual change): only what's new is painted,
         // so ink that is waiting isn't painted all over again for every stroke that joins it
         val had = committed.size
-        val more = newStrokes.size >= had && committed.indices.all { sameLook(committed[it], newStrokes[it]) }
+        var first = 0
+        while (first < had && first < newStrokes.size && sameLook(committed[first], newStrokes[first])) first++
+        val more = first == had
+        // a few in the middle changed (the eraser took some of them): only round those
+        var last = 0
+        if (!more) while (last < minOf(had, newStrokes.size) - first && sameLook(committed[had - 1 - last], newStrokes[newStrokes.size - 1 - last])) last++
+        val changed = if (more) emptyList() else committed.subList(first, had - last) + newStrokes.subList(first, newStrokes.size - last)
         committed.clear()
         committed.addAll(newStrokes)
         if (more && newStrokes.size == had) return
-        if (more) bakeCanvas?.let { c -> for (k in had until newStrokes.size) painter.stroke(c, newStrokes[k]) } else rebake()
+        if (more) bakeCanvas?.let { c -> for (k in had until newStrokes.size) painter.stroke(c, newStrokes[k]) } else rebake(round(changed))
         invalidate()
+    }
+
+    /** The box round [ink] with its width, whole px. */
+    private fun round(ink: List<InkStroke>): Rect {
+        val r = RectF(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY)
+        for (s in ink) if (s.points.isNotEmpty()) {
+            val e = s.extent; val room = s.width / 2 + 2f
+            r.left = minOf(r.left, e[0] - room); r.top = minOf(r.top, e[1] - room); r.right = maxOf(r.right, e[2] + room); r.bottom = maxOf(r.bottom, e[3] + room)
+        }
+        return if (r.left > r.right) Rect() else Rect().also { r.roundOut(it) }
+    }
+
+    /** Paints what is in [box] again. */
+    private fun rebake(box: Rect) {
+        val c = bakeCanvas ?: return
+        c.save()
+        if (c.clipRect(box)) {
+            c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            for (s in committed) {
+                val e = s.extent; val room = s.width / 2 + 2f
+                if (s.points.isNotEmpty() && e[2] + room >= box.left && e[0] - room <= box.right && e[3] + room >= box.top && e[1] - room <= box.bottom) painter.stroke(c, s)
+            }
+        }
+        c.restore()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

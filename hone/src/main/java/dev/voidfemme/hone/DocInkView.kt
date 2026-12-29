@@ -40,7 +40,11 @@ class DocInkView(context: Context) : View(context) {
         val gen get() = ink.gen
         val hidden get() = ink.hidden
         /** The same, with only [hidden] left out. */
-        fun hiding(gen: Int, hidden: Set<Long>) = Content(PageInk.Content(gen, ink.strokes, ink.tops, ink.bottoms, ink.faded, hidden, ink.width, ink.zoom, ink.across, ink.drawn), shapes)
+        fun hiding(gen: Int, hidden: Set<Long>) = with(gen, hidden, ink.gone)
+        /** The same, without what the eraser has taken. */
+        fun rubbed(gen: Int, gone: Map<Long, List<ClosedRange<Double>>>) = with(gen, hidden, gone)
+        private fun with(gen: Int, hidden: Set<Long>, gone: Map<Long, List<ClosedRange<Double>>>) =
+            Content(PageInk.Content(gen, ink.strokes, ink.tops, ink.bottoms, ink.faded, hidden, ink.width, ink.zoom, ink.across, ink.drawn, gone), shapes)
     }
     /** A highlight, heading band or link mark: a line from (x0, y0) to (x1, y1), [w] thick (document px). */
     private class Shape(val kind: String, val x0: Float, val y0: Float, val x1: Float, val y1: Float, val w: Float, val color: Int?, val level: Int, val id: Long,
@@ -186,6 +190,18 @@ class DocInkView(context: Context) : View(context) {
         if (c.hidden == all) return
         gen++
         content = c.hiding(gen, all)
+        paint()
+    }
+
+    /**
+     * What the eraser has taken so far, by stroke ([dev.voidfemme.hone.core.Rubbing.joined]): same layout, and only those
+     * stretches are painted again. It holds until the next [setContent], which has the ink as it is then.
+     */
+    fun setGone(gone: Map<Long, List<ClosedRange<Double>>>) {
+        val c = content ?: return
+        if (c.ink.gone.isEmpty() && gone.isEmpty()) return
+        gen++
+        content = c.rubbed(gen, gone)
         paint()
     }
 

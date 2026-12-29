@@ -542,6 +542,17 @@ data class Doc(
     )
 
     /**
+     * The things in [now] (by id) as they are there, the rest untouched. A table's lines and what is written in
+     * its cells can both be in it. Not for blocks themselves.
+     */
+    fun updateAll(now: Map<Long, DocItem>): Doc {
+        if (now.isEmpty()) return this
+        // a table in [now] still has its old cells
+        fun of(l: List<DocItem>): List<DocItem> = cellsMapped(if (l.none { it.id in now }) l else l.map { now[it.id] ?: it }) { c -> if (c.none { it.id in now }) c else c.map { now[it.id] ?: it } }
+        return copy(paragraphs = paragraphs.map { p -> p.copy(items = of(p.items)) }, boxes = boxes.map { b -> b.copy(items = of(b.items)) })
+    }
+
+    /**
      * Paragraph [p] made a heading of [level] (1 to 4), or ordinary text with 0. A paragraph
      * started with "#" keeps its "#" hidden for a heading; made ordinary text, the "#" shows.
      */
