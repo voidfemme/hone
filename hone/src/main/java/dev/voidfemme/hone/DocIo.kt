@@ -58,10 +58,13 @@ object DocIo {
     fun restore(store: PageStore, id: String, done: () -> Unit) = run({ store.restoreDoc(id) }) { deleted.remove(id); done() }
 
     /** Documents with a version still to be written. */
-    fun waiting(): Set<String> = unsaved.keys.toSet() + setOfNotNull(writing)
+    fun waiting(): Set<String> = HashSet(unsaved.keys) + setOfNotNull(writing)
 
     /** Every document, counting ones still waiting to be written for the first time. */
-    fun ids(store: PageStore): List<String> = (unsaved.keys + listOfNotNull(writing) + store.docIds()).distinct().filter { it !in deleted }.sorted()
+    // looked for in the order a save goes through them, each before the next: a page left out here
+    // for a moment had its id given to the next new page, which then took its place. Copied Java's way:
+    // Kotlin's toList and toSet fail when the only one goes while they look
+    fun ids(store: PageStore): List<String> = (ArrayList(unsaved.keys) + listOfNotNull(writing) + store.docIds()).distinct().filter { it !in deleted }.sorted()
 
     /** Whether [id] is a document, one still waiting to be written too. Surer than looking for it in [ids] (see [PageStore.hasDoc]). */
     fun exists(store: PageStore, id: String): Boolean = id !in deleted && (unsaved.containsKey(id) || writing == id || store.hasDoc(id))
