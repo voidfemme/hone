@@ -132,7 +132,7 @@ class Machines(private val page: HonePage) : PivotLayer.Hand {
     fun draw(c: Canvas) {
         word.color = HexColor.withAlpha(Ui.theme.text, 0xff); word.typeface = Ui.sans
         line.color = word.color; line.strokeWidth = 1.25f
-        for (p in chain.pivots) p.machine?.let { m ->
+        for (p in chain.pivots) if (page.pins.sees(p.centre.value)) p.machine?.let { m ->
             // a ring round its dot: more than one arm in here
             c.drawCircle(p.centre.value.x, p.centre.value.y, PivotChain.DOT_RADIUS + 3f, line)
             val at = nameAt(p); c.drawText(m.name, at.x, at.y - (word.ascent() + word.descent()) / 2f, word)
