@@ -66,6 +66,8 @@ Beside `HonePage`:
 
 - The apparatus and the pivots are edited only where an experiment needs to connect, and their tests never (`docs/BRIEF.md` lists the files).
 - Everything slow goes through `Engine.run` or `DocIo.run`. Never read a document or touch the letter collections on the screen thread.
+- The pen comes first. While it draws, `page.penFirst` (`core/PenFirst.kt`) holds back what can wait: layout, words going in, what `Engine.run` found. Work of your own that a timer or another thread sets off, and that takes a while on the screen thread, goes through `penFirst.run`. What the pen itself drags isn't held back. The timing log has a `pen` line for each stroke, with the frames the screen `missed` (`core/StrokeWatch.kt`).
+- Tests that say what must hold for every case use kotest-property (`checkAll`), beside the usual JUnit ones: `PenFirstTest`, `StrokeWatchTest`, `PenFirstPageTest`. When one fails it prints the smallest case it found, and the seed to run it again.
 - Colours and type come from `Ui.theme` and `Ui`, never written into a view.
 - Change a document through `HonePage`. Its operations handle undo, saving and locked layers. If you need one that is missing, add it there, in the same way as its neighbours.
 - Documents are saved for you.

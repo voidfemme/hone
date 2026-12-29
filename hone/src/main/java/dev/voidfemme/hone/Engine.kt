@@ -191,6 +191,9 @@ class Engine private constructor(context: Context) {
         return r
     }
 
+    /** UI thread: called with what shows a finished job, to do it when it suits. Null: at once. */
+    var whenReady: ((() -> Unit) -> Unit)? = null
+
     /**
      * Runs [work] on the worker and hands the result to [done] on the UI thread. [name]
      * is what the timing log calls it; the log also records what you did that set it off.
@@ -205,7 +208,7 @@ class Engine private constructor(context: Context) {
             val r = runCatching(work)
             r.exceptionOrNull()?.let { Log.e("HandEngine", "background job failed", it); span?.put("error", it.javaClass.simpleName) }
             Perf.workDone(span)
-            main.post { Perf.applyResult(span) { done(r) } }
+            main.post { val show = { Perf.applyResult(span) { done(r) } }; whenReady?.invoke(show) ?: show() }
         })
     }
 

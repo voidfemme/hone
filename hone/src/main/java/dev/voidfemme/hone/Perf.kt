@@ -6,6 +6,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.ViewTreeObserver
+import dev.voidfemme.hone.core.StrokeWatch
 import java.io.BufferedWriter
 import java.io.File
 import java.text.SimpleDateFormat
@@ -31,6 +32,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *            apply_ms putting the result on screen, latency_ms from its input to the
  *            end of all that; <part>_ms/<part>_n time spent in named parts, and how often
  *   jank     the screen missed frames; during names what the screen thread was doing
+ *   pen      a line the pen drew: missed is how many times the screen refreshed with nothing new
+ *            while it did, worst_ms the longest wait for a frame, during what the screen thread
+ *            was doing then, late_ms the longest a touch waited to be looked at
  *   burst    many quick repeats of one span (scrolling redraws) folded into one line
  *   mark     something was marked as slow, by hand
  */
@@ -324,6 +328,26 @@ object Perf {
         view.viewTreeObserver.addOnDrawListener(listener)
     }
 
+    // ---------------- the pen's frames ----------------
+
+    private var pen = StrokeWatch(16_666_667L)
+
+    /** How long the screen shows one frame, from its refresh rate. */
+    fun refreshRate(hz: Float) { if (hz > 1f) pen = StrokeWatch((1e9 / hz).toLong()) }
+
+    /** Screen thread, as are the next two: the pen starts drawing. A frame's time and this one are on the same clock. */
+    fun penDown() { if (enabled) pen.down(SystemClock.uptimeMillis() * 1_000_000) }
+    fun penTouch(agoMs: Long) = pen.touch(agoMs)
+    fun penUp() {
+        val r = pen.up(SystemClock.uptimeMillis() * 1_000_000, (onMain ?: lastMain)?.name) ?: return
+        lastPen = r
+        event("pen", "ms" to r.length / 1e6, "frames" to r.frames, "missed" to r.missed, "worst_ms" to r.worst / 1e6,
+            "during" to r.during?.takeIf { r.missed > 0 }, "late_ms" to r.late)
+    }
+    /** How the last line went. */
+    var lastPen: StrokeWatch.Report? = null
+        private set
+
     // ---------------- dropped frames ----------------
 
     /** Watches frame times on the screen thread; gaps over [threshold] are logged as jank. */
@@ -342,6 +366,7 @@ object Perf {
 
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
+            pen.frame(frameTimeNanos, (onMain ?: lastMain)?.name)
             if (last != 0L && enabled) {
                 val gap = frameTimeNanos - last
                 if (gap > THRESHOLD_NS) {
