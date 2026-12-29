@@ -94,10 +94,10 @@ class AnalysisCache(
             if (f != null && diskBytes > 0) {
                 runCatching {
                     f.parentFile?.mkdirs()
+                    countDisk()   // before this one is there, or it is counted twice
                     val tmp = File(f.parentFile, f.name + ".tmp")
                     tmp.writeBytes(bytes)
                     if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
-                    countDisk()
                     diskUsed += onDisk(bytes.size.toLong())
                     trimDisk()
                 }
