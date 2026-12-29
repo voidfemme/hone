@@ -38,13 +38,14 @@ class LooseCursor(context: Context, private val settings: Prefs, private val spo
         fun ends(over: View): HonePage.LooseEnds?
         /** Moves as the text does, when what it is in scrolls or slides. */
         fun corner(over: View): Vec2
-        fun put(over: View, x: Float, y: Float, done: Boolean)
+        /** The cursor to ([x], [y]), and whether it stands anywhere else for it. */
+        fun put(over: View, x: Float, y: Float, done: Boolean): Boolean
         /** One end of the selection to ([x], [y]). */
         fun pull(over: View, start: Boolean, x: Float, y: Float, done: Boolean)
         fun stretch(ratio: Float, done: Boolean)
         /** Tapped or held: its keys. */
         fun open(over: View)
-        /** Whether a near miss opens its keys as well as moving it. */
+        /** Whether a tap just beside it is a tap on it, when it is already as near as it can stand. */
         val opensBeside: Boolean get() = true
         /** How long after it moved a press there is still the text's (the second tap on a word), ms. */
         val yields: Long get() = 0L
@@ -176,8 +177,10 @@ class LooseCursor(context: Context, private val settings: Prefs, private val spo
             val a = far(grip(true)); val b = far(grip(false))
             return if (minOf(a, b) > REACH * d) null else if (a <= b) Hold.START else Hold.END
         }
-        val off = figure.shown()?.distanceTo(Vec2(x / d, y / d)) ?: return null
-        beside = off > BESIDE
+        val at = Vec2(x / d, y / d)
+        val off = figure.shown()?.distanceTo(at) ?: return null
+        // its circle is what a finger aims at, so there is no missing that by a little
+        beside = off > BESIDE && (pen || figure.shown()!!.dot0.let { hypot(at.x - it.x, at.y - it.y) } > NEAR)
         return if (off <= if (pen) PEN_NEAR else NEAR) Hold.WHOLE else null
     }
 
@@ -212,8 +215,8 @@ class LooseCursor(context: Context, private val settings: Prefs, private val spo
                 else if (!opened && h == Hold.WHOLE && e.actionMasked == MotionEvent.ACTION_UP) {
                     performClick()
                     // a near miss is a tap in the text beside it
-                    if (beside) spot.put(this, e.x, e.y, true)
-                    if (!beside || spot.opensBeside) spot.open(this)
+                    val went = beside && spot.put(this, e.x, e.y, true)
+                    if (!beside || spot.opensBeside && !went) spot.open(this)
                 }
                 drop()
             }

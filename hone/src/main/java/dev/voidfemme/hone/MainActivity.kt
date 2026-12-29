@@ -23,8 +23,8 @@ class MainActivity : ComponentActivity() {
         override fun handleOnBackPressed() { if (somethingOut) putAway() else page.followBack() }
     }
     /** Something is out or chosen that Android's back puts away before it leaves the page. */
-    private val somethingOut get() = places.naming || drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.openGather != null || page.readKey != null
-    private fun putAway() { if (places.naming) places.endNaming(false) else if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.openGather != null) page.openGather = null else if (page.readKey != null) page.readKey = null else page.selection = emptySet() }
+    private val somethingOut get() = places.naming || drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.openGather != null || page.readKey != null || ::blades.isInitialized && blades.cursorOut
+    private fun putAway() { if (places.naming) places.endNaming(false) else if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.openGather != null) page.openGather = null else if (page.readKey != null) page.readKey = null else if (page.selection.isNotEmpty()) page.selection = emptySet() else blades.cursorLeft() }
 
     /** What the pen does. */
     private enum class Pen { WRITE, DRAW, SELECT, ERASE }
@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
         reading = ReadLayer(this, page) { if (::blades.isInitialized) { blades.moved(); blade.follow() } }
         page.surface.addView(reading, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(fingers, FrameLayout.LayoutParams(-1, -1))
-        cursor = LooseCursor(this, page.settings, PageSpot(page) { blades.cursorAsked = true; blades.update() }).apply { penTakes = { pen == Pen.WRITE } }
+        cursor = LooseCursor(this, page.settings, PageSpot(page, { blades.cursorLeft() }, { blades.cursorTapped() })).apply { penTakes = { pen == Pen.WRITE } }
         handles = Handles(this, page) { shell.strip.say(it) }
         page.surface.addView(cursor, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(handles, FrameLayout.LayoutParams(-1, -1))
@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
         val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { alone(large) }, ::refresh).pulls
         val tools = ToolsDrawer(page, { drawer }, ::refresh).pulls
         fingers.settled = { blades.askedNoMore(); blades.update(); moved() }
-        fingers.cursorPut = { blades.cursorAsked = true; blades.update() }
+        fingers.cursorPut = { blades.cursorLeft() }
         text = TextDrawer(page, ::type, ::refresh).pulls
         places = PlacesRow(this, page, { drawer.close() }, ::refresh)
         shell.strip.title.setOnClickListener { drawer.close(); places.rename() }

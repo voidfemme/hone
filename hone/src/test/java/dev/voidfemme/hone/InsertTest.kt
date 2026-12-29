@@ -127,7 +127,7 @@ class InsertTest : Drawers() {
         picture("table-made")
         val t = page.document.tables.single(); assertEquals(2, t.grid.columns); assertEquals(2, t.grid.rowCount)
         fun now() = page.document.tables.single()
-        tap(cell(0, 0)); idle(300); press("table"); idle(200); picture("blade-table")
+        tap(cell(0, 0)); idle(700); tapCursor(); press("table"); idle(200); picture("blade-table")
         press("add a row"); idle(200); assertEquals(3, now().grid.rowCount)
         press("add a column"); idle(200); assertEquals(3, now().grid.columns)
         press("take this row away"); idle(200); press("take this column away"); idle(200)
@@ -143,7 +143,7 @@ class InsertTest : Drawers() {
         ink(*(0..12).map { onPage(q.left + q.width() * it / 12f, y) }.toTypedArray()); idle(200); picture("blade-adding")
         press("put the lines in the table"); idle(400)
         assertEquals(3, now().grid.rowCount)
-        penAway(); tap(cell(0, 0)); idle(300); press("table"); idle(200); press("turn the table back into a drawing"); idle(300)
+        penAway(); tap(cell(0, 0)); idle(700); tapCursor(); press("table"); idle(200); press("turn the table back into a drawing"); idle(300)
         assertTrue(page.document.tables.isEmpty()); assertTrue(figures.isNotEmpty())
     }
 

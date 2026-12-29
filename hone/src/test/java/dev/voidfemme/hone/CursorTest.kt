@@ -28,12 +28,30 @@ open class CursorTest : WithInstruments() {
         for (i in 1..20) f.move(0 to onPage(from.x + (b.right + 4 - from.x) * i / 20, from.y)); assertEquals(CursorFigure.State.CARRIED, own.state); picture("cursor-carried"); f.up(); idle(800); assertEquals(CursorFigure.State.REST, own.state)
         assertTrue(page.cursor!!.left > c.left + 40); assertTrue(own.still); assertEquals(page.cursor!!.left, own.shown!!.bar0.x * d, 0.5f)
         // tapped, its keys come
-        blades().hide(); idle(200); val p = own.shown!!.dot0.let { android.graphics.PointF(it.x * d, it.y * d) }; tap(onPage(p.x, p.y)); idle(400); assertNotNull(find("cursor left")); press("cursor left"); idle(600); assertEquals(page.cursor!!.left, own.shown!!.bar0.x * d, 0.5f)
+        val p = own.shown!!.dot0.let { android.graphics.PointF(it.x * d, it.y * d) }; tap(onPage(p.x, p.y)); idle(400); assertNotNull(find("cursor left")); press("cursor left"); idle(600); assertEquals(page.cursor!!.left, own.shown!!.bar0.x * d, 0.5f)
         // selected words have a half at each end, and an end can be pulled
         page.selection = setOf(page.shownWords.first { it.info?.text == "alpha" }.key); page.host.changed(); idle(600); assertEquals(CursorFigure.State.SELECTION, own.state); picture("cursor-selection"); val e = own.grip(false)!!
         val g = finger().down(onPage(e.x, e.y)); for (i in 1..20) g.move(0 to onPage(e.x + (b.centerX() - e.x) * i / 20, e.y)); g.up(); idle(300); assertEquals(3, page.selection.size)
     }
-    private fun blades() = views().filterIsInstance<Blade>().first()
+    /** voidfemme, 12/29: its keys come when they are asked for, and only then. */
+    @Test fun itsKeysComeOnlyWhenItIsTapped() {
+        fun out() = find("return") != null
+        given("alpha beta gamma"); put("alpha"); assertNotNull(page.cursor); assertFalse("put there, it is only the cursor", out()); picture("cursor-alone")
+        put("beta"); assertFalse(out())
+        tapCursor(); assertTrue(out()); picture("cursor-keys"); tapCursor(); assertFalse("tapped again", out())
+        // a finger that just misses it, and moves it nowhere
+        put("gamma"); val l = page.looseLine()!!.box; tap(onPage(l.left + 9 * d, l.centerY())); idle(600); assertEquals(l.left, page.looseLine()!!.box.left, 1f); assertTrue("beside it", out())
+        tapCursor(); val o = own.shown!!.dot0; tap(onPage((o.x - 11) * d, o.y * d)); idle(600); assertEquals(l.left, page.looseLine()!!.box.left, 1f); assertTrue("beside its circle", out())
+        // a near miss that does move it only moves it
+        tapCursor(); assertFalse(out()); tap(onPage(l.left - 9 * d, l.centerY())); idle(600); assertTrue(page.looseLine()!!.box.left < l.left - 2f); assertFalse("it moved", out()); tapCursor()
+        // its own keys leave them out; the page tapped elsewhere puts them away, and so does Android's back
+        press("cursor left"); idle(600); assertTrue(out()); put("alpha"); assertFalse("put elsewhere", out())
+        tapCursor(); assertTrue(out()); page.activity.onBackPressedDispatcher.onBackPressed(); idle(600); assertFalse("back", out()); assertNotNull(page.cursor)
+        // held, they come too; carried off, they go
+        val p = own.shown!!.dot0.let { onPage(it.x * d, it.y * d) }; val f = finger().down(p); idle(700); f.up(); idle(600); assertTrue("held", out())
+        val q = own.shown!!.dot0.let { android.graphics.PointF(it.x * d, it.y * d) }; val b = page.shownWords.first { it.info?.text == "gamma" }.box
+        val g = finger().down(onPage(q.x, q.y)); for (i in 1..20) g.move(0 to onPage(q.x + (b.right + 4 - q.x) * i / 20, q.y)); g.up(); idle(600); assertFalse("carried", out())
+    }
 
     /** voidfemme, 12/29: nothing about it may look like the apparatus changing into it. */
     @Test fun itIsThereAtOnceAndGoneAtOnce() {

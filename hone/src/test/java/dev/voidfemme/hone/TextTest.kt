@@ -22,7 +22,7 @@ class TextTest : Drawers() {
     /** Held on [a] and dragged to [b]. */
     private fun choose(a: String, b: String = a) { val f = finger().down(onWord(a)); idle(600); if (b != a) f.to(onWord(b)); f.up(); idle(400) }
     /** The cursor put after [w] by a finger. */
-    private fun cursor(w: String) { val b = page.shownWords.first { it.info?.text == w }.box; tap(onPage(b.right + 4, b.centerY())); idle(1200) }
+    private fun cursor(w: String) { val b = page.shownWords.first { it.info?.text == w }.box; tap(onPage(b.right + 4, b.centerY())); idle(1200); if (find("return") == null) tapCursor() }
     /** A key of the blade, brought into view along it as a finger would. */
     private fun blade(name: String) { pressIn(name); idle(300) }
 

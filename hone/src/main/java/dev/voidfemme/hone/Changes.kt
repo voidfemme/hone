@@ -11,7 +11,7 @@ object Changes {
         "Deleted pages are kept for 30 days, under loose pages in the map.",
     ), listOf(
         "All seven names on the rail open now: tools, text, insert, page, map, hand and settings.",
-        "Hold a word to choose it, and its keys come to it. Tap between words for the cursor and its keys.",
+        "Hold a word to choose it, and its keys come to it. Tap between words for the cursor, and tap the cursor for its keys.",
         "Hand shows every letter and word Hone has learned from you. Practice teaches it more.",
         "Page finds and replaces, in typing or in your own handwriting.",
         "Draw the lines of a table in any order, then press table in insert.",
@@ -44,5 +44,8 @@ object Changes {
         "Hold a to-do and press gather: every open box in your pages comes together, here or on a new page. Tick one there and the page it came from is ticked too. Tap its words to go to it.",
         "Tap the list's own sentence to change what it gathers: open or ticked, from every page or only some, and in what order. Delete the sentence and the list is gone, and your to-dos are not.",
         "Boxes in tables and in blocks beside the text can be ticked too.",
+    ), listOf(
+        "The cursor is simply there or not. It no longer folds, splits or swings, and it blinks like an ordinary caret.",
+        "Tapping the page only places the cursor. Its keys come when you tap the cursor itself, and go when you tap it again or anywhere else. In a table, the table's keys come with them.",
     ))
 }

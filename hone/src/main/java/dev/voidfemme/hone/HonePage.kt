@@ -3360,6 +3360,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         say(if (below) "An empty line below taken away" else "An empty line above taken away")
     }
 
+    /** [dropCaret], and whether the cursor stands anywhere else for it. The page is only drawn again later, so this asks where it will be. */
+    fun moveCaret(x: Float, y: Float, done: Boolean): Boolean {
+        fun now() = lastFlow?.let { caretRect(it) }
+        val a = now(); dropCaret(x, y, done); val b = now()
+        return if (a == null || b == null) a !== b else kotlin.math.abs(a.left - b.left) >= 1f || kotlin.math.abs(a.bottom - b.bottom) >= 1f
+    }
+
     /**
      * The caret moved to the gap in the text nearest ([x], [y]); [done] when the move is over.
      * Ended away from the text, it goes to the end.

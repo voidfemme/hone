@@ -41,8 +41,11 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     /** Nothing more is to be typed. */
     fun askedNoMore() { asked = null; pivot = null; field = null }
 
-    /** The cursor was just put somewhere by a finger: its keys are wanted until writing goes on. */
+    /** The cursor was tapped or held: its keys are wanted, until it is tapped again, put somewhere else, or writing goes on. */
     var cursorAsked = false
+    val cursorOut get() = cursorAsked && page.cursor != null
+    fun cursorTapped() { cursorAsked = !cursorAsked; changed() }
+    fun cursorLeft() { if (cursorAsked) { cursorAsked = false; changed() } }
     /** Where the words being rewritten are, in the document's px. */
     private var rewriteAt = RectF()
 

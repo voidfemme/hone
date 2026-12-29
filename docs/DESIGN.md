@@ -100,7 +100,7 @@ You asked what stops it from rubbing out just what is under it. Nothing does: a 
 The existing undo keeps 100 steps until another document is opened. Redo keeps the steps taken back. Running through changes by pulling needs the page laid out at each tick, so its smoothness must be measured on the tablet; if it can't keep up, it steps by presses only.
 
 ## Every line of features.txt
-"Quick" means it is one of the seven keys that a pull reaches in one stroke. "Blade" is the bar that slides to whatever is selected; its keys depend on what that is.
+"Quick" means it is one of the seven keys that a pull reaches in one stroke. "Blade" is the bar that slides to whatever is selected; its keys depend on what that is. The cursor's comes only when the cursor itself is tapped or held.
 
 ### On the page and in the fixed keys
 | Feature | Where, and how |

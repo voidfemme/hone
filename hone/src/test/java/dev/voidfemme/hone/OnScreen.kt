@@ -138,6 +138,10 @@ abstract class OnScreen {
     protected fun pen() = Touch(PEN)
     protected fun tap(at: Pair<Float, Float>) { finger().down(at).up(); idle() }
     protected fun press(name: String) = tap(at(key(name)))
+    /** The cursor that stands in [where]: the page, or whichever field is typed in (the shell). */
+    protected fun loose(where: View) = views().filterIsInstance<LooseCursor>().single { it.parent === where }
+    /** The page's cursor tapped, by its circle: its keys come, or go. */
+    protected fun tapCursor() { val c = loose(page.surface); val p = (c.shown ?: throw AssertionError("no cursor")).dot0; tap(at(c, p.x * d / c.width, p.y * d / c.height)); idle(500) }
     protected fun ink(vararg at: Pair<Float, Float>) { val p = pen().down(at[0]); for (q in at.drop(1)) p.move(0 to q); p.up(); idle() }
     /** The pen is gone from the glass long enough for fingers to count again. */
     protected fun penAway() = idle(700)

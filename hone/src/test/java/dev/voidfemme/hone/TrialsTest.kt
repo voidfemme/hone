@@ -35,8 +35,6 @@ abstract class WithInstruments : Drawers() {
         val n = chain.pivots.size; val from = at(key("pivot supply")).let { Vec2(it.first / d, it.second / d) }
         drag(from, at); assertEquals(n + 1, chain.pivots.size); return chain.pivots.last()
     }
-    /** The cursor that stands in [where]: the page, or whichever field is typed in (the shell). */
-    protected fun loose(where: android.view.View) = views().filterIsInstance<LooseCursor>().single { it.parent === where }
     protected val tip get() = engine.kin.tip(engine.currentPose())
     /** The apparatus out on the page, its arrow pulled out by [reach]. */
     protected fun compass(at: Vec2 = Vec2(420f, 600f), reach: Float = 60f) { drag(engine.pivot.value, at); val t = tip; drag(t, t + (t - engine.pivot.value).normalized() * reach); assertTrue(engine.compass) }

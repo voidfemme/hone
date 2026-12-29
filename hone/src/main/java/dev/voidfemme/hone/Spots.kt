@@ -12,13 +12,13 @@ import android.widget.EditText
 import dev.voidfemme.hone.core.apparatus.Vec2
 
 /** The page's writing, for the cursor that lies over [HonePage.surface]. It isn't there while a text field is being typed in. */
-class PageSpot(private val page: HonePage, private val opened: () -> Unit) : LooseCursor.Spot {
+class PageSpot(private val page: HonePage, private val moved: () -> Unit, private val opened: () -> Unit) : LooseCursor.Spot {
     override val holder get() = page
     private fun elsewhere(v: View) = v.rootView.findFocus() is EditText
     override fun line(over: View) = if (elsewhere(over)) null else page.looseLine()
     override fun ends(over: View) = page.looseEnds()
     override fun corner(over: View) = page.inkCorner()
-    override fun put(over: View, x: Float, y: Float, done: Boolean) = page.dropCaret(x, y, done)
+    override fun put(over: View, x: Float, y: Float, done: Boolean) = page.moveCaret(x, y, done).also { if (it) moved() }
     override fun pull(over: View, start: Boolean, x: Float, y: Float, done: Boolean) = page.pullSelection(start, PointF(x, y), done)
     override fun stretch(ratio: Float, done: Boolean) = page.stretchCursor(ratio, done)
     override fun open(over: View) = opened()
@@ -77,9 +77,10 @@ class FieldSpot(private val sized: (EditText, Float) -> Unit = { _, _ -> }) : Lo
     }
 
     private fun offset(f: EditText, over: View, x: Float, y: Float) = at(f, over).let { f.getOffsetForPosition(x - it.x, y - it.y) }
-    override fun put(over: View, x: Float, y: Float, done: Boolean) {
-        val f = field ?: return
-        val i = offset(f, over, x, y); if (i >= 0) f.setSelection(i)
+    override fun put(over: View, x: Float, y: Float, done: Boolean): Boolean {
+        val f = field ?: return false
+        val was = f.selectionEnd; val i = offset(f, over, x, y); if (i >= 0) f.setSelection(i)
+        return f.selectionEnd != was
     }
     override fun pull(over: View, start: Boolean, x: Float, y: Float, done: Boolean) {
         val f = field ?: return
