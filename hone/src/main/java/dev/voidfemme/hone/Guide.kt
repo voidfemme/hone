@@ -50,6 +50,8 @@ class Guide(context: Context, private val page: HonePage, private val changed: (
         card.setPadding(m, m + Ui.heavy(context), m, m)
         card.addView(picture, LinearLayout.LayoutParams(Parts.px(context, 104f), Parts.px(context, 104f)).apply { marginEnd = m })
         card.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(CloseKey(context, "leave the lesson") { if (page.chapter != null) page.endChapter() else page.endPractice(); update(); changed() },
+            LinearLayout.LayoutParams(Parts.px(context, 48f), Parts.px(context, 48f)))
         addView(card); card.visibility = GONE
     }
 
@@ -91,7 +93,7 @@ class Guide(context: Context, private val page: HonePage, private val changed: (
         keys(if (s != null && !page.snapping) listOf(key("turn settling on") { page.snapping = true }) else emptyList(),
             listOfNotNull(if (s == null) c.next?.let { n -> key("next: ${n.title}", "next: ${n.title}") { page.startChapter(n.id) } } else null,
                 key(if (s == null) "do it again" else "start over", "start over") { c.startOver() }),
-            places(), listOf(key("leave", "leave the lesson") { page.endChapter() }))
+            places())
         picture.show(c.sketch, c.at)
     }
 
@@ -102,7 +104,7 @@ class Guide(context: Context, private val page: HonePage, private val changed: (
         else say("Done", "That is all of it. Any step can be done again.", null, l.reading)
         keys(listOfNotNull(if (s == null) l.next?.let { n -> key("next: ${n.title}") { page.startPractice(n.id) } } else null,
             if (l.at > 0) key("step back", "the step before") { l.go(l.at - 1) } else null, if (s != null) key("skip", "skip this step") { l.go(l.at + 1) } else null),
-            places(), listOf(key("leave", "leave the lesson") { page.endPractice() }))
+            places())
         picture.show(l.lesson.stamp, s == null)
     }
 

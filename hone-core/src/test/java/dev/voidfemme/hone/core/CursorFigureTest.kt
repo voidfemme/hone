@@ -11,10 +11,21 @@ class CursorFigureTest {
     private val spot = CursorSpot(Vec2(200f, 300f), 34f)
     private val ms = 1000f / 60f
 
-    private fun gap(tri: Shape, bar: Shape): Float = polygonDistance(Shapes.triangleCorners(tri), Shapes.barCorners(bar))
+    private fun gap(tri: Shape, bar: Shape): Float =
+        if (tri.w < .3f || bar.w < .3f || tri.h < .3f || bar.h < .3f) 99f else polygonDistance(Shapes.triangleCorners(tri), Shapes.barCorners(bar))
+
+    /** The start's triangle and bar, and the end's. (The twins start behind each other, so halves crossing is them parting.) */
+    private fun clearance(s: Shapes) = minOf(gap(s.tri0, s.bar0), gap(s.tri1, s.bar1))
+
     private fun far(a: Shapes, b: Shapes): Float = listOf(a.bar0 to b.bar0, a.bar1 to b.bar1, a.tri0 to b.tri0, a.tri1 to b.tri1, a.dot0 to b.dot0, a.dot1 to b.dot1)
         .maxOf { (p, q) -> hypot(p.x - q.x, p.y - q.y) + abs(p.w - q.w) + abs(p.h - q.h) }
-    private fun at(g: CursorFigure.Goal) = CursorFigure().apply { toward(g) }.shown()!!
+
+    private fun CursorFigure.settle(goal: CursorFigure.Goal, watch: (Shapes) -> Unit = {}) {
+        toward(goal)
+        var n = 0
+        while (moving && n++ < 200) { step(ms); toward(goal); shown()?.let(watch) }
+        assertFalse(moving)
+    }
 
     @org.junit.Test fun `under stays below the line and plumb stays in it`() {
         val u = CursorLook.UNDER.at(spot)
@@ -34,37 +45,87 @@ class CursorFigureTest {
         assertEquals(CursorLook.UNDER.at(spot), CursorLook.UNDER.at(tall))
     }
 
-    private fun goals(look: CursorLook) = listOf(CursorFigure.resting(look, spot), CursorFigure.resting(look, CursorSpot(Vec2(50f, 500f), 34f)), CursorFigure.resting(look, spot.copy(tall = 160f)),
-        CursorFigure.selection(look, CursorSpot(Vec2(80f, 300f), 34f), spot, 9f)!!, CursorFigure.selection(look, CursorSpot(Vec2(80f, 260f), 34f), spot, 9f)!!, CursorFigure.carried(look, spot))
-
-    @org.junit.Test fun `the triangle never touches a bar`() {
-        for (look in CursorLook.entries) for (g in goals(look)) { val s = at(g); assertTrue(gap(s.tri0, s.bar0) > 0f && gap(s.tri1, s.bar1) > 0f, "$look ${g.state}") }
-    }
-
-    @org.junit.Test fun `it is what it is at once, with nothing in between`() {
-        val all = CursorLook.entries.flatMap { goals(it) }
-        for (a in all) for (b in all) {
-            val f = CursorFigure(); f.toward(a); f.toward(b)
-            assertTrue(!f.moving, "${a.look} ${a.state} to ${b.look} ${b.state}"); assertTrue(far(at(b), f.shown()!!) < .01f)
+    @org.junit.Test fun `the triangle never touches a bar, whatever the cursor does`() {
+        for (look in CursorLook.entries) {
+            val f = CursorFigure()
+            val away = CursorSpot(Vec2(60f, 380f), 34f)
+            val least = HashMap<String, Float>()
+            fun run(name: String, g: CursorFigure.Goal) = f.settle(g) { least.merge(name, clearance(it), ::minOf) }
+            f.toward(CursorFigure.gone(CursorFigure.resting(look, spot)))
+            run("in", CursorFigure.resting(look, spot))
+            run("hop", CursorFigure.resting(look, spot.copy(foot = Vec2(220f, 300f))))
+            run("line", CursorFigure.resting(look, away))
+            run("tall", CursorFigure.resting(look, away.copy(tall = 160f)))
+            run("carry", CursorFigure.carried(look, away))
+            run("drop", CursorFigure.resting(look, spot))
+            run("select", CursorFigure.selection(look, spot.copy(foot = Vec2(90f, 300f)), spot, 9f)!!)
+            run("two lines", CursorFigure.selection(look, spot.copy(foot = Vec2(90f, 300f)), away, 9f)!!)
+            run("let go", CursorFigure.resting(look, away))
+            run("out", CursorFigure.gone(CursorFigure.resting(look, away)))
+            for ((k, v) in least) assertTrue(v > 0f, "$look $k: $least")
         }
     }
 
-    @org.junit.Test fun `a step along the line glides, all in one piece`() {
+    @org.junit.Test fun `it comes up out of its circle and folds back into it`() {
         for (look in CursorLook.entries) {
-            val f = CursorFigure(); f.toward(CursorFigure.resting(look, spot)); val a = f.shown()!!
-            val to = CursorFigure.resting(look, spot.copy(foot = Vec2(230f, 300f))); f.toward(to); assertTrue(f.moving)
-            var x = a.dot0.x; var n = 0
-            while (f.moving && n++ < 20) { val s = f.shown()!!; assertTrue(far(a.moved(s.dot0.x - a.dot0.x, 0f), s) < .01f, "$look in one piece"); assertTrue(s.dot0.x >= x); x = s.dot0.x; f.step(ms); f.toward(to) }
-            assertTrue(n in 3..8, "quick: $n frames"); assertTrue(far(at(to), f.shown()!!) < .01f)
-            // sent on before it is there: from where it is
-            f.toward(CursorFigure.resting(look, spot)); f.step(ms); val was = f.shown()!!; f.toward(CursorFigure.resting(look, spot.copy(foot = Vec2(215f, 300f)))); assertTrue(far(was, f.shown()!!) < .01f)
+            val rest = CursorFigure.resting(look, spot); val f = CursorFigure(); f.toward(CursorFigure.gone(rest)); assertNull(f.shown())
+            val long = ArrayList<Float>(); f.settle(rest) { long += it.bar0.h; assertTrue(abs(it.dot0.x - spot.foot.x) < 1f, "it opens where it stands") }
+            assertTrue(long.first() < .3f * long.last(), "$look $long"); assertTrue(long.zipWithNext().all { (a, b) -> b >= a - .01f })
+            f.settle(CursorFigure.gone(rest)); assertNull(f.shown())
+        }
+    }
+
+    @org.junit.Test fun `anything can interrupt anything without a jump`() {
+        for (look in CursorLook.entries) {
+            val goals = listOf(CursorFigure.resting(look, spot), CursorFigure.resting(look, CursorSpot(Vec2(50f, 500f), 34f)),
+                CursorFigure.selection(look, CursorSpot(Vec2(80f, 300f), 34f), spot, 9f)!!, CursorFigure.carried(look, spot), CursorFigure.gone(CursorFigure.resting(look, spot)),
+                CursorFigure.resting(CursorLook.entries.first { it != look }, spot))
+            for (a in goals) for (b in goals) for (c in goals) for (n in listOf(3, 9)) {
+                val f = CursorFigure()
+                f.toward(a); f.toward(b)
+                repeat(n) { f.step(ms) }
+                val before = f.shown() ?: continue
+                f.toward(c)
+                val after = f.shown() ?: continue
+                assertTrue(far(before, after) < 1f, "$look: ${far(before, after)}")
+                assertTrue(listOf(after.dot0.x, after.bar1.h, after.tri1.r).all { it.isFinite() })
+                f.settle(c)
+                if (c.state == CursorFigure.State.GONE) { assertNull(f.shown()); continue }
+                val rest = c.shapes.moved(c.at.x, c.at.y).let { s -> c.turnAt?.let { s.turnedOver(it.x, it.y, 1f) } ?: s }
+                assertTrue(far(rest, f.shown()!!) < .5f)
+            }
+        }
+    }
+
+    @org.junit.Test fun `coming apart and together, the ends stay near their lines`() {
+        for (look in CursorLook.entries) {
+            val f = CursorFigure()
+            val from = CursorSpot(Vec2(90f, 300f), 34f)
+            f.settle(CursorFigure.resting(look, from))
+            val goals = listOf(CursorFigure.selection(look, from, spot, 9f)!!, CursorFigure.resting(look, from), CursorFigure.selection(look, from, spot, 9f)!!)
+            for (g in goals + CursorFigure.gone(goals[2])) f.settle(g) { s ->
+                for (q in listOf(s.dot0, s.dot1, s.bar0, s.bar1)) assertTrue(q.x in 50f..240f && q.y in 230f..340f, "$look $q")
+            }
         }
     }
 
     @org.junit.Test fun `scrolling takes it along`() {
-        val f = CursorFigure(); f.toward(CursorFigure.resting(CursorLook.PLUMB, spot)); val s = f.shown()!!
-        f.toward(CursorFigure.resting(CursorLook.PLUMB, spot.copy(foot = spot.foot + Vec2(0f, -9f))), along = true)
-        assertTrue(!f.moving); assertTrue(far(s.moved(0f, -9f), f.shown()!!) < .01f)
+        val f = CursorFigure()
+        f.settle(CursorFigure.resting(CursorLook.PLUMB, spot))
+        val s = f.shown()!!
+        f.toward(CursorFigure.resting(CursorLook.PLUMB, spot.copy(foot = spot.foot + Vec2(0f, -90f))), along = true)
+        assertFalse(f.moving)
+        assertTrue(far(s.moved(0f, -90f), f.shown()!!) < .01f)
+    }
+
+    @org.junit.Test fun `it blinks at rest and stands still while moving`() {
+        for (look in CursorLook.entries) {
+            val f = CursorFigure()
+            f.settle(CursorFigure.resting(look, spot))
+            assertTrue(far(f.shown()!!, f.shown(0f)!!) < .01f)
+            assertTrue(far(f.shown()!!, f.shown(CursorMotion.BLINK_MS / 2)!!) > 1f)
+            assertTrue(far(f.shown()!!, f.shown(CursorMotion.BLINK_MS)!!) < .01f)
+        }
     }
 
     @org.junit.Test fun `a selection's ends out of sight`() {

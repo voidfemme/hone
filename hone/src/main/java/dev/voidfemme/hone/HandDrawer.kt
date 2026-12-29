@@ -324,6 +324,7 @@ class PracticeCard(context: Context, private val page: HonePage, changed: () -> 
 
     fun open(k: Practice.Kind?) { if (isOpen) close(); kind = k; practice.refresh { if (isOpen && kind == Practice.Kind.SENTENCES && pad?.strokes?.isEmpty() == true) ask() }; open() }
 
+    override val closes = "done practising"
     override fun make(card: LinearLayout) {
         val m = Parts.px(context, 16f)
         said = Parts.words(context, "", 26f, heavy = true).apply { setPadding(m, m / 2, m, 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
@@ -340,9 +341,8 @@ class PracticeCard(context: Context, private val page: HonePage, changed: () -> 
         practice.clear(); said?.text = text
         val p = Pad(context, page.settings, 40f).also { it.width(Ui.dp(context, page.settings.strokeWidthDp) * 2) }; pad = p
         room?.removeAllViews(); room?.addView(p, LinearLayout.LayoutParams(-1, Parts.px(context, 208f)))
-        if (kind == null) return bar(key("keep it", "keep this return mark") { mark() }, key("clear", "clear what is written") { p.clear() }, key("forget them", "forget your return marks") { page.library.run({ page.library.clearReturns() }) { page.host.say("Your return marks are forgotten. The usual ones still work.") } },
-            key("done", "done practising") { close() }, Parts.note(context, "Draw the mark you use for a new line, a few times over, keeping each.").apply { setPadding(Parts.px(context, 12f), 0, 0, paddingBottom) })
-        bar(key("look at it", "find the letters in it") { look() }, key("clear", "clear what is written") { p.clear() }, key("another", "another line to copy") { index++; ask() }, key("done", "done practising") { close() })
+        if (kind == null) return bar(key("keep it", "keep this return mark") { mark() }, key("clear", "clear what is written") { p.clear() }, key("forget them", "forget your return marks") { page.library.run({ page.library.clearReturns() }) { page.host.say("Your return marks are forgotten. The usual ones still work.") } }, Parts.note(context, "Draw the mark you use for a new line, a few times over, keeping each.").apply { setPadding(Parts.px(context, 12f), 0, 0, paddingBottom) })
+        bar(key("look at it", "find the letters in it") { look() }, key("clear", "clear what is written") { p.clear() }, key("another", "another line to copy") { index++; ask() })
     }
 
     private fun mark() {
@@ -365,7 +365,7 @@ class PracticeCard(context: Context, private val page: HonePage, changed: () -> 
         }
         room?.addView(android.widget.HorizontalScrollView(context).apply { addView(row) })
         bar(key("keep them", "keep these letters") { practice.accept { n -> if (n == null) page.host.say("Those couldn't be kept.") else { page.host.say("Kept $n samples."); index++; if (isOpen) ask() } } },
-            key("write it again") { again() }, key("another", "another line to copy") { index++; ask() }, key("done", "done practising") { close() },
+            key("write it again") { again() }, key("another", "another line to copy") { index++; ask() },
             Parts.note(context, "Drag a dot to where one letter ends and the next begins. ? marks a letter that wasn't sure.").apply { setPadding(Parts.px(context, 12f), 0, 0, paddingBottom) })
     }
     override fun close() { practice.clear(); super.close(); pad = null; room = null; said = null; keys = null }
@@ -374,6 +374,7 @@ class PracticeCard(context: Context, private val page: HonePage, changed: () -> 
 /** **analysis**: graphs of ink as it is written. */
 @SuppressLint("ViewConstructor")
 class AnalysisCard(context: Context, private val page: HonePage, changed: () -> Unit) : Low(context, changed) {
+    override val closes = "done with the graphs"
     override fun make(card: LinearLayout) {
         val live = LiveInk(); val view = AnalysisView(context).apply { attach(live); contentDescription = "graphs of the writing" }
         val pad = Pad(context, page.settings, 40f, feed = live::feed).also { it.width(Ui.dp(context, page.settings.strokeWidthDp) * 2) }
@@ -382,7 +383,7 @@ class AnalysisCard(context: Context, private val page: HonePage, changed: () -> 
             WordKey(context, "position", "graphs of position", { page.get("analysis-graphs") == "position" }) { set("analysis-graphs", "position") }, WordKey(context, "speed", "graphs of speed", { page.get("analysis-graphs") == "speed" }) { set("analysis-graphs", "speed") }) +
             listOf("2", "4", "8", "16").map { n -> WordKey(context, n, "$n harmonics", { page.get("analysis-harmonics") == n }) { set("analysis-harmonics", n) } } +
             Parts.words(context, "harmonics", 13f, quiet = true).apply { minHeight = Parts.px(context, 48f); gravity = android.view.Gravity.CENTER_VERTICAL } +
-            listOf(WordKey(context, "clear", "clear the graphs") { pad.clear(); live.clear() }, WordKey(context, "done", "done with the graphs") { close() })))
+            listOf(WordKey(context, "clear", "clear the graphs") { pad.clear(); live.clear() })))
         card.addView(pad, LinearLayout.LayoutParams(-1, Parts.px(context, 152f)))
         card.addView(android.widget.ScrollView(context).apply { addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(view, LinearLayout.LayoutParams(-1, Parts.px(context, 500f))); setPadding(Parts.px(context, 12f), 0, Parts.px(context, 12f), 0)
             addView(Parts.setting(page, "analysis-window", "seconds shown") { view.settingsChanged() }) }) }, LinearLayout.LayoutParams(-1, -2, 1f))
@@ -401,11 +402,12 @@ class TryCard(context: Context, private val page: HonePage, changed: () -> Unit)
         val state = if (ready == tag) "ready" else r.load(tag).also { if (it == "ready") ready = tag }
         if (state != "ready") state else r.read(ink, area).joinToString("     ") { g -> g.text + (g.score?.let { " " + String.format(java.util.Locale.ROOT, "%.2f", it) } ?: "") }.ifEmpty { "nothing it knows" }
     }
+    override val closes = "done trying"
     override fun make(card: LinearLayout) {
         val models = ShapeReader.MODELS; if (model.isEmpty()) model = models[0]
         val pad = Pad(context, page.settings, 1f) { look() }.also { it.width(Ui.dp(context, 3f)); it.plain = true }; this.pad = pad
         card.addView(Parts.keys(context, models.map { n -> WordKey(context, n, "try: ${n.lowercase()}", { model == n }) { model = n; follow(); look() } } +
-            listOf(WordKey(context, "clear", "clear the drawing") { pad.clear(); note?.text = "" }, WordKey(context, "done", "done trying") { close() })))
+            listOf(WordKey(context, "clear", "clear the drawing") { pad.clear(); note?.text = "" })))
         note = Parts.words(context, "Draw something. The first try of each kind fetches its model.", 20f).apply { val m = Parts.px(context, 12f); setPadding(m, 0, m, m); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         card.addView(note); card.addView(pad, LinearLayout.LayoutParams(-1, Parts.px(context, 256f)))
     }

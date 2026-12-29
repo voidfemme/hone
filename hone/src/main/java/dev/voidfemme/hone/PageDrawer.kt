@@ -194,6 +194,8 @@ abstract class Low(context: Context, protected val changed: () -> Unit) : ViewGr
     private var card: LinearLayout? = null
     val isOpen get() = card != null
     protected abstract fun make(card: LinearLayout)
+    /** What its cross is called. */
+    protected open val closes = "close"
 
     open fun open() {
         if (isOpen) return
@@ -201,7 +203,14 @@ abstract class Low(context: Context, protected val changed: () -> Unit) : ViewGr
             private val p = Paint()
             override fun dispatchDraw(c: Canvas) { super.dispatchDraw(c); p.color = Ui.theme.text; c.drawRect(0f, 0f, width.toFloat(), Ui.heavy(context).toFloat(), p) }
         }.apply { orientation = LinearLayout.VERTICAL; isClickable = true; setPadding(0, Ui.heavy(context), 0, 0) }
-        make(c); card = c; addView(c); follow(); changed()
+        make(c)
+        // the cross stands beside whatever comes first
+        val first = c.getChildAt(0); val lp = first.layoutParams as LinearLayout.LayoutParams; c.removeViewAt(0)
+        c.addView(LinearLayout(context).apply {
+            addView(first, LinearLayout.LayoutParams(0, lp.height, 1f).apply { setMargins(lp.leftMargin, lp.topMargin, 0, lp.bottomMargin) })
+            addView(CloseKey(context, closes) { close() }, LinearLayout.LayoutParams(Parts.px(context, 48f), Parts.px(context, 48f)))
+        }, 0, LinearLayout.LayoutParams(-1, -2))
+        card = c; addView(c); follow(); changed()
     }
 
     open fun close() {
@@ -239,6 +248,7 @@ class FindBar(context: Context, private val page: HonePage, changed: () -> Unit)
     private fun tell() { count?.text = if (asked.isBlank()) "" else if (page.found == 0) "not on this page" else "${page.foundAt + 1} of ${page.found}" }
     private fun replace(ink: Boolean, all: Boolean) { instead = other.text.toString().trim(); page.replaceFound(instead, ink, all); changed() }
 
+    override val closes = "done finding"
     override fun make(card: LinearLayout) {
         fun key(word: String, name: String = word, lit: () -> Boolean = { false }, act: () -> Unit) = WordKey(context, word, name, lit) { act(); follow() }
         val m = Parts.px(context, 12f)
@@ -254,7 +264,7 @@ class FindBar(context: Context, private val page: HonePage, changed: () -> Unit)
         fun side(v: View) = LinearLayout.LayoutParams(-1, -2).apply { setMargins(m, 0, m, 0); card.addView(v, this) }
         side(field)
         card.addView(Parts.keys(context, listOf(key("previous", "previous match") { page.stepFind(-1) }, key("next", "next match") { page.stepFind(1) },
-            key("capitals", "match capitals", { exact }) { exact = !exact; look() }, key("done", "done finding") { close() }, n)))
+            key("capitals", "match capitals", { exact }) { exact = !exact; look() }, n)))
         other = FieldRow(context, "put in its place", { instead }, { null }).apply { keeps = true; hinted("put in its place") }
         side(other)
         card.addView(Parts.keys(context, listOf(key("this one", "replace this one") { replace(false, false) }, key("all", "replace all of them") { replace(false, true) }) +

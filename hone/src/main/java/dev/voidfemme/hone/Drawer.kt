@@ -121,12 +121,16 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
         }
     }
     private val edge = Edge(context)
+    private val cross = CloseKey(context) { close() }
 
     init {
         scroll.addView(body, LayoutParams(-1, -2))
         val m = Parts.px(context, 24f); body.setPadding(m, 0, m, m)
         scroll.isFillViewport = true
-        edge.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
+        // the cross has a line of its own over the rest, which slides under nothing
+        val s = Parts.px(context, 48f); val h = Ui.heavy(context)
+        edge.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1).apply { topMargin = s })
+        edge.addView(cross, android.widget.FrameLayout.LayoutParams(s, s, android.view.Gravity.TOP or android.view.Gravity.RIGHT).apply { rightMargin = h })
         bodyClip.addView(edge); keysClip.addView(keys)
         addView(bodyClip); addView(keysClip)
         visibility = GONE

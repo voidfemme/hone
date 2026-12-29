@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
         // the rows, for good: tools, text, insert, page, map, hand, settings
         map = MapDrawer(page, { drawer }, ::refresh).pulls
         typist = Typist(this, page) { blades.cursorAsked = false; keepInView(); refresh() }
-        blade = Blade(this, ::refresh)
+        blade = Blade(this, ::refresh) { blades.putAway() }
         blades = Blades(page, blade, fingers, { drawer.shows != null }, ::type, ::tick, ::refresh)
         guide = Guide(this, page, ::refresh)
         words = FigureWords(this, page).apply { area = ::pageArea; covered = ::overPage }
@@ -249,7 +249,10 @@ class MainActivity : ComponentActivity() {
         override fun strokeDone() { places.endNaming(true); page.selectedControl?.let { page.selectedControl = null }; page.openGather = null; page.readKey = null; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
     }
 
+    /** A key that nothing on screen used. */
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        // one that a text field had no use for (backspace once it is empty) was still meant for the field: the page keeps its words
+        if (window.decorView.findFocus() is android.widget.EditText && (code in EDITS || !e.isCtrlPressed && code != KeyEvent.KEYCODE_ESCAPE)) return super.onKeyDown(code, e)
         if (e.isCtrlPressed) when (code) {
             KeyEvent.KEYCODE_Z -> { step(!e.isShiftPressed); return true }
             KeyEvent.KEYCODE_Y -> { step(false); return true }
@@ -287,7 +290,12 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean { page.hover(ev); return super.dispatchGenericMotionEvent(ev) }
     override fun onResume() { super.onResume(); page.resumed() }
-    private companion object { const val WAY = "way" }
+    private companion object {
+        const val WAY = "way"
+        /** With Ctrl or without, these change words: the field's while one is typed in. */
+        val EDITS = setOf(KeyEvent.KEYCODE_Z, KeyEvent.KEYCODE_Y, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_V,
+            KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_U, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL)
+    }
     override fun onPause() { page.paused(); super.onPause() }
     override fun onLowMemory() { super.onLowMemory(); page.lowMemory() }
     override fun onDestroy() { feel?.release(); feel = null; page.closed(); super.onDestroy() }

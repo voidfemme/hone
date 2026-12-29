@@ -3,6 +3,7 @@ package dev.voidfemme.hone.core
 import dev.voidfemme.ink.InkPoint
 import dev.voidfemme.ink.InkStroke
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -28,6 +29,19 @@ class MarginMarksTest {
         val x = arrayOf(line(0.0 to 0.0, 1.0 to 1.0), line(1.0 to 0.0, 0.0 to 1.0))
         for (s in listOf(x, x + line(0.5 to -0.1, 0.5 to 1.1), arrayOf(line(0.0 to 0.0, 1.0 to 0.5, 0.0 to 1.0)), arrayOf(line(0.5 to 0.0, 1.0 to 1.0, 0.0 to 1.0, 0.5 to 0.0)),
             arrayOf(round(1.0, 1.0, 0.6)), arrayOf(line(0.0 to 0.0, 0.0 to 1.0, 1.0 to 1.0)))) assertEquals(null, says(*s))
+    }
+    @Test fun whatTicksABox() {
+        val box = Box(0.0, 0.0, 1.4 * xh, 1.7 * xh)
+        fun ticks(vararg p: Pair<Double, Double>) = MarginMarks.ticks(line(*p), box)
+        assertTrue("small, inside", ticks(0.3 to 0.8, 0.6 to 1.3, 1.1 to 0.4))
+        assertTrue("running far out of it", ticks(0.2 to 0.9, 0.6 to 1.5, 3.2 to -1.6))
+        assertTrue("begun a little left, its foot a little under", ticks(-0.4 to 0.7, 0.4 to 1.9, 2.4 to -0.8))
+        assertTrue("one line of a cross", ticks(-0.2 to -0.1, 1.5 to 1.8)); assertTrue(ticks(1.5 to -0.1, -0.1 to 1.8))
+        assertFalse("a dot", ticks(0.6 to 0.6, 0.7 to 0.7))
+        assertFalse("the first letter after it", ticks(1.9 to 0.3, 2.0 to 1.5, 2.6 to 0.4))
+        assertFalse("a tall one", ticks(1.9 to -0.8, 1.8 to 1.4, 2.4 to 1.2))
+        assertFalse("a line through the words", ticks(0.2 to 0.8, 12.0 to 0.9)); assertFalse("the line under", ticks(0.0 to 2.3, 3.0 to 2.3))
+        assertFalse("another's, below", ticks(0.2 to 4.4, 0.6 to 5.0, 3.0 to 2.2))
     }
     @Test fun aMarkKeepsItsInkAndItsTag() {
         val w = MarginMarks.word(listOf(line(0.0 to 0.0, 1.0 to 1.0)), xh)!!

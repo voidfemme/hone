@@ -144,6 +144,18 @@ open class WordKey(context: Context, private val word: String, name: String = wo
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); info.className = "android.widget.Button" }
 }
 
+/** Puts away what it stands on: a cross, always in the far upper corner. */
+@SuppressLint("ViewConstructor")
+class CloseKey(context: Context, name: String = "close", act: () -> Unit) : WordKey(context, "", name, act = act) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c)
+        val r = Ui.dp(context, 7f); val x = width / 2f; val y = height / 2f
+        p.color = currentTextColor; p.strokeWidth = Ui.dp(context, 2f)
+        c.drawLine(x - r, y - r, x + r, y + r, p); c.drawLine(x - r, y + r, x + r, y - r, p)
+    }
+}
+
 /** The two things a switch can be, in the order they stand in its block, and which of them it is. */
 class Halves(val first: String, val second: String, val onOff: Boolean = false, val isSecond: () -> Boolean) {
     companion object { fun onOff(on: () -> Boolean) = Halves("off", "on", true, on) }

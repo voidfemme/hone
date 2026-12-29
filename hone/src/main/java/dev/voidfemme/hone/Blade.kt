@@ -22,7 +22,7 @@ class BladeKey(val word: String, val part: (() -> List<View>)? = null, val view:
  * there is no room above or below.
  */
 @SuppressLint("ViewConstructor")
-class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(context) {
+class Blade(context: Context, private val changed: () -> Unit, private val away: () -> Unit) : ViewGroup(context) {
     /** What it is out for: the same thing keeps the same keys. Null: it is in. */
     var kind: Any? = null
         private set
@@ -36,6 +36,11 @@ class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(conte
     private var keys: List<BladeKey> = emptyList()
     private val row = LinearLayout(context)
     private val rowScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+    /** The keys, which slide along when there are many, and the cross, which never does. */
+    private val top = LinearLayout(context).apply {
+        addView(rowScroll, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(CloseKey(context) { leaveField(); away() }, LinearLayout.LayoutParams(Parts.px(context, 48f), Parts.px(context, 48f)))
+    }
     private val part = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; val m = Parts.px(context, 12f); setPadding(m, 0, m, m) }
     private val partScroll = object : ScrollView(context) {
         override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(this@Blade.measuredHeight * 2 / 5, MeasureSpec.AT_MOST))
@@ -61,7 +66,7 @@ class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(conte
     private var out = 0f
     private var moving: ValueAnimator? = null
 
-    init { clipChildren = true; panel.addView(rowScroll); panel.addView(partScroll); addView(panel); panel.visibility = GONE; partScroll.visibility = GONE }
+    init { clipChildren = true; panel.addView(top); panel.addView(partScroll); addView(panel); panel.visibility = GONE; partScroll.visibility = GONE }
 
     /** Out for [kind], about [about] (something else of the same kind: the open part is made again). */
     fun show(kind: Any, about: Any?, above: Boolean, keys: () -> List<BladeKey>) {
@@ -74,6 +79,12 @@ class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(conte
         } else if (about != this.about) { this.about = about; fill(); if (out < 1f && moving == null) slide(1f) }
         panel.visibility = VISIBLE
         follow()
+    }
+
+    /** Typing in it is over, and the keyboard goes. */
+    private fun leaveField() {
+        val f = panel.findFocus() ?: return
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0); f.clearFocus()
     }
 
     fun hide() { if (kind != null) { left = kind!! to openPart; leftAt = android.os.SystemClock.uptimeMillis(); kind = null; openPart = null; slide(0f) } }
@@ -124,12 +135,24 @@ class Blade(context: Context, private val changed: () -> Unit) : ViewGroup(conte
         panel.setBackgroundColor(dev.voidfemme.hone.core.HexColor.withAlpha(Ui.theme.surface, 0xff)); walk(panel); panel.invalidate()
     }
 
+    /** Keys that would run under the cross by a little stand closer together, so the last one is all there; more than that slides. */
+    private fun closer(room: Int) {
+        val words = (0 until row.childCount).map { row.getChildAt(it) }.filterIsInstance<WordKey>()
+        if (words.size < row.childCount) return
+        val least = Parts.px(context, 48f)
+        fun wide(pad: Int) = words.sumOf { maxOf(least, kotlin.math.ceil(it.paint.measureText(it.text.toString())).toInt() + 2 * pad) }
+        val pads = (12 downTo 6).map { Parts.px(context, it.toFloat()) }; val pad = pads.firstOrNull { wide(it) <= room } ?: pads.first()
+        for (k in words) if (k.paddingLeft != pad) k.setPadding(pad, 0, pad, 0)
+    }
+
     override fun onMeasure(w: Int, h: Int) {
         setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
         val room = measuredWidth
+        closer(room - Parts.px(context, 48f) - Ui.heavy(context))
         rowScroll.measure(MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
+        val keysWide = rowScroll.measuredWidth + Parts.px(context, 48f)
         // with a part open it is wide enough for that; otherwise as wide as its keys
-        val wide = if (partScroll.visibility == VISIBLE) maxOf(rowScroll.measuredWidth, minOf(room, Parts.px(context, 440f))) else rowScroll.measuredWidth
+        val wide = if (partScroll.visibility == VISIBLE) maxOf(keysWide, minOf(room, Parts.px(context, 440f))) else keysWide
         panel.measure(MeasureSpec.makeMeasureSpec(minOf(room, wide + Ui.heavy(context)), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.AT_MOST))
     }
     override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) {

@@ -53,14 +53,19 @@ open class CursorTest : WithInstruments() {
         val g = finger().down(onPage(q.x, q.y)); for (i in 1..20) g.move(0 to onPage(q.x + (b.right + 4 - q.x) * i / 20, q.y)); g.up(); idle(600); assertFalse("carried", out())
     }
 
-    /** voidfemme, 12/29: nothing about it may look like the apparatus changing into it. */
-    @Test fun itIsThereAtOnceAndGoneAtOnce() {
-        given("alpha beta gamma"); val a = page.shownWords.first { it.info?.text == "alpha" }; val g = page.shownWords.first { it.info?.text == "gamma" }.box
-        fun whole() = own.shown!!.let { listOf(it.bar0.w, it.bar0.h, it.tri0.w, it.dot0.w) }
-        page.dropCaret(a.box.right + 4, a.box.centerY(), true); idle(48); val was = whole(); assertTrue(own.still); idle(900); assertEquals(was, whole())
-        page.dropCaret(g.right + 4, g.centerY(), true); idle(48); assertEquals("the same shape on the way", was, whole())
-        page.selection = setOf(a.key); page.host.changed(); idle(48); assertEquals(CursorFigure.State.SELECTION, own.state); assertTrue(own.still)
-        page.selection = emptySet(); page.removeCaret(); idle(48); assertNull(own.shown)
+    /** voidfemme, 12/29: it may fold and swing as it likes, but it and the apparatus are separate things. */
+    @Test fun itFoldsAndSwingsByItself() {
+        given("alpha beta gamma"); compass(Vec2(420f, 800f)); fun stands() = listOf(engine.mode, engine.currentPose().toString(), engine.unfold.value, engine.triExt.value)
+        val was = stands()
+        val a = page.shownWords.first { it.info?.text == "alpha" }; val g = page.shownWords.first { it.info?.text == "gamma" }.box
+        /** Every frame until it rests. */
+        fun watch(): List<dev.voidfemme.hone.core.apparatus.Shapes> { val out = ArrayList<dev.voidfemme.hone.core.apparatus.Shapes>(); for (n in 0 until 80) { idle(16); own.shown?.let { out.add(it) }; assertEquals("the apparatus has no part in it", was, stands()); if (n > 4 && own.still) break }; return out }
+        page.dropCaret(a.box.right + 4, a.box.centerY(), true); val up = watch(); val x = page.cursor!!.left / d
+        assertTrue("it unfolds", up.first().bar0.h < 0.5f * up.last().bar0.h && up.size > 6); assertTrue("where it stands, not out of the apparatus", up.all { abs(it.dot0.x - x) < 2f })
+        page.selection = setOf(a.key); page.host.changed(); val apart = watch(); assertEquals(CursorFigure.State.SELECTION, own.state)
+        assertTrue("its end swings over", apart.map { it.tri1.r }.distinct().size > 6)
+        page.selection = emptySet(); page.dropCaret(g.right + 4, g.centerY(), true); watch(); assertEquals(CursorFigure.State.REST, own.state)
+        page.removeCaret(); val down = watch(); assertTrue("it folds away", down.last().bar0.h < down.first().bar0.h); idle(300); assertNull(own.shown)
     }
 
     @Test fun byADrawingItStaysThin() {
