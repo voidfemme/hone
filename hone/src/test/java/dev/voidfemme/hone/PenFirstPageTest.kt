@@ -54,6 +54,13 @@ class PenFirstPageTest : WithInstruments() {
         p.up(); idle(); assertEquals(1, shown); assertEquals(0, page.penFirst.waiting)
     }
 
+    @Test fun thePageIsNotLaidOutUnderTheLineWhoeverAsks() {
+        given("some words here"); wait("them tidied") { laid().let { idle(500); it === laid() } }
+        val p = pen().down(onPage(300f, 700f)).to(onPage(400f, 720f), 4); val was = laid()
+        page.peek(true); p.to(onPage(600f, 720f), 20); assertSame(was, laid())
+        p.up(); idle(); assertNotSame(was, laid())
+    }
+
     @Test fun onlyDrawingWithItCounts() {
         given("some words here")
         assertFalse(page.penFirst.busy)
