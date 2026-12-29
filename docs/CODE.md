@@ -58,6 +58,8 @@ Beside `HonePage`:
 
 `core/MarginMarks.kt` is the margin for marks. A mark is the first word of its paragraph, its ink tagged `Tags.MARK`; the margin is only `FlowSettings.strip`, so showing or hiding it lays the page out again and changes nothing in the document. Drawings and boxes placed freely are measured from the sheet, not from the margin.
 
+`core/Gather.kt` and `Gathering.kt` are the lists that gather to-dos. Only the list's sentence is in the document, with what it asks for in a tag on its strokes; what it found is laid out under it and never saved. `Gathering.fill` is where the two are put together, so anything that lays out the page (`layOut`, exports) goes through it. A box on another page is ticked by `Gathering.tick`, on the documents' thread; undo keeps it in `elsewhere`, beside the document it was done from.
+
 ## Rules of the code
 
 - The apparatus and the pivots are edited only where an experiment needs to connect, and their tests never (`docs/BRIEF.md` lists the files).

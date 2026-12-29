@@ -408,6 +408,8 @@ data class Doc(
         t as DocTable
         if (cell !in t.cells.indices) t else t.withCell(cell, t.cells[cell] + new)
     }
+    /** [everyTodo], looked for once: it is asked for at every tap and selection. */
+    internal val todoList: List<Todo> by lazy { findTodos() }
     val words: List<DocWord> by lazy { items.filterIsInstance<DocWord>() }
     private val byKey: Map<String, DocWord> by lazy { words.associateBy { it.group.key } }
 
@@ -992,9 +994,10 @@ data class Doc(
     fun toBoxes(): List<FlowBox> = flowBoxes
     private val flowBoxes: List<FlowBox> by lazy { boxes.map { b ->
         val table = b.items.singleOrNull() as? DocTable
+        val done = doneIn(b.items)
         FlowBox(b.items.map { item ->
             when (item) {
-                is DocWord -> FlowItem.Word(item.group, item.size, Look.of(item.style))
+                is DocWord -> FlowItem.Word(item.group, item.size, Look.of(item.style).copy(muted = item.id in done))
                 is DocFigure -> FlowItem.Figure(item.strokes, Wrap.INLINE, item.scale)
                 is DocBox -> FlowItem.Figure(emptyList(), Wrap.INLINE, 1.0)
                 is DocTable -> FlowItem.Figure(emptyList(), Wrap.INLINE, 1.0)
@@ -1003,12 +1006,15 @@ data class Doc(
     } }
 
     /** Table [t] as the flow lays it out, [blank] empty lines above it. */
-    private fun tableBlock(t: DocTable, blank: Int) = FlowBlock.Table(t.id, t.lines, t.grid, t.cells.map { c -> c.mapNotNull { flowItemOf(it) } }, blankLines = blank,
+    private fun tableBlock(t: DocTable, blank: Int) = FlowBlock.Table(t.id, t.lines, t.grid, t.cells.map { c -> val done = doneIn(c); c.mapNotNull { flowItemOf(it, done) } }, blankLines = blank,
         align = List(t.grid.columns) { t.alignOf(it) })
 
+    /** The words of the ticked to-dos in a cell or a free block: drawn faint, as on a line. */
+    private fun doneIn(items: List<DocItem>): Set<Long> = Gather.todosIn(items, false).filter { it.checked }.flatMapTo(HashSet()) { t -> t.words.map { it.id } }
+
     /** A word or drawing in a table's cell, as the flow lays it out. */
-    private fun flowItemOf(item: DocItem): FlowItem? = when (item) {
-        is DocWord -> FlowItem.Word(item.group, item.size, Look.of(item.style), number = Numbers.isSumPart(item.text?.text))
+    private fun flowItemOf(item: DocItem, done: Set<Long>): FlowItem? = when (item) {
+        is DocWord -> FlowItem.Word(item.group, item.size, Look.of(item.style).let { if (item.id in done) it.copy(muted = true) else it }, number = Numbers.isSumPart(item.text?.text))
         is DocFigure -> FlowItem.Figure(item.strokes, Wrap.INLINE, item.scale)
         else -> null
     }
@@ -1314,14 +1320,14 @@ object Lists {
     }
 }
 
-/** A to-do item: its paragraph's box (the word that's "[]" or "-[]") and whether it's ticked. */
-data class Todo(val box: DocWord, val words: List<DocWord>, val checked: Boolean)
+/**
+ * A to-do item: its box (the word that's "[]" or "-[]"), its words, and whether it's ticked. [marker]: every word its
+ * box was read as. [line]: it starts a line of the text, where its box is drawn neat.
+ */
+data class Todo(val box: DocWord, val words: List<DocWord>, val checked: Boolean, val marker: List<DocWord> = listOf(box), val line: Boolean = true)
 
-/** Every to-do item in the document, in order. */
-fun Doc.todos(): List<Todo> = paragraphs.mapNotNull { p ->
-    val (n, box) = Lists.todo(p.items) ?: return@mapNotNull null
-    Todo(box, p.items.drop(n).filterIsInstance<DocWord>(), box.checked ?: Lists.ticked(Lists.todoText(p.items, n)))
-}
+/** Every to-do item you can tick where it stands, in order: lines of the text, then ones in tables and free blocks. */
+fun Doc.todos(): List<Todo> = everyTodo().filter { it.line || position(it.box.id) == null }
 
 /** A heading: its paragraph, the paragraph's first word (where it is), what it says, and its level (1 is top). */
 data class Heading(val paragraph: Int, val first: DocWord, val text: String, val level: Int)

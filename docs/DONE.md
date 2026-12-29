@@ -63,6 +63,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Typed letters that vary each time, and the weight of typed words | text, typed words | `TextTest.howTypedWordsAreSet` |
 | Lines stay as written (not in the list: asked for on 29 December): a dot, dash, number or box starts a line, three short lines under one another stay lines, a drawn ↵ starts a paragraph; on or off | the pen; text, list, **lines stay as written** | `WrittenLinesTest` |
 | A margin for marks (asked for on 29 December): any small sign left of a line is that line's mark, writing over it changes it, a box can be ticked; hidden, it takes no room and the marks stand in front of their lines. Not on paper | the pen; page, paper, **margin for marks** | `MarginTest`, `MarginMarksTest` |
+| Gathered lists (not in the list: asked for on 28 December): every open or ticked box in the pages you choose, kept up to date, ticked there and here | hold a to-do, **gather**; tap the list's sentence to change it | `GatherListTest`, core `GatherTest` |
 | Return: a new line or paragraph | the cursor's blade: return; Enter | `TextTest.theBladeForTheCursor` |
 | Delete behind or ahead of the cursor | the cursor's blade (hold to go on); Backspace, Delete | `TextTest.deletesAndHoldingThem` |
 | Cursor position: move by a word, or by a character in typed text | the cursor's blade: left, right; arrow keys; tap | `TextTest.theBladeForTheCursor` |

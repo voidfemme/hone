@@ -131,6 +131,16 @@ import dev.voidfemme.hone.core.toPageLayout
 import dev.voidfemme.hone.core.toPlainTextWithTags
 import dev.voidfemme.hone.core.toSvg
 import dev.voidfemme.hone.core.todos
+import dev.voidfemme.hone.core.Gather
+import dev.voidfemme.hone.core.GatherList
+import dev.voidfemme.hone.core.GatherSpec
+import dev.voidfemme.hone.core.Todo
+import dev.voidfemme.hone.core.allTags
+import dev.voidfemme.hone.core.everyTodo
+import dev.voidfemme.hone.core.gathers
+import dev.voidfemme.hone.core.gathersApart
+import dev.voidfemme.hone.core.ticked
+import dev.voidfemme.hone.core.withGather
 import dev.voidfemme.hone.core.touchable
 import dev.voidfemme.hone.core.untouchableKeys
 import dev.voidfemme.hone.core.updateControl
@@ -279,6 +289,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private var shownDocCache: Doc? = null
     private var shownDocFor: Doc? = null
 
+    /** What neither pen nor finger works on: locked and hidden layers, and what a list gathered (its ink belongs to other pages). */
+    private fun offLimits(l: Laid) {
+        if (untouchableFor === doc && gathered === l.gathered) return
+        untouchableFor = doc; gathered = l.gathered
+        untouchable = doc.untouchableKeys().let { if (gathered.isEmpty()) it else it + gathered.keys }
+    }
+
     /** Where something new goes now: [activeLayer] if it's usable, else the top usable layer (null: place() adds one). */
     private fun newBlockLayer(): Int? = doc.newItemLayer(activeLayer)
 
@@ -286,6 +303,90 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun shownDoc(): Doc {
         if (shownDocFor !== doc) { shownDocFor = doc; shownDocCache = doc.withoutHidden() }
         return shownDocCache ?: doc
+    }
+
+    // ---------- gathered lists (Gathering.kt, core Gather.kt) ----------
+
+    private val gathering by lazy { Gathering(this, engine) { display() } }
+    /** What the things in the lists on screen do, by layout key. */
+    private var gathered: Map<String, Gathering.Spot> = emptyMap()
+    /** The list whose sentence was tapped, by its [dev.voidfemme.hone.core.GatherList.id]: its choices are out. */
+    var openGather: Long? = null
+        set(v) { if (v != field) { field = v; stateChanged() } }
+    fun gatherList(): GatherList? = openGather?.let { id -> doc.gathers().firstOrNull { it.id == id } }
+
+    /** Whether ([x], [y]) is on a gathered list, and if so that done: a box ticked, or its page opened there. */
+    fun tapGathered(x: Float, y: Float): Boolean {
+        val near = Ui.dp(activity, 6f)
+        val p = lastFlow?.placed?.filter { it.key in gathered && x > it.box.minX - near && x < it.box.maxX + near && y > it.box.minY - near && y < it.box.maxY + near }
+            ?.minByOrNull { kotlin.math.hypot(it.box.centerX - x, it.box.centerY - y) } ?: return false
+        openGather = null
+        when (val s = gathered.getValue(p.key)) {
+            is Gathering.Spot.Box -> tickGathered(s)
+            is Gathering.Spot.Go -> if (s.doc != null) openAt(s.doc, s.word) else s.word?.let { showWord(it) }
+            Gathering.Spot.Rest -> Unit
+        }
+        return true
+    }
+
+    private fun tickGathered(s: Gathering.Spot.Box) {
+        Perf.input("todo", "checked" to !s.checked, "gathered" to 1)
+        if (s.doc == null) return edit { doc = doc.ticked(s.box, !s.checked) }
+        // the page itself doesn't change, so what undo keeps for it is what to put back on the other one
+        pushUndo()
+        elsewhere[doc] = Away(s.doc, s.box, s.checked)
+        doc = doc.copy()
+        stateChanged()
+        gathering.tick(s.doc, s.box, !s.checked)
+    }
+    /** A tick on another page: going back to this state of the open one puts [box] there as it was. */
+    private class Away(val doc: String, val box: Long, val on: Boolean)
+    private val elsewhere = java.util.IdentityHashMap<Doc, Away>()
+    /** Undo or redo goes to [to] from [from]. */
+    private fun crossed(from: Doc, to: Doc) = elsewhere.remove(to)?.let { a -> elsewhere[from] = Away(a.doc, a.box, !a.on); gathering.tick(a.doc, a.box, a.on) }
+
+    /** The to-do selected (its box, or a word of it), to gather everything like it; null when none is. */
+    fun gatherExample(): Todo? {
+        val ids = selectedItems().mapTo(HashSet()) { it.id }
+        return if (ids.isEmpty()) null else doc.everyTodo().firstOrNull { t -> t.marker.any { it.id in ids } || t.words.any { it.id in ids } }
+    }
+
+    /** A list of everything like the to-do selected, under it or ([apart]) on a new page. */
+    fun gatherLike(apart: Boolean) {
+        val t = gatherExample() ?: return
+        val spec = GatherSpec(if (t.checked) GatherSpec.What.TICKED else GatherSpec.What.OPEN)
+        val near = t.marker.first().id
+        selection = emptySet()
+        Perf.input("gather", "apart" to apart)
+        if (!apart) return sentence(spec) { ws -> edit { doc = doc.withGather(ws, near) } }
+        openNew(if (t.checked) "Ticked to-dos" else "Open to-dos")
+        afterLoad = { sentence(spec) { ws -> edit { doc = doc.withGather(ws, null) } } }
+    }
+
+    /** The open list asks for [spec] from now on. */
+    fun setGather(spec: GatherSpec) {
+        val l = gatherList() ?: return
+        if (spec == l.spec) return
+        sentence(spec) { ws -> val now = doc.gathers().firstOrNull { it.id == l.id } ?: return@sentence; edit { doc = doc.replace(now.ids, ws) }; openGather = ws.first().id }
+    }
+
+    /** The list's sentence, and so the list, taken off. What it gathered stays where it is. */
+    fun removeGather() { val l = gatherList() ?: return; openGather = null; edit { doc = doc.remove(l.ids) } }
+
+    /** Every tag in use, for choosing the pages a list gathers from. */
+    fun allTags(done: (List<String>) -> Unit) = briefs { all -> done((all.flatMap { it.second.tags } + doc.allTags()).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }) }
+
+    /** [spec] said in a typeface, the parts of it that can be changed underlined. */
+    private fun sentence(spec: GatherSpec, put: (List<DocWord>) -> Unit) {
+        val (xh, slant, color, width) = typeStyle(); val here = doc.id
+        val font = prefs.typeFont.takeIf { it != "hand" } ?: "sans"
+        engine.run({ engine.type(spec.sentence(), xh, slant, color, maxOf(0.5f, width * prefs.typeWeight), mapOf(Gather.TAG to spec.write()), font) }, name = "engine.gather_sentence") { r ->
+            val res = r.getOrNull() ?: return@run
+            if (doc.id != here || loading != null) return@run
+            if (res.missing.isNotEmpty()) return@run host.lettersMissing(res.missing)
+            val marks = spec.marks()
+            if (res.words.isNotEmpty()) put(res.words.mapIndexed { i, w -> if (marks.getOrElse(i) { false }) w.copy(style = WordStyle(underline = true)) else w })
+        }
     }
 
     /** Where new words go in, if the caret has been put somewhere; otherwise after the last word. */
@@ -1560,14 +1661,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * How far to scroll so a new layout doesn't move what you're looking at: the nearest
      * word above where you're working (ink still waiting, else the caret, else a third of
      * the way down) stays where it was on screen. 0 when nothing on
-     * screen above that point is in both layouts, or when the page is jumping anyway.
+     * screen above that point is in both layouts, or when the page is jumping anyway. What a list
+     * gathered comes and goes by itself, so nothing is held to it.
      */
     private fun anchorShift(old: Laid, new: Laid, h: Float): Float {
         if (kotlin.math.abs(scroll - shownScroll) > h / 2) return 0f
         val ref = waitingTop() ?: wordLayer.caret?.top ?: (h / 3f)
         val refDoc = (ref + shownScroll).toDouble()
         val top = shownScroll.toDouble()
-        val cands = old.flow.placed.filter { it.box.maxY <= refDoc + 1.0 && it.box.maxY >= top && it.box.height > 0.0 }
+        val cands = old.flow.placed.filter { it.key !in old.gathered && it.box.maxY <= refDoc + 1.0 && it.box.maxY >= top && it.box.height > 0.0 }
             .sortedByDescending { it.box.maxY }.take(24)
         if (cands.isEmpty()) return 0f
         val now = HashMap<String, Box>(cands.size * 2)
@@ -1608,6 +1710,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         /** Page layout: the pages, and each box of text's room; null when it flows. */
         val pages: PagedResult? = null,
         val sheets: List<RectF> = emptyList(),
+        /** What the gathered lists' things do, and which finding they were filled from. */
+        val gathered: Map<String, Gathering.Spot> = emptyMap(), val gatheredAt: Int = 0,
+        /** Boxes ticked in tables and free blocks, whose ticks aren't in the ink. */
+        val ticks: List<RectF> = emptyList(),
     ) {
         /** How far right anything on the page reaches, px. */
         val right: Float by lazy { (flow.placed.maxOfOrNull { it.box.maxX } ?: 0.0).toFloat() }
@@ -1664,7 +1770,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val prevLaid = laid
         var l = laid
         if (l == null || l.doc !== doc || l.cleaned !== r || l.useClean != useClean || l.settings != settings ||
-            l.faded != faded || l.theme !== Ui.theme || l.letters != wordLayer.showLetters) {
+            l.faded != faded || l.gatheredAt != gathering.version || l.theme !== Ui.theme || l.letters != wordLayer.showLetters) {
             l = Perf.part("layout") { layOut(settings, r, useClean, faded) }
             laid = l
             span?.put("relayout", 1)
@@ -1771,10 +1877,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             l.flow.nextBaseline + ddy, l.flow.nextLeft + ddx, l.flow.lineHeight, emptyList(),
             l.flow.tables.mapValues { (_, g) -> TableGrid(g.cols.map { it + ddx }, g.rows.map { it + ddy }) })
         // what can be touched: nothing on a locked (or hidden) layer
-        if (untouchableFor !== doc) { untouchableFor = doc; untouchable = doc.untouchableKeys() }
+        offLimits(l)
         touchFlow = lastFlow?.touchable(untouchable)
         wordLayer.passThrough = untouchable
         wordLayer.words = Perf.part("overlay") { if (dx == 0f && dy == 0f) l.words else l.words.map { it.shifted(dx, dy) } }
+        if (l.ticks.isNotEmpty() || wordLayer.todos.isNotEmpty()) wordLayer.todos = l.ticks.map { b -> RectF(b).apply { offset(dx, dy) } to true }
         wordLayer.caret = lastFlow?.let { caretRect(it) }
         if (::apparatus.isInitialized) {
             // the calipers' guides lie on the selected ink, so they go where it goes
@@ -1789,8 +1896,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     private fun layOut(settings: FlowSettings, r: Engine.CleanResult?, useClean: Boolean, faded: Set<Long>): Laid {
         // cleaned ink where there is some (words unchanged since the last cleanup), as written elsewhere
-        val shown = HashMap(rawStrokes(doc))
-        val frames = HashMap(doc.rawFrames())
+        // hidden layers aren't laid out: not drawn, not in the way, nothing to tap; gathered lists are filled only here
+        val lists = gathering.fill(shownDoc(), r.takeIf { useClean }, sourceXHeight())
+        val vd = lists.doc
+        val shown = HashMap(rawStrokes(vd))
+        val frames = HashMap(vd.rawFrames())
+        shown.putAll(lists.ink); frames.putAll(lists.frames)
         if (useClean) {
             // a drawing is never tidied, and may have been turned or coloured since
             val drawn = doc.allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } }
@@ -1798,8 +1909,6 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             frames.putAll(r.frames)
         }
         // on paper: centred on the screen, a strip of desk above the first page
-        // hidden layers aren't laid out: not drawn, not in the way, nothing to tap
-        val vd = shownDoc()
         val pages = vd.meta.page?.let { p ->
             PageFlow.place(vd, shown, frames, settings, maxOf(0.0, (settings.width - p.widthXh * settings.xHeight) / 2), deskPx() * zoom,
                 sourceXHeight(), r?.target?.wordGap ?: 1.2, flowCache)
@@ -1841,8 +1950,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         val at = flow.placed.associateBy { it.key }
         val headings = doc.headings().mapNotNull { h -> at[h.first.group.key]?.let { p -> p.box.minY.toFloat() to h } }
+        val ticks = doc.todos().filter { !it.line && it.box.checked == true && !Lists.ticked(it.box.text?.text) }.mapNotNull { at[it.box.group.key]?.box }
+            .map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }
         return Laid(doc, r, useClean, settings, faded, Ui.theme, letters, flow, strokes, tops, bottoms, words, headings,
-            pages, pages?.sheets?.map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }.orEmpty())
+            pages, pages?.sheets?.map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }.orEmpty(),
+            lists.spots, gathering.version, ticks)
     }
 
     /** Layout's moved strokes, reused by the next layout where nothing about a word changed. */
@@ -2115,6 +2227,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val over = ink.map { s -> s.withPoints(s.points.map { it.copy(x = (raw.centerX + (it.x - shown.centerX) * k).toFloat(), y = (raw.centerY + (it.y - shown.centerY) * k).toFloat()) }) }
             edit { doc = doc.remarked(has.id, over) }
             return
+        }
+        // over the box of a gathered line, it ticks it, as it does on the page the line came from
+        if (first == null && gathered.isNotEmpty()) Box.of(ink.flatMap { it.points.vecs() })?.let { b ->
+            lastFlow?.placed?.firstOrNull { it.key in gathered && b.centerY in it.box.minY..it.box.maxY && b.centerX in it.box.minX..it.box.maxX }
+                ?.let { gathered[it.key] as? Gathering.Spot.Box }?.let { return tickGathered(it) }
         }
         val w = MarginMarks.word(onSheet(ink), writtenXh()) ?: return display()
         val c = caret?.takeIf { doc.find(anchorOf(it)) != null && doc.isEditable(anchorOf(it)) && endsParagraph(it) }
@@ -3598,14 +3715,18 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         doc = doc.dropDoubledMarkers()
         // on paper: new paragraphs stay in the box of text they were made in
         doc = doc.fixFrames()
+        // a gathered list's sentence keeps a line of its own; one that asks for something else looks again
+        doc = doc.gathersApart()
+        gathering.check(doc)
         handler.removeCallbacks(saveTask); handler.postDelayed(saveTask, 1000)
         if (prefs.autoClean || cleaned == null) { handler.removeCallbacks(cleanTask); handler.postDelayed(cleanTask, 300) }
     }
 
     private fun pushUndo() {
+        redo.forEach { elsewhere.remove(it) }
         redo.clear()
         undo.addLast(doc)
-        while (undo.size > 100) undo.removeFirst()
+        while (undo.size > 100) elsewhere.remove(undo.removeFirst())
         trials.moves?.changed()
     }
 
@@ -3617,6 +3738,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun undoDoc(): Boolean {
         val back = undo.removeLastOrNull() ?: return false
         redo.addLast(doc)
+        crossed(doc, back)
         doc = back
         changed()
         display()
@@ -3631,6 +3753,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun redoDoc(): Boolean {
         val on = redo.removeLastOrNull() ?: return false
         undo.addLast(doc)
+        crossed(doc, on)
         doc = on
         changed()
         display()
@@ -4270,7 +4393,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun exportName(d: Doc) = d.title().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-').take(50).ifEmpty { d.id }
     private fun exportDir() = (activity.getExternalFilesDir("export") ?: activity.filesDir).apply { mkdirs() }
     // on paper: text reads box by box, top to bottom; hidden layers stay out
-    private fun forExport(): Doc { save(); return doc.withoutHidden().inReadingOrder() }
+    private fun forExport(): Doc { save(); return gathering.fill(doc.withoutHidden(), null, sourceXHeight()).doc.inReadingOrder() }
 
     /** A copy as Markdown (tags as front matter), plain text (a Tags line first) or the handwriting as SVG: saved, and handed to the host. */
     fun export(how: Export): java.io.File {
@@ -4706,7 +4829,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Drawings that look like tables are marked; so is a made table while it is being worked on. */
     private fun refreshTables(l: Laid) {
         // what's locked or hidden, for this document (display() asks again later; it's kept per document)
-        if (untouchableFor !== doc) { untouchableFor = doc; untouchable = doc.untouchableKeys() }
+        offLimits(l)
         if (tableCandsFor !== l) {
             tableCandsFor = l
             tableCands = Perf.part("find_tables") { findTables(l) }
@@ -5129,7 +5252,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun toggleTodo(key: String): Boolean {
         // anywhere on the drawn "- [ ]" (it may be read as two or three pieces)
         val t = doc.todos().firstOrNull { t ->
-            t.box.group.key == key || doc.position(t.box.id)?.let { (p, i) -> doc.paragraphs[p].items.take(i + 1).any { (it as? DocWord)?.group?.key == key } } == true
+            t.marker.any { it.group.key == key }
         } ?: return false
         Perf.input("todo", "checked" to !t.checked)
         edit { doc = doc.update(t.box.id) { (it as DocWord).copy(checked = !t.checked) } }
@@ -5430,6 +5553,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         fun over(r: Result<BringIn.Told>) {
             bringing = false; DocIo.background({ staging.deleteRecursively() }) {}
             say(r.fold({ it.say() }, { if (it is BringIn.BadFile) it.message!! else "It couldn't be brought in: ${it.message}. Nothing you have was changed." }))
+            gathering.again(doc)   // it may have brought in to-dos
             stateChanged(); host.changed(); done(r)
         }
         DocIo.background({ open().use { BringIn.unpack(it, staging) } }) { u ->
@@ -5528,6 +5652,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         laid = null
         undo.clear()
         redo.clear()
+        elsewhere.clear()
+        openGather = null
+        gathering.opened()
+        if (loading == null) gathering.check(doc)
         caret = null
         returns = 0
         cleaned = null

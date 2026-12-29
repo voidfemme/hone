@@ -632,7 +632,7 @@ object Flow {
                 }
                 val w = box.width * k
                 if (rowItems > 0 && cx + w > bx + bw) { bl += settings.lineSpacing * X; cx = bx; rowItems = 0 }
-                placeStrokes(strokes, k, box.minX, baseY, cx, bl, key, -100 - bi, box)?.let { rects.add(it) }
+                placeStrokes(strokes, k, box.minX, baseY, cx, bl, key, -100 - bi, box, if ((item as? FlowItem.Word)?.look?.muted == true) Look(muted = true) else Look.PLAIN)?.let { rects.add(it) }
                 cx += w + gap
                 rowItems++
             }

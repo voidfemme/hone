@@ -23,8 +23,8 @@ class MainActivity : ComponentActivity() {
         override fun handleOnBackPressed() { if (somethingOut) putAway() else page.followBack() }
     }
     /** Something is out or chosen that Android's back puts away before it leaves the page. */
-    private val somethingOut get() = places.naming || drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.readKey != null
-    private fun putAway() { if (places.naming) places.endNaming(false) else if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.readKey != null) page.readKey = null else page.selection = emptySet() }
+    private val somethingOut get() = places.naming || drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.openGather != null || page.readKey != null
+    private fun putAway() { if (places.naming) places.endNaming(false) else if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.openGather != null) page.openGather = null else if (page.readKey != null) page.readKey = null else page.selection = emptySet() }
 
     /** What the pen does. */
     private enum class Pen { WRITE, DRAW, SELECT, ERASE }
@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
         override fun wantsMark(mark: InkMark) = mark == InkMark.RETURN && page.settings.linesAsWritten
         override fun drew(mark: InkMark, at: android.graphics.RectF): Boolean { page.paragraphBreak(); return true }
         override fun foldedTapped() { say("Drag the apparatus onto the page.") }
-        override fun strokeDone() { places.endNaming(true); page.selectedControl?.let { page.selectedControl = null }; page.readKey = null; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
+        override fun strokeDone() { places.endNaming(true); page.selectedControl?.let { page.selectedControl = null }; page.openGather = null; page.readKey = null; blades.askedNoMore(); blades.cursorAsked = false; blades.update(); if (once) use(Pen.WRITE) }
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {

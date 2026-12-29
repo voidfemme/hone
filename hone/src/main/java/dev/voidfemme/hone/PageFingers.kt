@@ -1,5 +1,6 @@
 package dev.voidfemme.hone
 
+import dev.voidfemme.hone.core.gathers
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -214,10 +215,13 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
 
     private fun tapped(x: Float, y: Float) {
         val w = from
+        if (page.selection.isEmpty() && page.tapGathered(x, y)) return
         if (w != null && !onSelected) {
+            page.document.wordByKey(w.key)?.let { word -> page.document.gathers().firstOrNull { l -> l.words.any { it.id == word.id } } }?.let { l -> page.openGather = if (page.openGather == l.id) null else l.id; return }
             if (page.toggleTodo(w.key)) return
             page.linkAt(w.key)?.let { page.openLink(it); return }
         }
+        if (page.openGather != null) { page.openGather = null; return }
         if (page.selectedControl != null) { page.selectedControl = null; return }
         // a line of construction under the finger is read; a tap beside it ends that. A word right under it comes first.
         val near = if (w == null || w.box.contains(x, y).not()) page.constructionAt(x, y) else page.constructionAt(x, y, 4f)

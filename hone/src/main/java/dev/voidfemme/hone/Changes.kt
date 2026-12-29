@@ -40,5 +40,9 @@ object Changes {
         "To rename a page, press its name in that line. In the map, any page can be renamed.",
         "The way back is kept when Hone is closed. Android's back takes it too, once nothing is open or chosen.",
         "The cursor's keys for moving it are called left and right now, so back only ever means the page before.",
+    ), listOf(
+        "Hold a to-do and press gather: every open box in your pages comes together, here or on a new page. Tick one there and the page it came from is ticked too. Tap its words to go to it.",
+        "Tap the list's own sentence to change what it gathers: open or ticked, from every page or only some, and in what order. Delete the sentence and the list is gone, and your to-dos are not.",
+        "Boxes in tables and in blocks beside the text can be ticked too.",
     ))
 }

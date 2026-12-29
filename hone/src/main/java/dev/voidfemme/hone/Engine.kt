@@ -440,6 +440,17 @@ class Engine private constructor(context: Context) {
         return CleanResult(cleaned, layout, pageTarget, target, aligns, history().samples.size, frames, doc.rawFrames(), doc.toFlow(), doc.toBoxes(), moved)
     }
 
+    /** Worker side. [words] of other pages tidied toward what this page is tidied toward: their strokes by id, and frames by key. */
+    fun tidy(words: List<DocWord>, tuning: Tuning): Pair<Map<Long, InkStroke>, Map<String, WordFrame>> {
+        val target = cleanTarget ?: Targets.resolve(null, history(), tuning.target, System.currentTimeMillis()) ?: return emptyMap<Long, InkStroke>() to emptyMap()
+        val yours = words.filter { !dev.voidfemme.hone.core.TypedText.isTypeface(it.main) }
+        if (yours.isEmpty()) return emptyMap<Long, InkStroke>() to emptyMap()
+        val cautious = yours.filter { it.text?.let { t -> t.handsOff || (t.unsure && !t.confirmed) } == true }.mapTo(HashSet()) { it.group.key }
+        val frames = HashMap<String, WordFrame>()
+        val out = Cleanup.apply(yours.flatMap { it.group.strokes }, tuning.cleanup, PageLayout(yours.map { TextLine(listOf(it.group), it.metrics) }, emptyList(), emptyList()), target, cautious, frames)
+        return out.associateBy { it.id } to frames
+    }
+
     // ---------------- reading and learning ----------------
 
     class ReadResult(
