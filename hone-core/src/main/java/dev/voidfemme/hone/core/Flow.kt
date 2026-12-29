@@ -633,6 +633,8 @@ object Flow {
             if (fb.wrapText) fixed.add(Floater(r.minX - 0.3 * X, r.maxX + 0.3 * X, r.minY - 0.3 * X, r.maxY + 0.3 * X, r.centerX < (left + right) / 2))
         }
 
+        // a heading's band goes on under a drawing that lies past the margin (on paper, the sheet ends it)
+        val bandRight = maxOf(right, if (pages == null) boxRects.values.maxOfOrNull { it.maxX } ?: right else right) + 0.3 * X
         // a to-do list's boxes are all one size: as big as the list's writing
         val todoScales = HashMap<Int, Double>()
         run {
@@ -904,7 +906,7 @@ object Flow {
                         // headings one after another: bands meet, never overlap (that shows darker)
                         top = maxOf(top, lastBandBottom)
                         lastBandBottom = bottom
-                        out.add(bandAt, decor(Deco.BAND, k, 0, left - 0.5 * X, right + 0.3 * X, (top + bottom) / 2, bottom - top, null, heading.toString()))
+                        out.add(bandAt, decor(Deco.BAND, k, 0, left - 0.5 * X, bandRight, (top + bottom) / 2, bottom - top, null, heading.toString()))
                     }
                     // a block quote's rule, down the left of its lines
                     if (block.quote) {

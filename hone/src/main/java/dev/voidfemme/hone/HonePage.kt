@@ -1010,6 +1010,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     internal fun inkCorner(): Vec2 { val o = rectIn(docInk); return Vec2(o.left - across, o.top - scroll) / density }
     private var strokesOf: PageLines? = null
     private var strokesById: Map<Long, InkStroke> = emptyMap()
+    /** Where each heading's band starts and ends, in the ink's px. */
+    internal fun headingBands(): List<Pair<Float, Float>> = laid?.strokes.orEmpty().filter { it.tags[Tags.DECO] == dev.voidfemme.hone.core.Deco.BAND }.map { it.points.first().x to it.points.last().x }
     /** The drawings' and tables' lines, by id, in the ink's px. */
     internal fun drawnStrokes(): Map<Long, InkStroke> {
         val l = pageLines() ?: return emptyMap()
@@ -1599,6 +1601,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     ) {
         /** How far right anything on the page reaches, px. */
         val right: Float by lazy { (flow.placed.maxOfOrNull { it.box.maxX } ?: 0.0).toFloat() }
+        /** How wide the page is with all that is on it, for a sheet [sheet] px wide: the sheet, or past it to the furthest drawing and a little room. */
+        fun extent(sheet: Float): Float = if (right <= sheet + 1f) sheet else right + (0.6 * settings.xHeight).toFloat()
     }
 
     private var laid: Laid? = null
@@ -1705,7 +1709,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             laidOnLayer = l
             val moves = Perf.part("motion") { movesFor(before, l, anchor) }
             if (moves.isNotEmpty()) span?.put("gliding", moves.size)
-            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves, zoom = zoom, across = maxOf(width.toFloat() * zoom, l.right))
+            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves, zoom = zoom, across = l.extent(width.toFloat() * zoom))
             if (awaitingUntil == Int.MAX_VALUE) awaitingUntil = g
         } else {
             docInk.setHidden(dragged)
@@ -1837,12 +1841,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** How far the page is scrolled, how tall the document is, and how tall the page is, px. */
     val scrolled: Float get() = scroll
-    /** The same sideways, and how far it can go: less than 0 while the sheet is narrower than the view and stands in its middle. */
+    /** The same sideways, and how far it can go: less than 0 while the page is narrower than the view and stands in its middle. */
     val scrolledAcross: Float get() = across
     val sidewaysReach: Pair<Float, Float> get() = laid?.let { sideways(it, canvas?.view?.width?.toFloat() ?: 0f) } ?: (0f to 0f)
     private fun sideways(l: Laid, w: Float): Pair<Float, Float> {
-        val sheet = w * zoom; val right = maxOf(sheet, l.right)
-        return if (right <= w + 1f) ((sheet - w) / 2).let { it to it } else minOf(0f, (sheet - w) / 2) to right - w
+        // from the sheet in the middle to the sheet and its drawings in the middle: a drawing made past the edge doesn't move the page
+        val sheet = w * zoom; val all = l.extent(sheet)
+        return minOf(0f, (sheet - w) / 2) to if (all <= w + 1f) (all - w) / 2 else all - w
     }
     /** Moves the page sideways when [left] to [right] (the view's px) is out of it. Whether it did. */
     private fun inSight(left: Float, right: Float): Boolean {
@@ -1920,18 +1925,37 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         Perf.span("display", burst = true) { span -> displayNow(span) }
     }
 
-    /** The fingers let go. Near the size that fits the width, it is that size. */
+    /** The zoom at which everything on the page is in the view's width: 1, or less when a drawing lies past the sheet's edge. */
+    private val fitting: Float get() {
+        val w = canvas?.view?.width?.toFloat()?.takeIf { it > 0f } ?: return 1f
+        return (w * zoom / (laid?.extent(w * zoom) ?: return 1f)).coerceIn(ZOOM_LEAST, 1f)
+    }
+    /** Whether the page is at the size that fits the width. */
+    val fitsWidth: Boolean get() = kotlin.math.abs(zoom / fitting - 1f) < 0.005f
+
+    /** The fingers let go. Near the size that fits the width, or the page's own size, it is that size. */
     fun zoomDone() {
-        val to = zoom * zoomScale
-        settleZoom(if (to in ZOOM_FITS) 1f else to)
+        val to = zoom * zoomScale; val fit = fitting
+        val near = listOf(fit, 1f).filter { to / it in ZOOM_FITS }.minByOrNull { kotlin.math.abs(to / it - 1f) }
+        settleZoom(near ?: to)
+        if (near == fit) wholeInSight()
         showZoom()
         host.changed()
     }
 
+    /** The whole width of the page in the view, drawings and all. */
+    fun fitWidth() {
+        zoomTo(fitting)
+        // ink that was waiting has joined the page, and may reach further
+        if (!fitsWidth) zoomTo(fitting)
+        wholeInSight()
+    }
+    private fun wholeInSight() { val most = sidewaysReach.second; if (across != most) { across = most; display() } }
+
     /** The page back as it was before the fingers' last change was laid out. */
     fun zoomCancel() { zoomScale = 1f; zoomDx = 0f; zoomDy = 0f; showZoom() }
 
-    /** The sheet [to] times the size that fits the width, about the middle of the view. */
+    /** The sheet [to] times as wide as the view, about the middle of the view. */
     fun zoomTo(to: Float) { zoomX = surface.width / 2f; zoomY = surface.height / 2f; zoomScale = 1f; zoomDx = 0f; zoomDy = 0f; settleZoom(to.coerceIn(ZOOM_LEAST, ZOOM_MOST)); showZoom(); host.changed() }
 
     // ======================================================================
@@ -5538,7 +5562,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         private var inkClip: InkClip? = null
         /** A deleted document is kept this long. */
         const val KEPT_DAYS = 30
-        /** The zoom's ends, and how near to fitting the width is taken for it. */
+        /** The zoom's ends, and how near to a size the page clicks to (fitting the width, or its own) is taken for it. */
         const val ZOOM_LEAST = 0.4f
         const val ZOOM_MOST = 6f
         private val ZOOM_FITS = 0.93f..1.08f

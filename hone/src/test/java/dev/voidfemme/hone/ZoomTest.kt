@@ -46,6 +46,30 @@ class ZoomTest : Drawers() {
         assertTrue("nothing to undo", page.canUndo); val n = page.shownWords.size; press("undo"); idle(600); assertTrue(page.shownWords.size < n)
     }
 
+    private fun band() = page.headingBands().single()
+    /** The furthest right any drawn line reaches in the view, px. */
+    private fun inkRight() = points().maxOf { it.x } - page.scrolledAcross
+
+    @Test fun fittingTheWidthTakesInTheDrawings() {
+        given("Heading"); page.caretAtEnd(); page.paragraphBreak(); given("some words below it"); val w = page.surface.width.toFloat()
+        finger().down(onWord("Heading")).also { idle(600) }.up(); idle(400); press("text"); idle(300); pressIn("heading: large"); press("text"); idle(300); page.selection = emptySet(); idle(300); page.fitWidth(); idle(500)
+        assertEquals("no drawing: its own size", 1f, page.zoom, 0f); assertTrue(page.fitsWidth); val plain = band()
+        // one past the sheet's edge, made with the page further away
+        page.zoomTo(0.5f); idle(500); val lay = page.scrolledAcross; val was = sheet()
+        press("draw"); draw(w * 0.8f to 300 * d, w * 0.95f to 380 * d); idle(300)
+        assertEquals("the page holds still as you draw", lay, page.scrolledAcross, 0.5f)
+        for (k in was.keys) for (i in 0..3) assertEquals("the writing stays", was[k]!![i], sheet()[k]!![i], 1.5f)
+        assertTrue("the band goes on past the sheet", band().second / page.zoom > plain.second + 50)
+        page.zoomTo(1f); idle(500); assertTrue(!page.fitsWidth)
+        page.fitWidth(); idle(500); page.scrollTo(0f); idle(300); picture("zoom-fit-drawing")
+        assertTrue("${page.zoom}", page.zoom < 0.9f); assertTrue(page.fitsWidth)
+        assertTrue("all in view: ${inkRight()} of $w", inkRight() < w && inkRight() > w * 0.9f); assertTrue(page.shownWords.minOf { it.box.left } > 0f)
+        assertTrue("the band holds the drawing", band().second - page.scrolledAcross in inkRight()..w)
+        val fit = page.zoom; page.zoomTo(fit * 1.25f); idle(300); for (i in 1..20) if (page.zoom > fit * 1.08f) spread(0.8f); assertEquals("near it, it clicks to it", fit, page.zoom, 0.003f); assertTrue(inkRight() < w)
+        // further away than the sheet, and nearer than the fit: nothing is out of reach
+        for (at in listOf(0.45f, 0.6f, fit * 0.97f, 0.9f)) { page.zoomTo(at); idle(300); page.scrollBy(0f, 5000f); idle(300); assertTrue("$at: ${inkRight()} of $w", inkRight() < w) }
+    }
+
     @Test fun whatIsUnderTheFingersStaysThere() {
         given((1..200).joinToString(" ") { "word" }); page.scrollBy(300f); idle(300)
         val c = page.surface.width / 2f; val y = page.surface.height * 0.4f

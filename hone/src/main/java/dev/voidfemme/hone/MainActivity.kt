@@ -250,7 +250,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_U -> { keys.setUnderline(); return true }
             KeyEvent.KEYCODE_F -> { find(); return true }
             KeyEvent.KEYCODE_O -> { drawer.show(map, 2); return true }
-            KeyEvent.KEYCODE_0 -> { page.zoomTo(1f); return true }
+            KeyEvent.KEYCODE_0 -> { page.fitWidth(); return true }
             KeyEvent.KEYCODE_EQUALS, KeyEvent.KEYCODE_PLUS -> { page.zoomTo(page.zoom * 1.25f); return true }
             KeyEvent.KEYCODE_MINUS -> { page.zoomTo(page.zoom / 1.25f); return true }
             KeyEvent.KEYCODE_PAGE_UP -> { page.stepDoc(-1); return true }

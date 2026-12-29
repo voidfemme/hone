@@ -31,5 +31,7 @@ object Changes {
         "Text size is its own setting, in text. It changes the writing and leaves your drawings alone.",
     ), listOf(
         "The apparatus and the cursor are two separate things. The apparatus never turns into the cursor, in text boxes either, and stays where you put it. The switch for it is gone.",
+    ), listOf(
+        "Fit the width now takes in your drawings: when one lies past the edge, the page goes further away until all of it shows. Heading bands reach as far as the drawings do.",
     ))
 }
