@@ -161,7 +161,7 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | The page goes back when a hand moved it, stops coasting when the pen comes near, and takes a longer drag just after writing | nothing to do | `StillTest` |
 | The apparatus is never folded out of its tray; a tap on the red dot slides its legs and arrow in | tap the red dot | `OpenTest` |
 | The apparatus and the cursor are separate, everywhere: a text field has the cursor itself, and the apparatus stays as it stands | type in any field; drag the cursor, pull an end of what is selected, tap it for paste | `FieldCursorTest` |
-| The cursor as picked: under the line in handwriting, a plumb line in typed text, longer but no thicker by a drawing; the pen carries it from right on it, and the plumb line's foot sizes the letters | drag it, tap it for its keys | `CursorTest`, `CursorHandTest`, `CursorFigureTest`, `OpenTest` |
+| The cursor as picked, moving like a plain caret: under the line in handwriting, a plumb line in typed text, longer but no thicker by a drawing; the pen carries it from right on it, and the plumb line's foot sizes the letters | drag it, tap it for its keys | `CursorTest`, `CursorHandTest`, `CursorFigureTest`, `OpenTest` |
 | Switches show both choices, the current one filled | | `TrialsTest` (picture `trials-drawer`) |
 
 ## Experiments, each with a switch, on to begin with except the tap sign

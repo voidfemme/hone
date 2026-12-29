@@ -35,6 +35,16 @@ open class CursorTest : WithInstruments() {
     }
     private fun blades() = views().filterIsInstance<Blade>().first()
 
+    /** voidfemme, 12/29: nothing about it may look like the apparatus changing into it. */
+    @Test fun itIsThereAtOnceAndGoneAtOnce() {
+        given("alpha beta gamma"); val a = page.shownWords.first { it.info?.text == "alpha" }; val g = page.shownWords.first { it.info?.text == "gamma" }.box
+        fun whole() = own.shown!!.let { listOf(it.bar0.w, it.bar0.h, it.tri0.w, it.dot0.w) }
+        page.dropCaret(a.box.right + 4, a.box.centerY(), true); idle(48); val was = whole(); assertTrue(own.still); idle(900); assertEquals(was, whole())
+        page.dropCaret(g.right + 4, g.centerY(), true); idle(48); assertEquals("the same shape on the way", was, whole())
+        page.selection = setOf(a.key); page.host.changed(); idle(48); assertEquals(CursorFigure.State.SELECTION, own.state); assertTrue(own.still)
+        page.selection = emptySet(); page.removeCaret(); idle(48); assertNull(own.shown)
+    }
+
     @Test fun byADrawingItStaysThin() {
         given("alpha"); press("draw"); idle(100)
         val e = pen().down(px(Vec2(260f, 160f))); for (i in 1..40) e.move(0 to px(Vec2(260f + 3 * i, 160f + 5 * i))); e.up(); penAway(); wait("the drawing") { figures.size == 1 && !page.waiting }; idle(1200)
