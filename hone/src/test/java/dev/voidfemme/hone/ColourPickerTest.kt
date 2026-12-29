@@ -114,6 +114,15 @@ class ColourPickerTest : Picking() {
         assertEquals(typed("another"), painted(v, m, m + far)); assertEquals("#00000000", painted(v, m + far, m)); picture("compass-ring")
     }
 
+    @Test fun aHardColourGetsAnOutline() {
+        for ((_, t) in Theme.presets) {
+            for (c in listOf(t.drawer, t.page, t.surface)) assertTrue("the drawer's own colour is outlined, so it shows", Theme.contrast(t.edgeFor(HexColor.withAlpha(c, 0xff))!!, t.drawer) >= 3)
+            for (c in listOf(-1, 0xff000000.toInt(), 0xff239494.toInt(), t.page, t.text)) assertTrue("the ring is seen round it", Theme.contrast(t.ringFor(c), c) >= 3)
+        }
+        assertNull("one that stands out has none", Theme.BAUHAUS.edgeFor(0xff1e4fa3.toInt()))
+        assertEquals("words that are faint themselves are no outline", 0xff000000.toInt(), Theme.BAUHAUS.copy(text = 0xffe0ddd0.toInt()).edgeFor(-1))
+    }
+
     @Test fun aColourOutOfBlack() {
         tools(); assertEquals("#141414", typed("another")); picture("compass-from-black")
         tap(spot(4.0, 0.5)); assertTrue("one touch gives a colour", ColourCompass.of(page.settings.drawInk!!).strength > 0.5); assertEquals(4.0, ColourCompass.of(page.settings.drawInk!!).turn, 0.1)

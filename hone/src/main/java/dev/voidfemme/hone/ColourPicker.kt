@@ -188,12 +188,11 @@ fun HonePage.coloursUsed(most: Int = 6): List<Int> {
 
 /**
  * What a finger holds in the compass: a circle of the colour it is picking, in a ring of the theme's
- * black (white at night). A hair of the page round that keeps the ring apart from a dark field.
+ * black (white at night), or the other of the two round a colour that would swallow it.
  */
 private fun View.handle(c: Canvas, x: Float, y: Float, r: Float, colour: Int, p: Paint) {
     val t = Ui.theme; p.style = Paint.Style.FILL
-    p.color = HexColor.withAlpha(t.page, 0xff); c.drawCircle(x, y, r + Ui.dp(context, 1.5f), p)
-    p.color = HexColor.withAlpha(t.text, 0xff); c.drawCircle(x, y, r, p)
+    p.color = t.ringFor(colour); c.drawCircle(x, y, r, p)
     p.color = HexColor.withAlpha(colour, 0xff); c.drawCircle(x, y, r - Ui.dp(context, 3f), p)
 }
 
@@ -248,8 +247,7 @@ class ColourDisc(context: Context, private val settle: () -> Boolean, private va
         cell.rewind(); round.set(m - r1, m - r1, m + r1, m + r1); cell.arcTo(round, a, step, true)
         round.set(m - r0, m - r0, m + r0, m + r0); cell.arcTo(round, a + step, -step); cell.close()
         p.color = HexColor.withAlpha(now().argb, 0xff); c.drawPath(cell, p)
-        // framed like every square of colour, so a pale one doesn't go into the drawer
-        p.style = Paint.Style.STROKE; p.strokeWidth = Ui.rule(context).toFloat(); p.color = ink; c.drawPath(cell, p); p.style = Paint.Style.FILL
+        t.edgeFor(now().argb)?.let { p.style = Paint.Style.STROKE; p.strokeWidth = Ui.rule(context).toFloat(); p.color = it; c.drawPath(cell, p); p.style = Paint.Style.FILL }
         c.save(); c.rotate((at.turn * step).toFloat(), m, m)
         p.color = ground; c.drawRect(m - 2 * bar, rim, m + 2 * bar, m, p)
         p.color = ink; c.drawRect(m - bar, rim - bar, m + bar, m, p)

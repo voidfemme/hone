@@ -223,7 +223,7 @@ Any colour can be picked by hand as well as typed. Its key (**another** in tools
 
 - The hand points at the colour, and the circle on it is how light it is: white in the middle, black at the rim. A finger anywhere on the disc puts it there. With **snapping** on it settles on the nearest of the 84 fields; off, it goes anywhere.
 - Outside the disc, past the margin the hand's arrow stands in, one field shows the colour picked, over the column it is in. A finger that starts out there turns the hand and leaves the light as it is.
-- The circles are filled with the colour being picked, in a black ring (white at night).
+- The circles are filled with the colour being picked, in a black ring (white at night), or the other of the two round a colour that would swallow it. The field in the ring gets an outline only when its colour is less than 3 to 1 against what the drawer is painted in.
 - **strength** is how far the colour is from grey. **how solid** is there only for the theme, the one place where colours can be seen through.
 - **was** goes back to the colour it was when the compass came out. **on this page** has up to six colours the page's ink has already.
 - Only the compass changes under a moving finger. The colour is set when the finger lifts: one step to undo each time.
