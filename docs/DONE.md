@@ -216,6 +216,11 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 - Lines crossing on a drawing are its shading, not a table (`DetailTest.crossedLinesOnADrawingAreShadingNotATable`).
 - Several drawings moved together were laid out in one row. Each keeps its place now.
 
+## Fixed: lines under what was drawn before them, and big drawings slowing the pen
+- What is drawn last is on top (voidfemme, 12/29). A line joined the smallest drawing that surrounded it even when another drawing lay over that one there, so lashes drawn last came out under the skin. It now joins the front one of those it lies on, or stands on its own (`EyeTest.lashesAreOnTopOfTheSkinDrawnBeforeThem`, `DetailingTest.whatIsDrawnLastIsNotPutBehind`). A line drawn behind something on purpose needs **to the back**.
+- Each finished line was held against every point of every drawing near it. Now only the parts that could be near are looked at (`InkStroke.runs`), and what is worked out about a line is kept (`DetailingTest.aDrawingOfManyLinesIsNotReadThroughForEachNewOne`).
+- A drawing that grew left or down had all its lines made and painted anew. They are kept now, and of a long line only the part in the changed band is painted (`EyeTest`).
+
 ## Fixed: tables drawn row by row
 - Rows drawn first and columns after went in as separate drawings, and the lines jumped to the end of the text. Lines drawn with **draw** now stay where they were drawn, and a line that makes a table with loose ones already there gathers them, however long the pause (`InsertTest.linesDrawnSlowlyInAnyOrderStillMakeOneTable`).
 

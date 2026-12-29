@@ -243,10 +243,23 @@ class PageInk {
             flushFill()
             val target = when { !mask -> cc!!; st.tags[Tags.KIND] == Tags.DOODLE -> cd!!; else -> ci }
             if (left != null) { for (r in left) line(Rubbing.stretch(st.points, r.start, r.endInclusive), top, target, pen, faded); continue }
-            line(st.points, top, target, pen, faded)
+            if (faded || st.points.size <= InkStroke.RUN + 1) line(st.points, top, target, pen, faded) else inBand(st, band, top, target, pen)
         }
         flushFill()
         return missing
+    }
+
+    /** The parts of a long line that reach into [band]: a drawing's shading can be one line all over it, and mostly not where something was added. */
+    private fun inBand(st: InkStroke, band: Damage.Band, top: Float, target: Canvas, pen: Paint) {
+        val room = Damage.room(st); val runs = st.runs; val n = runs.size / 4
+        fun reaches(r: Int) = runs[4 * r] - room <= band.right && runs[4 * r + 2] + room >= band.left && runs[4 * r + 1] - room <= band.bottom && runs[4 * r + 3] + room >= band.top
+        var r = 0
+        while (r < n) {
+            if (!reaches(r)) { r++; continue }
+            val from = r
+            while (r < n && reaches(r)) r++
+            line(st.points.subList(from * InkStroke.RUN, minOf(r * InkStroke.RUN + 1, st.points.size)), top, target, pen, false)
+        }
     }
 
     private fun line(points: List<InkPoint>, top: Float, target: Canvas, pen: Paint, faded: Boolean) {
