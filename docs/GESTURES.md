@@ -34,6 +34,7 @@ Pulling a caliper leg off a side wall starts at that wall and moves inward, whic
 | One finger, drag | moves the page, unless the page is held still |
 | One finger, tap | check box: tick. link: open. elsewhere: cursor there |
 | One finger, hold on a word, then drag | selects, then extends |
+| One finger, hold on a drawing, then drag | selects it, then every drawing the frame reaches |
 | Two fingers, spread | zoom |
 | One finger, drag from selected words | moves them |
 | Two / three fingers, tap | undo / redo |

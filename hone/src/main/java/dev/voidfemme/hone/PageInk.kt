@@ -26,8 +26,15 @@ class PageInk {
     /** The ink, laid out from the document's top; strokes in [faded] are drawn faint, ones in [hidden] not at all. [width]: the thinnest line, px. */
     class Content(val gen: Int, val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray,
                   val faded: Set<Long>, val hidden: Set<Long>, val width: Float,
-                  /** How near the sheet is, and how wide it is then, px. */ val zoom: Float = 1f, val across: Float = 0f) {
-        internal val page = Damage.Page(strokes, tops, bottoms, faded, hidden)
+                  /** How near the sheet is, and how wide it is then, px. */ val zoom: Float = 1f, val across: Float = 0f,
+                  /** The strokes that are drawings, not writing. */ val drawn: Set<Long> = emptySet()) {
+        /**
+         * There is coloured ink on the page. The coloured layer lies over the masks, so drawings in the
+         * theme's ink are painted into it too, each in its place in the pile: on top of the coloured
+         * ink they were drawn on, not behind it.
+         */
+        internal val piled = drawn.isNotEmpty() && strokes.any { it.tags.containsKey(Tags.INK) && !it.tags.containsKey(Tags.DECO) || it.tags[Tags.KIND] == Tags.PICTURE }
+        internal val page = Damage.Page(strokes, tops, bottoms, faded, hidden, if (piled) drawn else emptySet())
     }
 
     /**
@@ -73,7 +80,8 @@ class PageInk {
     }
 
     /** Whether [st] is painted into a mask in the theme's ink (its own strokes, underlines and strikes without a colour of their own). */
-    private fun inMask(st: InkStroke): Boolean {
+    private fun inMask(c: Content, st: InkStroke): Boolean {
+        if (c.piled && st.id in c.drawn) return false
         if (st.tags.containsKey(Tags.INK) || st.tags[Tags.KIND] == Tags.PICTURE) return false
         val d = st.tags[Tags.DECO] ?: return true
         return d == Deco.UNDERLINE || d == Deco.STRIKE || d == Deco.QUOTE || d == Deco.TODO
@@ -95,7 +103,7 @@ class PageInk {
         val w = if (c.across <= sw + 1f) sw else minOf(sw * 1.6f, c.across, 4000f).toInt().coerceAtLeast(sw)
         // the screen and some way above and below (no taller than a texture can be)
         val ih = minOf(h * 2.2f, 4000f).toInt()
-        fun fits(p: Painted) = p.ink.width == w && p.ink.height == ih && p.theme === theme && p.content.zoom == c.zoom && !p.missing && p.content.width == c.width
+        fun fits(p: Painted) = p.ink.width == w && p.ink.height == ih && p.theme === theme && p.content.zoom == c.zoom && !p.missing && p.content.width == c.width && p.content.piled == c.piled
         val old = last?.takeIf(::fits)
         val turn = spare.getAndSet(null)?.takeIf { it.ink.width == w && it.ink.height == ih }
         // whole px, so what was painted can be slid along exactly; and it stays put while the screen is well inside it
@@ -127,7 +135,7 @@ class PageInk {
             val st = c.strokes[i]
             val room = Damage.room(st)
             if (st.id in c.hidden || c.bottoms[i] < top - room || c.tops[i] > bottom + room || st.points.isEmpty()) continue
-            if (inMask(st)) { if (st.tags[Tags.KIND] == Tags.DOODLE) doodles = true }
+            if (inMask(c, st)) { if (st.tags[Tags.KIND] == Tags.DOODLE) doodles = true }
             else if (st.tags[Tags.KIND] == Tags.DECOR && st.tags[Tags.DECO] !in COLOURED_DECOR) continue
             else colours = true
             near += i
@@ -202,7 +210,7 @@ class PageInk {
                 }
                 continue
             }
-            val mask = inMask(st)
+            val mask = inMask(c, st)
             val decor = st.tags[Tags.KIND] == Tags.DECOR
             if (!mask && (cc == null || decor && st.tags[Tags.DECO] !in COLOURED_DECOR)) continue
             if (decor) pen.strokeWidth = maxOf(c.width, st.width) else {
@@ -214,7 +222,7 @@ class PageInk {
             }
             // faded (being rewritten) or muted (a ticked to-do's line)
             val faded = st.id in c.faded || st.tags[Deco.MUTED] == "1"
-            if (mask) pen.color = 0xff000000.toInt() else pen.color = st.tags[Tags.INK]?.toIntOrNull()?.let { HexColor.withAlpha(it, 0xff) } ?: theme.ink
+            if (mask) pen.color = 0xff000000.toInt() else pen.color = st.tags[Tags.INK]?.toIntOrNull()?.let { HexColor.withAlpha(it, 0xff) } ?: if (st.tags[Tags.KIND] == Tags.DOODLE) theme.doodleInk else theme.ink
             pen.alpha = if (faded) 0x38 else 0xff
             if (!decor && st.points.size >= 3 && st.tags[Tags.FONT] != null) {
                 val target = when { !mask -> cc!!; st.tags[Tags.KIND] == Tags.DOODLE -> cd!!; else -> ci }

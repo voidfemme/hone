@@ -22,6 +22,9 @@ class ShownWord(
     val mainPoints: List<Pair<Float, Float>>,
     val alignment: WordAlignment?,
 ) {
+    /** A drawing or a picture, not a word. */
+    val drawing: Boolean get() = key.startsWith("f:")
+
     /** The same word [dy] px further down the screen. */
     fun shifted(dx: Float, dy: Float) = ShownWord(key, line, RectF(box.left + dx, box.top + dy, box.right + dx, box.bottom + dy), info,
         if (mainPoints.isEmpty()) mainPoints else mainPoints.map { it.first + dx to it.second + dy }, alignment)
@@ -156,7 +159,7 @@ class WordLayer(context: Context) : View(context) {
             canvas.drawText("¶", x, y, pilcrowPaint)
         }
         for (w in words) {
-            if (w.key in selected) canvas.drawRect(w.box.left - 6, w.box.top - 6, w.box.right + 6, w.box.bottom + 6, selPaint)
+            if (w.key in selected && !(w.drawing && drawnRound(canvas, w))) canvas.drawRect(w.box.left - 6, w.box.top - 6, w.box.right + 6, w.box.bottom + 6, selPaint)
             if (showText) {
                 val t = when {
                     w.info == null -> null
@@ -195,11 +198,37 @@ class WordLayer(context: Context) : View(context) {
         }
     }
 
-    /** The word at or near (x, y), if any. */
+    /** A drawing's ink ([ShownWord.key]) in the document's px, and where the document's corner is now: what is chosen is marked along its lines. */
+    var inkPath: ((String) -> Path?)? = null
+    var inkAt: () -> android.graphics.PointF = { android.graphics.PointF() }
+    /** How far a spot is from a drawing's ink. */
+    var inkDistance: ((String, Float, Float) -> Float)? = null
+
+    private fun drawnRound(canvas: Canvas, w: ShownWord): Boolean {
+        val p = inkPath?.invoke(w.key) ?: return false
+        val at = inkAt()
+        roundPaint.color = selPaint.color
+        canvas.save(); canvas.translate(at.x, at.y); canvas.drawPath(p, roundPaint); canvas.restore()
+        return true
+    }
+    private val roundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 12 * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+
+    /**
+     * The word or drawing at or near (x, y), if any. Drawings lie over each other and their boxes are mostly
+     * empty: of those here it is the one whose ink is nearest, and a word comes before a drawing unless the spot is on the drawing's line.
+     */
     fun wordAt(x: Float, y: Float): ShownWord? {
         val maxD = 40 * density
         val pass = passThrough
-        return (if (pass.isEmpty()) words else words.filter { it.key !in pass }).minByOrNull { dist(it.box, x, y) }?.takeIf { dist(it.box, x, y) <= maxD }
+        val free = if (pass.isEmpty()) words else words.filter { it.key !in pass }
+        val here = free.filter { it.box.contains(x, y) }
+        if (here.any { it.drawing } && here.size > 1) {
+            // the last of the equally near is the one in front
+            val far = inkDistance ?: { _, _, _ -> 0f }
+            val drawn = here.filter { it.drawing }.map { it to far(it.key, x, y) }.reduce { a, b -> if (b.second <= a.second) b else a }
+            return here.firstOrNull { !it.drawing }?.takeIf { drawn.second > 6 * density } ?: drawn.first
+        }
+        return free.minByOrNull { dist(it.box, x, y) }?.takeIf { dist(it.box, x, y) <= maxD }
     }
 
     private fun dist(b: RectF, x: Float, y: Float): Float {

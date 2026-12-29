@@ -24,7 +24,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private val machine = MachineKeys(page, tick, { askedNoMore() }, changed)
     private val gather = GatherKeys(page, changed)
     private fun link() = LinkKeys(page, page.selectedItems().mapTo(LinkedHashSet()) { it.id }) { blade.open(null); changed() }.views()
-    enum class Kind { WORDS, TODO, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, MACHINE, SHELF, LINES, CONTROL, GATHER, READ, KEPT }
+    enum class Kind { WORDS, TODO, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, MACHINE, SHELF, LINES, CONTROL, GATHER, READ, KEPT, SEVERAL }
 
     /** Something is to be typed for the instrument: the calipers' width, or a pivot's speed. */
     private var asked: Kind? = null
@@ -66,7 +66,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             page.selectedControl != null -> Kind.CONTROL
             page.openGather != null && page.selection.isEmpty() && page.gatherList() != null -> Kind.GATHER
             page.readKey != null -> if (page.readKept() != null) Kind.KEPT else Kind.READ
-            page.selection.isNotEmpty() -> { val w = words.isNotEmpty(); val f = figures.isNotEmpty(); if (w && page.gatherExample() != null) Kind.TODO else if (w && f) Kind.BOTH else if (w) Kind.WORDS else if (f) Kind.DRAWINGS else null }
+            page.selection.isNotEmpty() -> { val w = words.isNotEmpty(); val f = figures.isNotEmpty(); if (w && page.gatherExample() != null) Kind.TODO else if (w && f) Kind.BOTH else if (w) Kind.WORDS else if (figures.size > 1) Kind.SEVERAL else if (f) Kind.DRAWINGS else null }
             cursorAsked && page.cursor != null -> if (page.caretTable() != null) Kind.CELL else Kind.CURSOR
             else -> null
         }
@@ -75,6 +75,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
         blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else if (kind == Kind.GATHER) page.openGather else if (kind == Kind.READ || kind == Kind.KEPT) page.readKey else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
             Kind.WORDS, Kind.BOTH, Kind.TODO -> wordKeys()
             Kind.DRAWINGS -> drawingKeys()
+            Kind.SEVERAL -> listOf(joinKey()) + drawingKeys()
             Kind.CURSOR -> cursorKeys()
             Kind.CELL -> listOf(BladeKey("table", part = tables::part)) + cursorKeys()
             Kind.LINES -> tables.lineKeys()
@@ -113,7 +114,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
                 for (w in page.shownWords) if (w.key in page.selection) { if (r.isEmpty) r.set(w.box) else r.union(w.box) }
                 if (r.isEmpty) return
                 // room for a drawing's two handles
-                if (blade.kind == Kind.DRAWINGS) r.inset(0f, -Ui.dp(c, 44f))
+                if (blade.kind == Kind.DRAWINGS || blade.kind == Kind.SEVERAL) r.inset(0f, -Ui.dp(c, 44f))
                 // and for the ends of what is selected, which hang above and below it
                 else if (page.looseEnds() != null) r.inset(0f, -Ui.dp(c, 26f))
                 blade.at(r); rewriteAt = RectF(r).apply { offset(page.scrolledAcross, page.scrolled) }
@@ -183,6 +184,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
 
     // ---------------------------------------------------------------- drawings
 
+    private fun joinKey() = key("join", "join them") { page.joinDrawings(figures) }
     private fun drawingKeys(): List<BladeKey> = (if (page.settings.tries(Trial.INK)) listOf(key("make pivots", "make pivots that draw this") { if (!page.trials.machines.ofInk(page.selectedLines())) page.host.say("Select one line whose ends meet, such as a loop or an outline.") }) else emptyList()) + listOf(copy(), cut(), delete(),
         BladeKey("colour", part = ::colour), BladeKey("turn", part = ::turn), BladeKey("place", part = ::place), BladeKey("layer", part = ::layer), BladeKey("link", part = ::link),
         BladeKey("more", part = { listOf(keysOf(size() + text.key("select all") { page.selectAll(); changed() }),

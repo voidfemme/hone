@@ -188,7 +188,7 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Change a drawing's colour | drawing blade |
 | Turn or resize a drawing | drawing blade: two round handles, and typed values |
 | Move a drawing to the front, to the back, or to another layer | drawing blade |
-| Join drawings into one, or split them again | drawing blade |
+| Join drawings into one, or split them again | drawing blade; what is drawn on a drawing joins it by itself |
 | Keep a picture or drawing where it was put, or in the line of text, with text around it or not | drawing blade |
 
 ### page

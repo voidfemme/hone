@@ -16,7 +16,8 @@ object Damage {
     }
 
     /** The ink of one layout, as it is painted: strokes in [hidden] not at all, those in [faded] faint. */
-    class Page(val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray, val faded: Set<Long>, val hidden: Set<Long>)
+    class Page(val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray, val faded: Set<Long>, val hidden: Set<Long>,
+               /** Strokes painted among the coloured ones, where their order shows. */ val piled: Set<Long> = emptySet())
 
     /**
      * The bands between [top] and [bottom] that look different in [new] than in [old], none
@@ -36,7 +37,7 @@ object Damage {
             if (!after.add(s.id)) return null
             val j = before.remove(s.id)
             if (j == null) { changed += box(new, i); continue }
-            if (Tags.INK in s.tags || s.tags[Tags.KIND] == Tags.PICTURE) { if (j < last) return null; last = j }
+            if (Tags.INK in s.tags || s.tags[Tags.KIND] == Tags.PICTURE || s.id in new.piled) { if (j < last) return null; last = j }
             if (s.id in new.faded != s.id in old.faded || !same(old.strokes[j], s)) { changed += box(old, j); changed += box(new, i) }
         }
         for (j in before.values) changed += box(old, j)

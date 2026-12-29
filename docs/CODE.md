@@ -35,6 +35,7 @@ What to call, by subject. The file is in the same order:
 - Selection: `selection`, `wordAt`, `selectBetween`, `selectAll`, `selectedItems`, `dragSelection`, `resize`, `copySelection`, `pasteInk`, `deleteSelection`
 - Styles: `target()` gives what to act on, then `style`, `heading`, `quote`, `setList`, `indent`, `clearStyle`, `wrapSelection`
 - Drawings and layers: `colourFigure`, `scaleFigure`, `rotateFigure`, `inLine`, `wrapText`, `toFront`, `addLayer`, `lockLayer`, `showLayer`, `moveLayer`, `joinDrawings`, `splitDrawing`
+- Details: ink drawn on a drawing joins it (`detail`, `detailOf`; the rules are in `core/Detailing.kt`). `PageInk.Content.piled` says the page has coloured ink or a picture: drawings are then painted into the coloured layer, so their order shows
 - Tables: `tableCands` (drawings that look like tables), `openTable`, `makeTable`, `tableAt`, `addRow`, `alignColumn`, `floatTable`
 - Links, tags, details: `setLink`, `linkToNew`, `openLink`, `followBack`, `backlinks`, `tags`, `addTags`, `writeTags`, `setDetails`
 - Paper and export: `paperSizes`, `setPaper`, `export`, `exportPdf`

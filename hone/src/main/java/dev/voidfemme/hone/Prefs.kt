@@ -230,6 +230,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoNumber", true)
         set(v) = sp.edit().putBoolean("autoNumber", v).apply()
 
+    /** What is drawn on a drawing becomes part of it ([dev.voidfemme.hone.core.Detailing]). */
+    var detailsJoin: Boolean
+        get() = sp.getBoolean("detailsJoin", true)
+        set(v) = sp.edit().putBoolean("detailsJoin", v).apply()
+
     /** Lines that start with a sign, short lines under one another and a drawn ↵ keep their lines ([dev.voidfemme.hone.core.WrittenLines]). */
     var linesAsWritten: Boolean
         get() = sp.getBoolean("linesAsWritten", true)

@@ -87,7 +87,9 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Change a drawing's colour | the drawing's blade, colour | `ToolsTest.colourPlaceAndLayerOfADrawing` |
 | Turn or resize a drawing | two round handles on it; its blade, turn | `ToolsTest.turningAndSizing` |
 | Move a drawing to the front, to the back, or to another layer | its blade: place, layer | `ToolsTest.frontAndBack` |
-| Join drawings into one, or split them again | its blade, more | `ToolsTest.joinedAndSplit` |
+| Join drawings into one, or split them again | its blade, more; with several chosen, **join** is the first key | `ToolsTest.joinedAndSplit`, `DetailTest.chosenByAreaMovedTogetherAndJoined` |
+| What is drawn on a drawing becomes part of it, on top; or not | draw on it; tools, line: details join their drawing | `DetailTest`, `DetailingTest` |
+| Choose loose drawings by where they are | a finger held on one, then dragged as a frame; **select** and the pen round or across them | `DetailTest.chosenByAreaMovedTogetherAndJoined` |
 | Keep a picture or drawing where it was put, or in the line of text | its blade, place | `ToolsTest.colourPlaceAndLayerOfADrawing` |
 | Insert a picture, from a file or the clipboard, freely or under the calipers | insert, **picture** | `InsertTest.aCopiedPictureGoesInAndUnderTheCalipers`, `aPictureFromAFile` |
 | Create a table from lines you drew | insert, **table**, or just draw the lines and tap them | `InsertTest.drawnLinesBecomeATable`, `linesDrawnSlowlyInAnyOrderStillMakeOneTable` |
@@ -202,6 +204,11 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 
 ## Fixed: a turned drawing
 - A drawing that was turned kept showing as it was until the page was next tidied. Drawings are now always shown from their own ink (`ToolsTest.turningAndSizing`).
+
+## Fixed: details behind their drawing
+- Uncoloured ink was painted under coloured ink and pictures whatever the order, and new ink went onto the Drawings layer even over a drawing on a layer further forward. Now the order holds, and new ink goes no lower than what it is drawn on, unless a layer was chosen (`DetailTest.plainInkOnColouredInkIsInFront`, `aLayerChosenToDrawOnIsKeptAndAnotherIsNotFallenBehind`).
+- Lines crossing on a drawing are its shading, not a table (`DetailTest.crossedLinesOnADrawingAreShadingNotATable`).
+- Several drawings moved together were laid out in one row. Each keeps its place now.
 
 ## Fixed: tables drawn row by row
 - Rows drawn first and columns after went in as separate drawings, and the lines jumped to the end of the text. Lines drawn with **draw** now stay where they were drawn, and a line that makes a table with loose ones already there gathers them, however long the pause (`InsertTest.linesDrawnSlowlyInAnyOrderStillMakeOneTable`).

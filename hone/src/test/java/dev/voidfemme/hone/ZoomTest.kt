@@ -43,7 +43,7 @@ class ZoomTest : Drawers() {
         spread(0.3f); assertTrue("${page.zoom}", page.zoom < 0.8f); sameSheet(was); same(ink, points(), page.zoom); picture("zoom-out")
         assertTrue("in the middle", page.scrolledAcross < 0f)
         for (i in 1..20) if (page.zoom < 0.93f) spread(1.25f); assertEquals("near the width, it fits it", 1f, page.zoom, 0f); assertEquals(0f, page.scrolledAcross, 0f); sameSheet(was, 0.1f); same(ink, points(), 1f, 0.1f)
-        assertTrue("nothing to undo", page.canUndo); val n = page.shownWords.size; press("undo"); idle(600); assertTrue(page.shownWords.size < n)
+        assertTrue("nothing to undo", page.canUndo); val n = page.drawnStrokes().size; press("undo"); idle(600); assertEquals("the last line drawn", n - 1, page.drawnStrokes().size)
     }
 
     private fun band() = page.headingBands().single()

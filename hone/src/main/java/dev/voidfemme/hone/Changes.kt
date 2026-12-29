@@ -49,5 +49,10 @@ object Changes {
         "Tapping the page only places the cursor. Its keys come when you tap the cursor itself, and go when you tap it again or anywhere else. In a table, the table's keys come with them.",
     ), listOf(
         "Flick a pivot's red dot toward its place on the rail and it flies home, as the apparatus does. From a chain, only the pivot you flick goes.",
+    ), listOf(
+        "What you draw on a drawing is now part of it, and lies on top: detail a flower and it stays one flower. Undo takes the last of it off, and split gives back the drawing and its details in two. Lines from the instruments still stand by themselves. The switch is in tools, line.",
+        "Drawings are chosen by their ink, not in rows. Hold one with a finger and drag: every drawing the frame reaches is chosen. A ring drawn with select takes what is mostly inside it. The lines themselves are marked.",
+        "Several drawings moved together keep their places, and join is the first key when more than one is chosen.",
+        "Uncoloured lines drawn over coloured ones or a picture no longer show behind them.",
     ))
 }

@@ -25,7 +25,7 @@ import kotlin.math.hypot
  *
  * One finger: a tap puts the cursor there (or ticks a box, or follows a link); a drag moves the
  * page, or what is selected if it begins there; held on a word it selects, and dragged on from
- * there it selects up to where it is. Two fingers: apart or together, the page nearer or further;
+ * there it selects up to where it is; held on a drawing and dragged on, every drawing the frame reaches. Two fingers: apart or together, the page nearer or further;
  * side by side, the page moves with them; a tap, undo.
  */
 @Suppress("ViewConstructor")
@@ -40,10 +40,10 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     /** The next touch is the pen with its button held, whatever the touch itself says. */
     var buttonHeld = false
 
-    private enum class Doing { NOTHING, MAYBE, SCROLL, CARRY, EXTEND, TWO, ZOOM, LASSO, RUB, SPENT }
+    private enum class Doing { NOTHING, MAYBE, SCROLL, CARRY, EXTEND, AREA, TWO, ZOOM, LASSO, RUB, SPENT }
     private var doing = Doing.NOTHING
     /** Something is being selected or carried just now. */
-    val choosing get() = doing == Doing.CARRY || doing == Doing.EXTEND || doing == Doing.LASSO
+    val choosing get() = doing == Doing.CARRY || doing == Doing.EXTEND || doing == Doing.AREA || doing == Doing.LASSO
     /** A touch is over. */
     var settled: () -> Unit = {}
     /** A finger put the cursor somewhere. */
@@ -72,7 +72,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     private val hold = Runnable {
         val w = from ?: return@Runnable
         if (doing != Doing.MAYBE) return@Runnable
-        doing = Doing.EXTEND
+        doing = if (w.drawing) Doing.AREA else Doing.EXTEND
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         page.selection = setOf(w.key)
     }
@@ -113,7 +113,8 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
                 return true
             }
             doing = Doing.MAYBE
-            from = under(x0, y0)
+            // what is chosen is in hand first, whatever else lies there
+            from = page.shownWords.firstOrNull { it.drawing && it.key in page.selection && it.box.contains(x0, y0) } ?: under(x0, y0)
             onSelected = from?.key?.let { it in page.selection } == true
             speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }
             if (from != null && !onSelected) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
@@ -166,7 +167,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         if (hand && (doing == Doing.SCROLL || doing == Doing.TWO || doing == Doing.ZOOM)) was?.let { page.lie = it }
     }
 
-    private fun end() { doing = Doing.NOTHING; from = null; speed?.recycle(); speed = null; settled() }
+    private fun end() { if (doing == Doing.AREA) invalidate(); doing = Doing.NOTHING; from = null; speed?.recycle(); speed = null; settled() }
 
     private fun spreadOf(e: MotionEvent) = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)).coerceAtLeast(1f)
 
@@ -182,6 +183,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         when (doing) {
             Doing.SCROLL -> page.scrollBy(lastY - e.y, if (upright) 0f else lastX - e.x)
             Doing.CARRY -> page.dragSelection(e.x - x0, e.y - y0, false)
+            Doing.AREA -> { area(e.x, e.y); lastX = e.x; lastY = e.y; invalidate() }
             Doing.EXTEND -> page.wordAt(e.x, e.y)?.let { w -> from?.let { page.selectBetween(it.key, w.key) } }
             Doing.TWO, Doing.ZOOM -> if (e.pointerCount >= 2 && !still) {
                 val now = spreadOf(e); val mx = (e.getX(0) + e.getX(1)) / 2; val my = (e.getY(0) + e.getY(1)) / 2
@@ -194,6 +196,16 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         }
         lastX = e.x; lastY = e.y
     }
+
+    /** The drawing held, and every drawing whose ink the frame from there to (x, y) reaches. */
+    private fun area(x: Float, y: Float) {
+        val first = from ?: return
+        val r = RectF(minOf(x0, x), minOf(y0, y), maxOf(x0, x), maxOf(y0, y))
+        if (r.width() < slop && r.height() < slop) return
+        page.selection = page.shownWords.filter { it.drawing && (it.key == first.key || RectF.intersects(it.box.wide(), r) && page.inkShare(it, r::contains) > 0f) }.mapTo(HashSet()) { it.key }
+    }
+    /** A level or upright line has a box of no height or width, which nothing would meet. */
+    private fun RectF.wide() = RectF(this).apply { inset(-1f, -1f) }
 
     private fun lifted(e: MotionEvent) {
         when (doing) {
@@ -276,17 +288,21 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         val got = HashSet<String>()
         if (round) {
             val area = Region().apply { setPath(Path(lasso).apply { close() }, Region(b.left.toInt(), b.top.toInt(), b.right.toInt() + 1, b.bottom.toInt() + 1)) }
-            for (w in page.shownWords) if (area.contains(w.box.centerX().toInt(), w.box.centerY().toInt())) got.add(w.key)
-        } else for (w in page.shownWords) if (crosses(w.box)) got.add(w.key)
+            // a word by its middle; a drawing when most of its ink is inside, so what is drawn on it can be taken without it
+            for (w in page.shownWords) if (if (w.drawing) RectF.intersects(w.box.wide(), b) && page.inkShare(w) { x, y -> area.contains(x.toInt(), y.toInt()) } >= MOSTLY
+                else area.contains(w.box.centerX().toInt(), w.box.centerY().toInt())) got.add(w.key)
+        } else for (w in page.shownWords) if (crosses(w)) got.add(w.key)
         page.selection = got
     }
 
     /** The trail's points can lie further apart than a word is wide, so it is walked in small steps. */
-    private fun crosses(r: RectF): Boolean {
+    private fun crosses(w: ShownWord): Boolean {
+        // a drawing is crossed where its ink is, not anywhere in its box
+        val near = slop / 2; val r = if (w.drawing) RectF(w.box).apply { inset(-near, -near) } else w.box
         for (i in 1 until trail.size) {
             val a = trail[i - 1]; val z = trail[i]
             val n = (hypot(z.x - a.x, z.y - a.y) / slop).toInt() + 1
-            for (k in 0..n) if (r.contains(a.x + (z.x - a.x) * k / n, a.y + (z.y - a.y) * k / n)) return true
+            for (k in 0..n) { val x = a.x + (z.x - a.x) * k / n; val y = a.y + (z.y - a.y) * k / n; if (r.contains(x, y) && (!w.drawing || page.inkDistance(w.key, x, y, near) <= near)) return true }
         }
         return false
     }
@@ -294,6 +310,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     override fun onDraw(c: Canvas) {
         line.color = Ui.theme.text; line.strokeWidth = Ui.rule(context).toFloat()
         if (doing == Doing.RUB) c.drawCircle(lastX, lastY, page.rubRadius, line)
+        if (doing == Doing.AREA) c.drawRect(minOf(x0, lastX), minOf(y0, lastY), maxOf(x0, lastX), maxOf(y0, lastY), line)
         if (lasso.isEmpty) return
         c.drawPath(lasso, line)
     }
@@ -301,6 +318,8 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); stopFling(); removeCallbacks(hold) }
 
     companion object { const val TWO_TAP_MS = 300L
+        /** This much of a drawing's ink inside a ring drawn round it, and it is chosen. */
+        private const val MOSTLY = 0.7f
         /** A touch the pen cut short within this of its start was the hand coming down with it. */
         const val UNDO_WITHIN_MS = 900L
         /** For this long after the pen was near, one finger has to go three times as far to move the page. */

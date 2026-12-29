@@ -98,6 +98,7 @@ object Settings {
             { it.cursorMinDp }, { p, v -> p.cursorMinDp = v }, Effect.NONE),
         Setting("dot-wait-ms", "extra wait for i dots and t crosses, ms; 0 turns it off (0 to 3000)", { it.markWaitMs.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in 0..3000 }?.let { p.markWaitMs = it; OK } ?: "a whole number from 0 to 3000" }, Effect.NONE, ValueSpec.Number(0.0, 3000.0, whole = true)),
+        boolSetting("details-join", "what you draw by hand on a drawing becomes part of it, on top; split takes it off again", { it.detailsJoin }, { p, v -> p.detailsJoin = v }, Effect.NONE),
         Setting("draw-ink", "colour of new drawings (theme, or #rrggbb)", { p -> p.drawInk?.let { "#" + String.format(Locale.ROOT, "%06x", it and 0xffffff) } ?: "theme" },
             { p, v -> if (v.lowercase() == "theme") { p.drawInk = null; null } else HexColor.parse(v)?.let { p.drawInk = HexColor.withAlpha(it, 0xff); OK } ?: "theme, or a colour like #3d7bd9" }, Effect.NONE),
         floatSetting("first-line-indent", "in letter heights", 0.0, 6.0, { it.docIndent }, { p, v -> p.docIndent = v }),

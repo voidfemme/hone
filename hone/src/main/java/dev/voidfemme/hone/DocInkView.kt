@@ -40,7 +40,7 @@ class DocInkView(context: Context) : View(context) {
         val gen get() = ink.gen
         val hidden get() = ink.hidden
         /** The same, with only [hidden] left out. */
-        fun hiding(gen: Int, hidden: Set<Long>) = Content(PageInk.Content(gen, ink.strokes, ink.tops, ink.bottoms, ink.faded, hidden, ink.width, ink.zoom, ink.across), shapes)
+        fun hiding(gen: Int, hidden: Set<Long>) = Content(PageInk.Content(gen, ink.strokes, ink.tops, ink.bottoms, ink.faded, hidden, ink.width, ink.zoom, ink.across, ink.drawn), shapes)
     }
     /** A highlight, heading band or link mark: a line from (x0, y0) to (x1, y1), [w] thick (document px). */
     private class Shape(val kind: String, val x0: Float, val y0: Float, val x1: Float, val y1: Float, val w: Float, val color: Int?, val level: Int, val id: Long,
@@ -167,12 +167,12 @@ class DocInkView(context: Context) : View(context) {
 
     /** New ink (a new layout). Returns its number, for [onShown]. [moves]: words to glide into place. */
     fun setContent(strokes: List<InkStroke>, tops: FloatArray, bottoms: FloatArray, faded: Set<Long>, hidden: Set<Long>,
-                   moves: List<Move> = emptyList(), ms: Long = 260, zoom: Float = 1f, across: Float = 0f): Int {
+                   moves: List<Move> = emptyList(), ms: Long = 260, zoom: Float = 1f, across: Float = 0f, drawn: Set<Long> = emptySet()): Int {
         gen++
         val m = if (moves.isEmpty()) null else Motion(moves, moves.flatMapTo(HashSet()) { mv -> mv.strokes.map { it.id } }, ms, gen)
         // a new layout ends any glide still going (its words are painted where they now are)
         motion = m
-        content = Content(PageInk.Content(gen, strokes, tops, bottoms, faded, hidden + (m?.ids ?: emptySet()), Ui.dp(context, 1f), zoom, across), shapesOf(strokes))
+        content = Content(PageInk.Content(gen, strokes, tops, bottoms, faded, hidden + (m?.ids ?: emptySet()), Ui.dp(context, 1f), zoom, across, drawn), shapesOf(strokes))
         paint()
         if (m != null) invalidate()
         return gen

@@ -40,6 +40,7 @@ import dev.voidfemme.hone.core.Gestures
 import dev.voidfemme.hone.core.Heading
 import dev.voidfemme.hone.core.HeldWords
 import dev.voidfemme.hone.core.HexColor
+import dev.voidfemme.hone.core.Detailing
 import dev.voidfemme.hone.core.JoinDrawings
 import dev.voidfemme.hone.core.Layered
 import dev.voidfemme.hone.core.Layers
@@ -258,6 +259,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * not in the document.
      */
     var activeLayer = dev.voidfemme.hone.core.Layers.DRAWINGS
+        set(v) { field = v; layerChosenIn = doc.id }
+    /** The document a layer was chosen in, to draw on that one and no other. */
+    private var layerChosenIn: String? = null
 
     /** Ink copied (by paragraph), for pasting; whether it began at a paragraph's start; how many words. */
     private class InkClip(val paragraphs: List<List<DocItem>>, val startsParagraph: Boolean, val words: Int)
@@ -770,8 +774,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         return RectF(l, t, l + v.width, t + v.height)
     }
 
-    /** The words and drawings the selection's ends can go to, in reading order. */
-    private fun inReadingOrder() = wordLayer.words.filter { it.key !in wordLayer.passThrough }
+    /** The words the selection's ends can go to, in reading order. Drawings stand in no row: they are chosen by where they are. */
+    private fun inReadingOrder() = wordLayer.words.filter { it.key !in wordLayer.passThrough && !it.drawing }
         .sortedWith(compareBy<ShownWord>({ it.line }, { it.box.left }))
 
     /** The two ends of the selected text on the page, for the cursor's two halves; null when none is selected. */
@@ -813,6 +817,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         } ?: return
         if (j < 0) return
         val next = order.subList(minOf(i, j), maxOf(i, j) + 1).mapTo(HashSet()) { it.key }
+        wordLayer.words.filter { it.drawing && it.key in wordLayer.selected }.mapTo(next) { it.key }   // drawings chosen with it stay chosen
         if (next != wordLayer.selected) wordLayer.selected = next
     }
 
@@ -1715,6 +1720,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val gathered: Map<String, Gathering.Spot> = emptyMap(), val gatheredAt: Int = 0,
         /** Boxes ticked in tables and free blocks, whose ticks aren't in the ink. */
         val ticks: List<RectF> = emptyList(),
+        /** The strokes that are drawings. */
+        val drawn: Set<Long> = emptySet(),
     ) {
         /** How far right anything on the page reaches, px. */
         val right: Float by lazy { (flow.placed.maxOfOrNull { it.box.maxX } ?: 0.0).toFloat() }
@@ -1839,7 +1846,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             laidOnLayer = l
             val moves = Perf.part("motion") { movesFor(before, l, anchor) }
             if (moves.isNotEmpty()) span?.put("gliding", moves.size)
-            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves, zoom = zoom, across = l.extent(width.toFloat() * zoom))
+            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves, zoom = zoom, across = l.extent(width.toFloat() * zoom), drawn = l.drawn)
             if (awaitingUntil == Int.MAX_VALUE) awaitingUntil = g
         } else {
             docInk.setHidden(dragged)
@@ -1955,7 +1962,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             .map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }
         return Laid(doc, r, useClean, settings, faded, Ui.theme, letters, flow, strokes, tops, bottoms, words, headings,
             pages, pages?.sheets?.map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }.orEmpty(),
-            lists.spots, gathering.version, ticks)
+            lists.spots, gathering.version, ticks, vd.allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } })
     }
 
     /** Layout's moved strokes, reused by the next layout where nothing about a word changed. */
@@ -2105,6 +2112,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** [more]: the other parts of the same line (a drawing): they wait and go in with it, however far off they are. */
     private fun onStroke(s: InkStroke, forceDoodle: Boolean = false, more: List<InkStroke> = emptyList()) {
         val doodle = forceDoodle || mode == Mode.DOODLE || host.drawsNow(penFrame.buttonAtDown)
+        if (forceDoodle) { ruled.add(s.id); more.mapTo(ruled) { it.id } }
         Perf.input("stroke", "mode" to if (rewriting != null) "rewrite" else if (doodle) "draw" else "write",
             // why it's a drawing (the timing log is how "my writing became a drawing" gets traced)
             "why" to when { !doodle -> "-"; forceDoodle -> "apparatus"; mode == Mode.DOODLE -> "mode"; else -> "asked" },
@@ -2165,6 +2173,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (rewriting == null && (pending.isNotEmpty() || held.isNotEmpty()) && farFromPending(tagged) && !joinsTable(tagged)) commitPending()
         waits(tagged, more.map { drawing(it) }, holding, doodle)
     }
+
+    /** Lines drawn with the instruments, by id: each stays a line of its own, to measure from and build on. */
+    private val ruled = HashSet<Long>()
 
     /** [s] (and [more] of it) waits on screen with what is being written. */
     private fun waits(s: InkStroke, more: List<InkStroke>, holding: Boolean, doodle: Boolean) {
@@ -2455,7 +2466,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** Ink drawn some other way than with the pen on the page goes in as if it had been. In the page's px. */
-    fun addStroke(s: InkStroke, drawing: Boolean = false) = onStroke(s, forceDoodle = drawing)
+    fun addStroke(s: InkStroke, drawing: Boolean = false) { ruled.add(s.id); onStroke(s, forceDoodle = drawing) }
 
     /**
      * Composing: nothing goes into the document until [putIn], so a few words and their dots,
@@ -2691,8 +2702,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         awaitingUntil = Int.MAX_VALUE
         if (ink.isNotEmpty() && ink[0].id in marksFor) return placeMark(ink, marksFor.remove(ink[0].id))
         val xh = sourceXHeight()
+        // lines crossing on a drawing are its shading, not a table
+        val onDrawing = ink.all { it.tags[Tags.KIND] == Tags.DOODLE } && detailOf(onSheet(ink), laid?.pages) != null
         // lines drawn one at a time, all the rows and then the columns say: the loose ones it makes a table with join it
-        if (practice == null && chapter == null && ink.all { it.tags[Tags.KIND] == Tags.DOODLE && Tables.lineLike(it, xh) }) {
+        if (!onDrawing && practice == null && chapter == null && ink.all { it.tags[Tags.KIND] == Tags.DOODLE && Tables.lineLike(it, xh) }) {
             val loose = looseLines(xh)
             val found = if (loose.isEmpty()) null else Tables.detect(ink + loose.flatMap { it.second }, xh)
             if (found != null) {
@@ -2706,7 +2719,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             }
         }
         // a table drawn with the pen: its lines become a drawing (see [tableCands]), whatever was written with them goes in as usual
-        if (ink.count { Tables.lineLike(it, xh) } >= 2) {
+        if (!onDrawing && ink.count { Tables.lineLike(it, xh) } >= 2) {
             val found = Perf.part("table") { Tables.detect(ink, xh) }
             if (found != null) {
                 Perf.input("table_drawn", "cols" to found.grid.columns, "rows" to found.grid.rowCount)
@@ -2895,7 +2908,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /**
      * Drawings ([figs], their ink in document px) as free blocks exactly where they were drawn, at the size they were
-     * drawn, whether the document is a flowing one or paper.
+     * drawn, whether the document is a flowing one or paper. One drawn by hand on another drawing goes into that one ([detail]).
      */
     private fun placeFiguresFree(figs: List<DocFigure>) {
         val pg = laid?.pages
@@ -2903,19 +2916,63 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         edit {
             for (fig in figs) {
                 val ink = Box.of(fig.strokes.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: continue
+                if (detail(fig, pg)) continue
+                val into = layerOver(ink, pg)
                 if (pg != null && doc.meta.page != null) {
                     val Xp = pg.xHeight
                     val (page, x, _) = pg.onPage(ink.minX, ink.minY)
                     val y = (ink.maxY - pg.breaks.pageTop(page)) / Xp - 2.0
-                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, ink.width / Xp + 1.0, layer = newBlockLayer())
+                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, ink.width / Xp + 1.0, layer = into)
                     doc = doc.moveBoxTo(doc.boxes.last().id, page, x, y)
                 } else {
                     val s = flowSettings(0.0)
                     val spot = DocWrite.figureSpot(ink, s.margin * X, s.top, X)
-                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer())
+                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = into)
                 }
             }
         }
+    }
+
+    /** Where the drawings standing by themselves lie on the page (document px), back to front: worked out from the document, so it is right before the page is drawn again. */
+    private fun lying(pg: PagedResult?): List<Pair<DocBox, Detailing.Lying>> = doc.stack().mapNotNull { e ->
+        val b = (e as? dev.voidfemme.hone.core.Layered.Box)?.box ?: return@mapNotNull null
+        val f = b.items.singleOrNull() as? DocFigure ?: return@mapNotNull null
+        if (!doc.isEditable(b.id)) return@mapNotNull null
+        b to if (pg != null && doc.meta.page != null) Detailing.Lying(f, pg.sheetLeft + b.x * pg.xHeight, pg.breaks.pageTop(b.page) + (b.y + 2.0) * pg.xHeight, f.scale)
+        else { val s = flowSettings(0.0); val X = docXf().toDouble(); Detailing.Lying(f, (s.margin + b.x) * X, s.top + (b.y + 2.0) * X, f.scale) }
+    }
+
+    /** The layer chosen to draw on in this document, if it can be drawn on. */
+    private fun chosenLayer(): Int? = activeLayer.takeIf { layerChosenIn == doc.id && newBlockLayer() == it }
+
+    /** The drawing that [ink], drawn by hand (document px), is part of, and its block; null when it stands by itself. */
+    private fun detailOf(ink: List<InkStroke>, pg: PagedResult?): Pair<DocBox, Detailing.Lying>? {
+        if (!prefs.detailsJoin || chapter != null || practice != null || ink.any { it.id in ruled }) return null
+        val on = chosenLayer()
+        val all = lying(pg).filter { (b, _) -> on == null || doc.layerOf(b.id) == on }
+        val to = Detailing.target(ink, all.map { it.second }, writtenXh()) ?: return null
+        return all.first { it.second === to }
+    }
+
+    /** [fig], just drawn by hand (document px), becomes part of the drawing it was drawn on, on top of it. False: it stands by itself. Inside an edit. */
+    private fun detail(fig: DocFigure, pg: PagedResult?): Boolean {
+        if (fig.imageFile != null) return false
+        val (box, to) = detailOf(fig.strokes, pg) ?: return false
+        val made = Detailing.added(to, fig.strokes)
+        val was = inkBox(to.fig.strokes) ?: return false; val now = inkBox(made.strokes) ?: return false
+        val X = if (pg != null && doc.meta.page != null) pg.xHeight else docXf().toDouble()
+        Perf.input("detail_joined", "strokes" to fig.strokes.size)
+        // a block lies by its left edge and its bottom: they move out as far as the drawing grew, so what was there stays put
+        doc = doc.update(box.id) { b -> (b as DocBox).copy(items = listOf(made), x = b.x + (now.minX - was.minX) * to.k / X, y = b.y + (now.maxY - was.maxY) * to.k / X, width = now.width * to.k / X + 1.0) }
+        return true
+    }
+
+    /** The layer for new ink at [at] (document px): the one chosen, or, over a drawing or picture on a layer further forward, that one's, so it doesn't go in behind. */
+    private fun layerOver(at: Box, pg: PagedResult?): Int? {
+        val usual = newBlockLayer() ?: return null
+        if (chosenLayer() != null) return usual
+        return lying(pg).filter { (_, l) -> l.box?.let { at.minX <= it.maxX && at.maxX >= it.minX && at.minY <= it.maxY && at.maxY >= it.minY } == true }
+            .map { (b, _) -> doc.layerOf(b.id) }.plus(usual).maxBy { doc.layerIndex(it) }
     }
 
     /**
@@ -2961,6 +3018,28 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 }
             }
             returns = 0
+        }
+    }
+
+    /** Whole blocks ([blocks]) and other things ([rest]) dropped together: one undo. */
+    private fun dropMixed(blocks: List<DocBox>, rest: List<DocItem>, dx: Float, dy: Float, pg: PagedResult?) {
+        val X = pg?.xHeight?.takeIf { doc.meta.page != null } ?: docXf().toDouble()
+        val keys = rest.mapNotNullTo(HashSet()) { when (it) { is DocWord -> it.group.key; is DocFigure -> Flow.figureKey(it.strokes); else -> null } }
+        val sel = wordLayer.words.filter { it.key in keys }
+        val rect = RectF(); for (w in sel) if (rect.isEmpty) rect.set(w.box) else rect.union(w.box)
+        val ids = rest.mapTo(HashSet()) { it.id }; val figures = rest.all { it is DocFigure }
+        edit {
+            for (b in blocks) doc = if (pg != null && doc.meta.page != null) {
+                val (p, x, y) = pg.onPage(pg.sheetLeft + b.x * X + dx, pg.breaks.pageTop(b.page) + (b.y + 2.0) * X + dy)
+                doc.moveBoxTo(b.id, p, x, y - 2.0)
+            } else doc.moveBox(b.id, b.x + dx / X, b.y + dy / X)
+            if (sel.isEmpty()) return@edit
+            val foot = if (figures) rect.bottom + dy + scroll.toDouble() else rect.top + dy + scroll + 1.6 * X
+            if (pg != null && doc.meta.page != null) {
+                val (p, x, y) = pg.onPage(rect.left + dx.toDouble() + across, foot)
+                if (figures) { doc = doc.place(ids, x, y - 2.0, rect.width() / X + 1.0); doc = doc.moveBoxTo(doc.boxes.last().id, p, x, y - 2.0) }
+                else doc = doc.toNewFrame(ids, DocFrame(Doc.newId(), p, x, maxOf(0.0, y - 2.0), (rect.width() / X + 1.0).coerceAtLeast(8.0)))
+            } else { val s = flowSettings(0.0); doc = doc.place(ids, (rect.left + dx + across) / X - s.margin, (foot - s.top) / X - 2.0, rect.width() / X + 1.0) }
         }
     }
 
@@ -3984,6 +4063,22 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val left = prefs.docMargin * X
         val ids = items.mapTo(HashSet()) { it.id }
         val pg = laid?.pages
+        // whole blocks (each drawing is one) go each by itself, so they lie to each other as they did; only the rest is set down as one
+        val whole = doc.boxes.filter { b -> b.items.isNotEmpty() && b.items.all { it.id in ids } }
+        if (whole.isNotEmpty() && whole.sumOf { it.items.size } == items.size) {
+            edit {
+                for (b in whole) doc = if (pg != null && doc.meta.page != null) {
+                    // by its bottom, which is where a drawing lies: half over the edge of a sheet it stays on it
+                    val (p, x, y) = pg.onPage(pg.sheetLeft + b.x * pg.xHeight + dx, pg.breaks.pageTop(b.page) + (b.y + 2.0) * pg.xHeight + dy)
+                    doc.moveBoxTo(b.id, p, x, y - 2.0)
+                } else doc.moveBox(b.id, b.x + dx / X, b.y + dy / X)
+            }
+            return
+        }
+        if (whole.isNotEmpty()) {
+            // words out of the text with drawings beside them: the drawings keep their places, the words become a block
+            return dropMixed(whole, items.filter { i -> whole.none { b -> b.items.any { it.id == i.id } } }, dx, dy, pg)
+        }
         if (pg != null && doc.meta.page != null) { dropOnPage(items, ids, rect, dx, dy, pg); return }
         val box = doc.boxOf(items.first().id)
         edit {
@@ -4104,6 +4199,48 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         set(v) { wordLayer.selected = v }
     val shownWords: List<ShownWord> get() = wordLayer.words
     fun wordAt(x: Float, y: Float): ShownWord? = wordLayer.wordAt(x, y)
+
+    // ---------- where a drawing's ink is, for choosing it: its box is mostly empty ----------
+
+    /** Drawings' strokes as laid out (document px), by key; for the layout [inkFor]. */
+    private val inkOfKey = HashMap<String, List<InkStroke>>()
+    private val pathOfKey = HashMap<String, android.graphics.Path>()
+    private var inkFor: Laid? = null
+    private fun inkOf(key: String): List<InkStroke> {
+        val l = laid ?: return emptyList()
+        if (inkFor !== l) {
+            inkFor = l; inkOfKey.clear(); pathOfKey.clear()
+            val owner = HashMap<Long, String>()
+            for (f in l.doc.allFigures()) if (f.imageFile == null) { val k = Flow.figureKey(f.strokes); f.strokes.forEach { owner[it.id] = k } }
+            for (s in l.strokes) owner[s.id]?.let { k -> (inkOfKey.getOrPut(k) { ArrayList() } as ArrayList).add(s) }
+        }
+        return inkOfKey[key].orEmpty()
+    }
+    /** How far (x, y) (the page's px) is from the ink of drawing [key]; a picture is ink all over. Past [most] it is only "further". */
+    fun inkDistance(key: String, x: Float, y: Float, most: Float = Float.MAX_VALUE): Float {
+        val ink = inkOf(key); if (ink.isEmpty()) return 0f
+        return Detailing.nearest(dev.voidfemme.hone.core.Vec((x + across).toDouble(), (y + scroll).toDouble()), ink, most.toDouble()).toFloat()
+    }
+    /** How much of the ink of drawing [w] is where [holds] says (the page's px), 0 to 1; of a picture, whether its middle is. */
+    fun inkShare(w: ShownWord, holds: (Float, Float) -> Boolean): Float {
+        val ink = inkOf(w.key); if (ink.isEmpty()) return if (holds(w.box.centerX(), w.box.centerY())) 1f else 0f
+        var n = 0; var got = 0
+        fun look(x: Float, y: Float) { n++; if (holds(x - across, y - scroll)) got++ }
+        // walked in even steps, so a straight line of two points counts for its length
+        val step = Ui.dp(activity, 4f)
+        for (s in ink) s.points.forEachIndexed { i, b ->
+            if (i == 0) look(b.x, b.y) else {
+                val a = s.points[i - 1]; val m = (kotlin.math.hypot(b.x - a.x, b.y - a.y) / step).toInt()
+                for (j in 1..m) look(a.x + (b.x - a.x) * j / m, a.y + (b.y - a.y) * j / m)
+            }
+        }
+        return if (n == 0) 0f else got.toFloat() / n
+    }
+    /** The outline of drawing [key]'s ink (document px), to show it is chosen; null for a picture. */
+    private fun inkPath(key: String): android.graphics.Path? {
+        val ink = inkOf(key).ifEmpty { return null }
+        return pathOfKey.getOrPut(key) { android.graphics.Path().also { p -> for (s in ink) { s.points.forEachIndexed { i, q -> if (i == 0) p.moveTo(q.x, q.y) else p.lineTo(q.x, q.y) }; if (s.points.size == 1) p.rLineTo(0.1f, 0f) } } }
+    }
     fun selectedText(): String = wordLayer.selectedText()
     val canPaste: Boolean get() = inkClip != null
     val canUndo: Boolean get() = undo.isNotEmpty() || waiting || trials.moves?.any == true
@@ -4297,12 +4434,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun mergeLayerDown(id: Int) {
         val below = doc.layers.getOrNull(doc.layerIndex(id) - 1) ?: return
         edit { doc = doc.mergeDown(id) }
-        activeLayer = below.id
+        activeLayer = below.id; layerChosenIn = null
     }
     /** Removes the layer and what is on it. */
     fun removeLayer(id: Int) {
         edit { doc = doc.removeLayer(id) }
-        if (doc.layer(activeLayer) == null) activeLayer = doc.newItemLayer(null) ?: Layers.TEXT
+        if (doc.layer(activeLayer) == null) { activeLayer = doc.newItemLayer(null) ?: Layers.TEXT; layerChosenIn = null }
         selection = emptySet()
     }
     /** How many things are on each layer. */
@@ -4827,7 +4964,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // drawings in the text, and drawings that stay where they were drawn (free blocks): a table
         // drawn in two goes, or left unmade and pinned when the document was opened again, is still found
         val figures = doc.paragraphs.flatMap { it.items } + doc.boxes.flatMap { it.items }
-        return figures.filterIsInstance<DocFigure>().filter { it.strokes.size >= 2 && it.imageFile == null && Flow.figureKey(it.strokes) !in untouchable }.mapNotNull { f ->
+        return figures.filterIsInstance<DocFigure>().filter { it.strokes.size >= 2 && it.imageFile == null && !Detailing.shaded(it, l.settings.xHeight) && Flow.figureKey(it.strokes) !in untouchable }.mapNotNull { f ->
             Tables.detect(f.strokes.mapNotNull { byId[it.id] }, l.settings.xHeight)?.let { TableCand(f.id, it.grid) }
         }
     }
@@ -5901,6 +6038,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         paper = PaperView(activity)
         penFrame = PenFrame(activity)
         wordLayer = WordLayer(activity).apply {
+            inkPath = { inkPath(it) }
+            inkDistance = { k, x, y -> this@HonePage.inkDistance(k, x, y) }
+            inkAt = { android.graphics.PointF(-across + (dragOffset?.first ?: 0f), -scroll + (dragOffset?.second ?: 0f)) }
             onSelection = { if (selected.isNotEmpty()) putInWriting(); stateChanged() }
             applyTheme(Ui.theme)
         }

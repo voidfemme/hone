@@ -71,7 +71,7 @@ object JoinDrawings {
             val tag = st.tags[PART]
             val key = tag?.substringBefore('.') ?: keys[0]
             val inner = tag?.substringAfter('.', "")
-            val tags = if (inner.isNullOrEmpty()) st.tags - PART else st.tags + (PART to inner)
+            val tags = if (inner.isNullOrEmpty()) st.tags - PART - Detailing.DETAIL else st.tags + (PART to inner)
             groups.getValue(key).add(st.withPoints(st.points, tags))
         }
         // ink units to screen: as the layout drew the whole drawing
