@@ -83,6 +83,7 @@ class FollowPageTest : Drawers() {
 
         // it goes on: drawn again, and nothing laid out, nothing to undo, nothing to save
         val was = laid; val doc = page.document; val n = undo.size; page.paused(); page.resumed(); idle(200)
+        wait("the page to be written") { java.io.File(page.activity.filesDir, "docs").walk().none { it.name.endsWith(".tmp") } }
         val file = java.io.File(page.activity.filesDir, "docs").walk().filter { it.isFile }.associate { it.path to it.lastModified() to it.length() }
         idle(61_000); assertSame(was, laid); assertSame(doc, page.document); assertEquals(n, undo.size)
         assertEquals(file, java.io.File(page.activity.filesDir, "docs").walk().filter { it.isFile }.associate { it.path to it.lastModified() to it.length() })

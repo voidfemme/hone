@@ -93,7 +93,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
         blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else if (kind == Kind.GATHER) page.openGather else if (kind == Kind.FRAMES) page.frames else if (kind == Kind.READ || kind == Kind.KEPT) page.readKey else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
             Kind.WORDS, Kind.BOTH, Kind.TODO -> wordKeys()
             Kind.DRAWINGS -> drawingKeys()
-            Kind.SEVERAL -> listOf(joinKey()) + drawingKeys()
+            Kind.SEVERAL -> listOf(joinKey()) + drawingKeys().filter { it.word != "motion" }   // what moves is said for each by itself
             Kind.CURSOR -> cursorKeys()
             Kind.CELL -> listOf(BladeKey("table", part = tables::part)) + cursorKeys()
             Kind.LINES -> tables.lineKeys()
