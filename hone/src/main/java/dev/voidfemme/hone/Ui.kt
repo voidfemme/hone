@@ -65,6 +65,10 @@ class PenFrame(context: Context) : FrameLayout(context) {
     var buttonAtDown = false
         private set
 
+    /** The pen is drawing a line on the canvas. */
+    var inking = false
+        private set
+
     /** Sees every touch on its way to the canvas without taking it (for live analysis). */
     var onMotion: ((MotionEvent) -> Unit)? = null
 
@@ -73,7 +77,12 @@ class PenFrame(context: Context) : FrameLayout(context) {
             buttonAtDown = (e.buttonState and (MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_SECONDARY)) != 0
         }
         onMotion?.invoke(e)
-        return super.dispatchTouchEvent(e)
+        val taken = super.dispatchTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> inking = taken && PalmGuard.isPen(e, 0)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> inking = false
+        }
+        return taken
     }
 }
 

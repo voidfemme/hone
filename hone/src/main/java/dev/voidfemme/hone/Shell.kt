@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -81,6 +82,9 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     /** Two keys wide, and never narrower than the apparatus. */
     private val column get() = maxOf(px(112f), side + px(8f))
     private val stripHeight get() = maxOf(px(32f), insetB)
+
+    /** Over the page, the apparatus and the pivots alike, so this is where it is known what the pen is doing. */
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean { page.penSees(e); return super.dispatchTouchEvent(e).also { page.penSaw(e) } }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)

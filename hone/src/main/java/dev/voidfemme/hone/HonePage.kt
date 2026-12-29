@@ -8,6 +8,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
@@ -50,6 +51,7 @@ import dev.voidfemme.hone.core.MAX_INDENT
 import dev.voidfemme.hone.core.Marks
 import dev.voidfemme.hone.core.PageFlow
 import dev.voidfemme.hone.core.PageSetup
+import dev.voidfemme.hone.core.PenFirst
 import dev.voidfemme.hone.core.PageValues
 import dev.voidfemme.hone.core.PagedResult
 import dev.voidfemme.hone.core.Paragraph
@@ -433,10 +435,18 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private val redo = ArrayDeque<Doc>()
     private var replay: Runnable? = null
     private val saveTask = Runnable { save() }
-    private val cleanTask = Runnable { requestClean() }
-    private val readTask = Runnable { requestRead(manual = false) }
-    private val commitTask = Runnable { commitPending() }
-    private val settleTask = Runnable { settlePending() }
+    /** What can wait waits for the pen: see [PenFirst]. */
+    val penFirst = PenFirst(SystemClock::uptimeMillis) { ms, go -> handler.postDelayed(go, ms) }
+    /** Something done after a pause. If the pen is drawing when it is due, it is done when the pen lifts: [atLift], before the new line goes in. */
+    private inner class Pause(private val atLift: Boolean, private val go: () -> Unit) {
+        private val due = Runnable { if (atLift) penFirst.before(this, go) else penFirst.run(this, go) }
+        fun start(ms: Long) { stop(); handler.postDelayed(due, ms) }
+        fun stop() { handler.removeCallbacks(due); penFirst.cancel(this) }
+    }
+    private val cleanTask = Pause(false) { requestClean() }
+    private val readTask = Pause(false) { requestRead(manual = false) }
+    private val commitTask = Pause(true) { commitPending(); layOutAtLift() }
+    private val settleTask = Pause(true) { settlePending(); layOutAtLift() }
     private val prefs = Prefs(activity)
     private val engine: Engine
     /** Runs one job at a time; the host hears of it. */
@@ -1751,11 +1761,38 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     private fun display() {
         if (displayPosted) return
+        // laying the page out can take longer than a frame: not in the middle of a line
+        if (penFirst.busy) return penFirst.run(DISPLAY) { display() }
         displayPosted = true
         penFrame.postOnAnimation {
             displayPosted = false
+            if (penFirst.busy) return@postOnAnimation display()
             Perf.span("display", burst = true) { span -> displayNow(span) }
         }
+    }
+
+    /** Words went in as the pen lifted: the line it drew is sorted by where they are now, so that has to be known first. */
+    private fun layOutAtLift() { if (penLifting && laid?.doc !== doc) displayNow(null) }
+    private var penLifting = false
+
+    /** Every touch, from the window, before anything gets it, and [penSaw] after: whether the pen is drawing. */
+    fun penSees(e: MotionEvent) {
+        val pen = (0 until e.pointerCount).firstOrNull { PalmGuard.isPen(e, it) } ?: return
+        val now = SystemClock.uptimeMillis()
+        Perf.penTouch(now - e.eventTime)
+        penFirst.moved()
+        val a = e.actionMasked
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_POINTER_UP && e.actionIndex == pen) {
+            Perf.penUp()
+            penLifting = true
+            try { penFirst.up() } finally { penLifting = false }
+        }
+    }
+    fun penSaw(e: MotionEvent) {
+        val a = e.actionMasked
+        if (a != MotionEvent.ACTION_DOWN && a != MotionEvent.ACTION_POINTER_DOWN || !PalmGuard.isPen(e, e.actionIndex)) return
+        // writing, drawing, rubbing out, or holding an instrument. Dragging words or the cursor is laid out as it goes
+        if (penFrame.inking || rub != null || apparatus.inHand || pivots.inHand) { penFirst.down(); Perf.penDown() }
     }
 
     /** Just the ink waiting to join, on top of what's shown: no layout. */
@@ -2128,7 +2165,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val next = HeldWords.next(composing, rewriting != null, doodle, prefs.holdWords)
         // composing: everything waits, together, until it is all put in at once
         if (next == HeldWords.Next.COMPOSE) {
-            pending.add(tagged); more.mapTo(pending) { drawing(it) }; drawPending(); handler.removeCallbacks(commitTask)
+            pending.add(tagged); more.mapTo(pending) { drawing(it) }; drawPending(); commitTask.stop()
             return
         }
         val holding = next == HeldWords.Next.HOLD
@@ -2187,13 +2224,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         pending.add(s)
         pending.addAll(more)
         drawPending()
-        handler.removeCallbacks(commitTask)
-        handler.removeCallbacks(settleTask)
+        commitTask.stop()
+        settleTask.stop()
         // a rewrite waits until it is finished; ordinary writing joins the document after a short pause, or
         // (holding words) waits on screen after it, until more words or a longer pause push it in
         if (rewriting == null) {
-            if (holding) handler.postDelayed(settleTask, 900L + tableWait())
-            else handler.postDelayed(commitTask, (if (doodle) 1400L else 900L + markWait()) + tableWait())
+            if (holding) settleTask.start(900L + tableWait())
+            else commitTask.start((if (doodle) 1400L else 900L + markWait()) + tableWait())
         }
         followChapter()
     }
@@ -2369,7 +2406,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * oldest goes in once too many wait. Drawings, table lines and marks (↵, ↑ ↓) go in at once, with everything before them.
      */
     private fun settlePending() {
-        handler.removeCallbacks(settleTask)
+        settleTask.stop()
         if (pending.isEmpty() || loading != null) return
         if (HeldWords.next(composing, rewriting != null, false, prefs.holdWords) == HeldWords.Next.COMPOSE) return
         if (rewriting != null) return
@@ -2397,8 +2434,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Everything held on screen goes in after a longer pause (any other action puts it in sooner). */
     private fun restartHoldPause() {
-        handler.removeCallbacks(commitTask)
-        handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+        commitTask.start(prefs.holdPauseMs.toLong())
     }
 
     /**
@@ -2700,8 +2736,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Everything waiting (held words, oldest first, then what's being written) joins the document where it was written, sized to fit. */
     fun commitPending() {
-        handler.removeCallbacks(commitTask)
-        handler.removeCallbacks(settleTask)
+        commitTask.stop()
+        settleTask.stop()
         if ((pending.isEmpty() && held.isEmpty()) || rewriting != null || loading != null) return
         // a quote still waiting for a word after it closes the word before it
         HeldWords.closeWaitingQuote(held, pending, writtenXh())
@@ -2886,7 +2922,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             placeFiguresFree(drawn)
             items = items.filter { it !is DocFigure }
             if (items.isEmpty()) {
-                if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+                if (prefs.autoRead) readTask.start(1500)
                 return
             }
         }
@@ -2894,7 +2930,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val cell = if (items.all { it is DocWord }) cellAtScreen(box.centerX, box.centerY) else null
         if (cell != null && (caret == null || doc.tableOf(anchorOf(caret!!))?.id != cell.first)) {
             edit { doc = doc.addToCell(cell.first, cell.second, items); caret = null }
-            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            if (prefs.autoRead) readTask.start(1500)
             return
         }
         // on paper: where it was written
@@ -2902,7 +2938,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (pg != null && doc.meta.page != null) {
             placeOnPage(items, onSheet(box), pg)
             justIn += items.map { it.id }
-            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            if (prefs.autoRead) readTask.start(1500)
             return
         }
         if (items.any { it is DocWord } && textOk) {
@@ -2930,7 +2966,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             edit { doc = doc.insert(Where.End, items).place(ids, spot.x, spot.y, spot.width, wrapText = true, layer = newBlockLayer()) }
             if (!textOk && items.any { it is DocWord }) say("Text is locked or hidden: this went into a block of its own.")
         }
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        if (prefs.autoRead) readTask.start(1500)
     }
 
     /**
@@ -3210,7 +3246,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         Perf.input("stroke_onto_word")
         val added = intoWord(s, w, shown)
         edit { doc = doc.update(w.id) { withAdded(it as DocWord, listOf(added)) } }
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        if (prefs.autoRead) readTask.start(1500)
         return true
     }
 
@@ -3250,7 +3286,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         best?.let { (w, side) ->
             Perf.input("quote_onto_word", "by" to "where_written", "side" to side.name)
             edit { doc = doc.attachMarks(w.id, raw.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
-            if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            if (prefs.autoRead) readTask.start(1500)
             return true
         }
         // beside a word as the page shows it: moved into that word's ink, at its size
@@ -3272,7 +3308,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val fitted = QuoteMarks.fitTo(ink, wb, w.metrics.baseline, w.metrics.xHeight, side, wxh)
         Perf.input("quote_onto_word", "by" to "where_shown", "side" to side.name)
         edit { doc = doc.attachMarks(w.id, fitted.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        if (prefs.autoRead) readTask.start(1500)
         return true
     }
 
@@ -3302,7 +3338,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         Perf.input("stroke_onto_word", "by" to "where_written")
         val stamp = System.currentTimeMillis().toString()
         edit { doc = doc.attachMarks(owner.id, raw.map { it.withPoints(it.points, it.tags + (NoteTags.ADDED to stamp)) }) }
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        if (prefs.autoRead) readTask.start(1500)
         return true
     }
 
@@ -3347,7 +3383,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val moved = ink.map { s -> s.withPoints(s.points.map { it.copy(x = (it.x + dx).toFloat(), y = (it.y + dy).toFloat()) }) }
         val added = moved.map { intoWord(it, anchor, shown) }
         edit { doc = doc.update(anchor.id) { withAdded(it as DocWord, added) } }
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        if (prefs.autoRead) readTask.start(1500)
     }
 
     /** Small marks away from every word: they go into the text where they were written, as their own item. */
@@ -3363,7 +3399,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         Perf.input("marks_where_written", "w" to b.width.toInt())
         edit { doc = doc.insert(where, items) }
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        if (prefs.autoRead) readTask.start(1500)
     }
 
     private fun anchorOf(w: Where): Long = when (w) { is Where.Before -> w.id; is Where.After -> w.id; is Where.InCell -> w.table; else -> -1L }
@@ -3833,7 +3869,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         doc = doc.gathersApart()
         gathering.check(doc)
         handler.removeCallbacks(saveTask); handler.postDelayed(saveTask, 1000)
-        if (prefs.autoClean || cleaned == null) { handler.removeCallbacks(cleanTask); handler.postDelayed(cleanTask, 300) }
+        if (prefs.autoClean || cleaned == null) { cleanTask.start(300) }
     }
 
     private fun pushUndo() {
@@ -3927,7 +3963,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun requestRead(manual: Boolean) {
         if (loading != null) { if (manual) say("Still opening…"); return }
         if (reading) {
-            if (manual) say("Already reading…") else { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+            if (manual) say("Already reading…") else readTask.start(1500)
             return
         }
         val d = doc
@@ -3974,7 +4010,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         refreshLibrary()
         changed()
         display()
-        if (r.splits.isNotEmpty() || r.partial || (stale > 0 && prefs.autoRead)) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, if (r.partial) 1500 else 300) }
+        if (r.splits.isNotEmpty() || r.partial || (stale > 0 && prefs.autoRead)) readTask.start(if (r.partial) 1500 else 300)
     }
 
     /** Counts automatic jobs; the host is told while any are running. */
@@ -4139,7 +4175,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         wordLayer.selected = emptySet()
         edit { doc = tidy }
         say("Put $n dot(s) and cross(es) back into their words. Undo puts them back out.")
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 800) }
+        if (prefs.autoRead) readTask.start(800)
     }
 
     fun copySelection() {
@@ -4324,7 +4360,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // the last rub's change isn't laid out yet: it rubs on what is there now, and that is what shows
         if (laid?.doc !== doc) displayNow(null)
         val l = laid ?: return false
-        handler.removeCallbacks(commitTask); handler.removeCallbacks(settleTask)
+        commitTask.stop(); settleTask.stop()
         val own = HashSet<Long>(); val letters = HashMap<Long, List<Long>>()
         for (item in doc.items) when (item) {
             is DocWord -> if (item.group.key !in untouchable) {
@@ -4382,19 +4418,19 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val r = rub ?: return
         rub = null
         if (r.gone.isEmpty()) {
-            if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+            if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
             display(); return
         }
         Perf.input("rub_out", "strokes" to r.gone.size)
         // ink that was still waiting goes in first, whole, so undo brings back all of it
         val joins = r.gone.keys.any { it in r.waiting }
-        if (joins) commitPending() else if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+        if (joins) commitPending() else if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
         wordLayer.selected = emptySet()
         Perf.span("rub_out") { edit { doc = doc.rubbed(r.gone, docXf().toDouble()) } }
         // the page shows the rest of its own ink already, and goes on so until the change is laid out
         awaiting = awaiting.filter { it.id !in r.gone && it.id !in r.waiting } + if (joins) r.waitsLeft() else emptyList()
         awaitingUntil = Int.MAX_VALUE
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
+        if (prefs.autoRead) readTask.start(1500)
     }
 
     /** Called off: everything it took is back. */
@@ -4402,7 +4438,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val r = rub ?: return
         rub = null
         docInk.setGone(emptyMap()); drawPending()
-        if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+        if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
         display()
     }
 
@@ -5369,7 +5405,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // the new words keep the old ones' link, marks and heading
         val items = doc.styledLike(ids, Doc.capture(onSheet(ink)).map { if (it is DocWord) it.copy(size = size) else it })
         edit { doc = doc.replace(ids, items) }
-        if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1200) }
+        if (prefs.autoRead) readTask.start(1200)
     }
 
     fun cancelRewrite() {
@@ -5540,7 +5576,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         wordLayer.selected = emptySet()
         edit { doc = doc.join(words.mapTo(HashSet()) { it.id }) }
         say("Joined ${words.size} words into one; reading it again")
-        handler.removeCallbacks(readTask); handler.postDelayed(readTask, 400)
+        readTask.start(400)
     }
 
     /**
@@ -5895,7 +5931,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             requestClean()
             afterLoad?.let { afterLoad = null; if (d != null) it() }
             // anything written while it was opening
-            if (pending.isNotEmpty()) { handler.removeCallbacks(commitTask); handler.postDelayed(commitTask, 50) }
+            if (pending.isNotEmpty()) { commitTask.start(50) }
         }
     }
 
@@ -6070,8 +6106,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun tuningChanged() {
         gridCellCache = null
         recent.clear()
-        handler.removeCallbacks(cleanTask)
-        handler.postDelayed(cleanTask, 120)
+        cleanTask.start(120)
     }
 
     fun downloadModels() {
@@ -6117,6 +6152,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun resumed() { Perf.resumed(); refreshLibrary() }
 
     fun paused() {
+        penFirst.flush()   // the pen's lift may never come
         commitPending()
         handler.removeCallbacks(saveTask)
         if (doc.id.isNotEmpty()) save()
@@ -6130,6 +6166,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     fun closed() {
         if (DocIo.open == doc.id) DocIo.open = null
+        penFirst.flush()
+        engine.whenReady = null
         handler.removeCallbacksAndMessages(null)
         docInk.release()
         canvas?.release()
@@ -6138,8 +6176,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     // last, so that everything above is there when it runs
     init {
+        runCatching { activity.display?.refreshRate }.getOrNull()?.let { Perf.refreshRate(it) }
         Perf.start(activity, prefs.perfLog)
         engine = Engine.get(activity)
+        // what the worker has found waits for the pen too: showing it changes the page
+        engine.whenReady = { show -> penFirst.run(go = show) }
         // the return marks you drew as samples, for telling your returns apart
         engine.run({ engine.loadReturns() }, name = "engine.returns") {}
         Ui.theme = prefs.theme
@@ -6178,6 +6219,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     companion object {
+        /** [display], waiting for the pen: once is enough. */
+        private const val DISPLAY = "display"
         /** Copied ink: kept while the app runs, so it pastes into any of your documents. */
         private var inkClip: InkClip? = null
         /** A deleted document is kept this long. */

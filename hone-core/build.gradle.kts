@@ -23,4 +23,6 @@ dependencies {
     // InkPoint / InkStroke come from inkcore and appear in this module's API.
     api(project(":inkcore"))
     testImplementation("junit:junit:4.13.2")
+    // makes up the cases for tests that say what must hold for all of them, and the smallest one that fails
+    testImplementation("io.kotest:kotest-property:6.3.0")
 }
