@@ -75,7 +75,7 @@ class DetailTest : Drawers() {
         ring(300.0, 400.0, 90.0)
         val line = dev.voidfemme.ink.InkStroke((0..20).map { dev.voidfemme.ink.InkPoint((260 + 4 * it) * d, (390 + it) * d, 0.5f, 0f, 0f, it * 8L) }, 0, 3f)
         page.addStroke(line, drawing = true); page.putInWriting(); idle(400); assertEquals(2, figures.size)
-        press("tools"); idle(200); press("line"); idle(300); pressIn("details join their drawing"); assertEquals("off", page.get("details-join")); picture("detail-switch"); press("tools"); idle(300)
+        press("tools"); idle(200); press("colour"); idle(300); pressIn("details join their drawing"); assertEquals("off", page.get("details-join")); picture("detail-switch"); press("tools"); idle(300)
         vein(280.0, 440.0); assertEquals(3, figures.size)
     }
 

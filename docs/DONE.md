@@ -83,16 +83,17 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Euclid's words, fading in on the figure | beside the figure while a construction is on | `ToolsTest.euclidsThreeEqualSides` |
 | Settling and turning in steps, all on or all off | tools, **snapping** (one pull) | `ToolsTest.foldAwayAndSnapping` |
 | Settle calipers on lines and edges: how near | tools, width | `ToolsTest.aWidthIsTyped` |
-| Cursor blinking and smallest height | tools, line, at the bottom | `ToolsTest.colourAndLine` |
+| Cursor blinking and smallest height | tools, colour, at the bottom | `ToolsTest.colourAndLine` |
 | Colour of new drawings: a key, the compass, or typed | tools, **colour** | `ToolsTest.colourAndLine`, `ColourPickerTest` |
-| Pen line width | tools, **line** | `ToolsTest.colourAndLine` |
+| Pen line width | tools, **colour**, under line | `ToolsTest.colourAndLine` |
+| Keep colours in palettes; a name for every colour, from a list or your own | tools, **palettes**; and under the compass, wherever a colour is picked | `PalettesPageTest`, `PalettesTest` |
 | Add and rename drawing layers | tools, **layers** | `ToolsTest.layersAreMadeNamedMovedHiddenLockedMergedAndDeleted` |
 | Hide, lock, reorder, merge or delete a drawing layer | tools, **layers** | `ToolsTest.layersAreMadeNamedMovedHiddenLockedMergedAndDeleted` |
 | Change a drawing's colour: a key, the compass, or typed | the drawing's blade, colour | `ToolsTest.colourPlaceAndLayerOfADrawing`, `ColourPickerTest.aDrawingsColour` |
 | Turn or resize a drawing | two round handles on it; its blade, turn | `ToolsTest.turningAndSizing` |
 | Move a drawing to the front, to the back, or to another layer | its blade: place, layer | `ToolsTest.frontAndBack` |
 | Join drawings into one, or split them again | its blade, more; with several chosen, **join** is the first key | `ToolsTest.joinedAndSplit`, `DetailTest.chosenByAreaMovedTogetherAndJoined` |
-| What is drawn on a drawing becomes part of it, on top; or not | draw on it; tools, line: details join their drawing | `DetailTest`, `DetailingTest` |
+| What is drawn on a drawing becomes part of it, on top; or not | draw on it; tools, colour: details join their drawing | `DetailTest`, `DetailingTest` |
 | Choose loose drawings by where they are | a finger held on one, then dragged as a frame; **select** and the pen round or across them | `DetailTest.chosenByAreaMovedTogetherAndJoined` |
 | Keep a picture or drawing where it was put, or in the line of text | its blade, place | `ToolsTest.colourPlaceAndLayerOfADrawing` |
 | Insert a picture, from a file or the clipboard, freely or under the calipers | insert, **picture** | `InsertTest.aCopiedPictureGoesInAndUnderTheCalipers`, `aPictureFromAFile` |

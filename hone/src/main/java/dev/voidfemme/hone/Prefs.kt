@@ -1,5 +1,6 @@
 package dev.voidfemme.hone
 
+import dev.voidfemme.hone.core.Palettes
 import android.content.Context
 import dev.voidfemme.hone.core.CleanupSettings
 import dev.voidfemme.hone.core.TargetChoice
@@ -369,4 +370,15 @@ class Prefs(context: Context) {
     var drawInk: Int?
         get() = if (sp.contains("drawInk")) sp.getInt("drawInk", 0) else null
         set(v) { sp.edit().apply { if (v == null) remove("drawInk") else putInt("drawInk", v) }.apply() }
+
+    private var read: Triple<String, Int, Palettes>? = null
+    /** Colours kept together, by name; they go into a backup with everything else here. */
+    var palettes: Palettes
+        get() {
+            val s = sp.getString("palettes", "")!!; val now = sp.getInt("paletteNow", 0)
+            // read out of its text once: it is asked for under a moving finger
+            read?.let { (t, n, p) -> if (t == s && n == now) return p }
+            return Palettes.parse(s, now).also { read = Triple(s, now, it) }
+        }
+        set(v) = sp.edit().putString("palettes", v.format()).putInt("paletteNow", v.now).apply()
 }
