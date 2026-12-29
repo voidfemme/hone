@@ -96,7 +96,8 @@ class ColourPickerTest : Picking() {
             val f = finger().down(spot(1.0, 0.9)).to(spot(3.0, 0.5))
             val x = v.width / 2f + out; val y = v.height / 2f
             assertEquals("while it moves", typed("another"), painted(v, x, y))
-            assertEquals("its ring", hex(Ui.theme.text), painted(v, x, y - 11.5f * d))
+            assertEquals("its outline", hex(Ui.theme.text), painted(v, x, y - 14f * d))
+            assertEquals("the pivot", typed("another"), painted(v, v.width / 2f, v.height / 2f)); assertEquals("the hand between them", typed("another"), painted(v, v.width / 2f + out / 2, y))
             f.up(); val s = key("strength"); tap(along("strength", 0.5f))
             assertEquals("on the ruler too", typed("another"), painted(s, 10 * d + 0.5f * (s.width - 20 * d), s.height - 12 * d))
             press("tools"); idle(300); page.set("draw-ink", "theme")

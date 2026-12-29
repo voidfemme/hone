@@ -187,7 +187,7 @@ fun HonePage.coloursUsed(most: Int = 6): List<Int> {
 }
 
 /**
- * What a finger holds in the compass: a circle of the colour it is picking, in a ring of the theme's
+ * What a finger holds on a ruler of the compass: a circle of the colour it is picking, in a ring of the theme's
  * black (white at night), or the other of the two round a colour that would swallow it.
  */
 private fun View.handle(c: Canvas, x: Float, y: Float, r: Float, colour: Int, p: Paint) {
@@ -202,6 +202,7 @@ class ColourDisc(context: Context, private val settle: () -> Boolean, private va
                  private val put: (Pick, Boolean) -> Unit, private val back: () -> Unit) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val hand = Path()
+    private val piece = Path()
     private val cell = Path()
     private val round = RectF()
     /** The finger went down on the ring outside the disc: it only turns the hand. */
@@ -237,7 +238,6 @@ class ColourDisc(context: Context, private val settle: () -> Boolean, private va
     override fun onDraw(c: Canvas) {
         if (width == 0) return
         val t = Ui.theme; val k = unit; val m = width / 2f; val at = get()
-        val ink = HexColor.withAlpha(t.text, 0xff); val ground = HexColor.withAlpha(t.page, 0xff)
         c.drawBitmap(paintFields(at.strength), 0f, 0f, null)
         p.style = Paint.Style.FILL
         val rim = m - (ColourCompass.RIM * k).toFloat(); val bar = Ui.dp(context, 2f)
@@ -248,14 +248,16 @@ class ColourDisc(context: Context, private val settle: () -> Boolean, private va
         round.set(m - r0, m - r0, m + r0, m + r0); cell.arcTo(round, a + step, -step); cell.close()
         p.color = HexColor.withAlpha(now().argb, 0xff); c.drawPath(cell, p)
         t.edgeFor(now().argb)?.let { p.style = Paint.Style.STROKE; p.strokeWidth = Ui.rule(context).toFloat(); p.color = it; c.drawPath(cell, p); p.style = Paint.Style.FILL }
+        // the hand, its handle and its pivot are one piece in the colour, with an outline that stands out from it
+        val colour = HexColor.withAlpha(now().argb, 0xff); val y = m - (ColourCompass.reach(at.light) * k).toFloat(); val r = Ui.dp(context, if (width < Ui.dp(context, 240f)) 11f else 13f)
+        hand.rewind(); hand.addRect(m - bar, rim - bar, m + bar, m, Path.Direction.CW)
+        piece.rewind(); piece.moveTo(m, m - r0 + 2f * k); piece.lineTo(m + 7.5f * k, rim); piece.lineTo(m - 7.5f * k, rim); piece.close(); hand.op(piece, Path.Op.UNION)
+        piece.rewind(); piece.addCircle(m, y, r, Path.Direction.CW); hand.op(piece, Path.Op.UNION)
+        piece.rewind(); piece.addCircle(m, m, 7f * k, Path.Direction.CW); hand.op(piece, Path.Op.UNION)
         c.save(); c.rotate((at.turn * step).toFloat(), m, m)
-        p.color = ground; c.drawRect(m - 2 * bar, rim, m + 2 * bar, m, p)
-        p.color = ink; c.drawRect(m - bar, rim - bar, m + bar, m, p)
-        hand.rewind(); hand.moveTo(m, m - r0 + 2f * k); hand.lineTo(m + 7.5f * k, rim); hand.lineTo(m - 7.5f * k, rim); hand.close(); c.drawPath(hand, p)
-        val y = m - (ColourCompass.reach(at.light) * k).toFloat()
-        handle(c, m, y, Ui.dp(context, if (width < Ui.dp(context, 240f)) 11f else 13f), now().argb, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2 * bar; p.color = t.ringFor(colour); c.drawPath(hand, p)
+        p.style = Paint.Style.FILL; p.color = colour; c.drawPath(hand, p)
         c.restore()
-        p.color = ink; c.drawCircle(m, m, 5f * k, p)
         if (isFocused) { p.color = t.link; p.style = Paint.Style.STROKE; p.strokeWidth = 2f * Ui.rule(context); c.drawCircle(m, m, m - 1.5f * Ui.rule(context), p) }
     }
 
