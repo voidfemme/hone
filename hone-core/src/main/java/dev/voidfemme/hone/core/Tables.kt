@@ -104,8 +104,8 @@ object Tables {
     /** Whether [s] could be a line of a table (so a pause between table lines doesn't split the table up). */
     fun lineLike(s: InkStroke, xh: Double) = pieces(s, xh) != null
 
-    /** The table drawn in [strokes] (written at letter height [xh]), or null if there isn't one. */
-    fun detect(strokes: List<InkStroke>, xh: Double): Found? {
+    /** The table drawn in [strokes] (written at letter height [xh]), or null if there isn't one. [pieces]: for one who has them already. */
+    fun detect(strokes: List<InkStroke>, xh: Double, pieces: (InkStroke, Double) -> List<Rule>? = ::pieces): Found? {
         if (strokes.isEmpty() || xh <= 0) return null
         val tol = 0.7 * xh
         val owned = ArrayList<Pair<Rule, InkStroke>>()

@@ -43,7 +43,7 @@ class Curves(private val page: HonePage) : Tracks {
     override fun near(at: Vec2, reach: Float): List<Track> {
         val d = page.density; val o = page.inkCorner(); val p = (at - o) * d; val r = reach * d
         val out = ArrayList<Track>()
-        for (s in page.drawnStrokes().values) if (p.x >= s.points.minOf { it.x } - r && p.x <= s.points.maxOf { it.x } + r && p.y >= s.points.minOf { it.y } - r && p.y <= s.points.maxOf { it.y } + r) out += ink(s, o, d)
+        for (s in page.drawnStrokes().values) if (s.extent.let { e -> p.x >= e[0] - r && p.x <= e[2] + r && p.y >= e[1] - r && p.y <= e[3] + r }) out += ink(s, o, d)
         for ((id, l) in page.keptLines()) out += kept(id, l)
         for (l in chain.leads()) if (!chain.isString(l)) chainCurve(l.id)?.let { out += it }
         return out.filter { it.distance(at) <= reach && it.way.long > 8f }

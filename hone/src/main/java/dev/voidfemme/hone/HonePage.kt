@@ -159,6 +159,7 @@ import dev.voidfemme.hone.core.remarked
 import dev.voidfemme.hone.core.WrittenLines
 import dev.voidfemme.ink.InkCanvas
 import dev.voidfemme.ink.InkListener
+import dev.voidfemme.ink.InkPoint
 import dev.voidfemme.ink.InkStroke
 
 /** A mark drawn with the pen that a host may take as something other than ink. */
@@ -1028,8 +1029,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * the middles of circles).
      */
     private class PageLines(val ink: List<InkStroke>, kept: List<Locus> = emptyList()) {
-        private val xy = ink.map { s -> FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } }
-        val snapper = LineSnapper(xy + kept.map { it.xy() })
+        private val xy by lazy(LazyThreadSafetyMode.NONE) { ink.map { s -> FloatArray(s.points.size * 2).also { a -> s.points.forEachIndexed { i, p -> a[2 * i] = p.x; a[2 * i + 1] = p.y } } } }
+        /** Every line in a grid: a while to make on a page with much drawn on it, so only once something is to settle on them, not at each touch of the pen. */
+        val snapper by lazy(LazyThreadSafetyMode.NONE) { LineSnapper(xy + kept.map { it.xy() }) }
         val drawing by lazy(LazyThreadSafetyMode.NONE) { Drawing.read(xy) }
         /** As [drawing], with the kept lines: what the ring settles on. The chapters count only ink. */
         val aims by lazy(LazyThreadSafetyMode.NONE) { if (kept.isEmpty()) drawing else Drawing(drawing.circles + kept.filterIsInstance<Locus.Circle>().map { Drawing.Circle(it.c, it.r, 1f) }, drawing.lines, drawing.count) }
@@ -1850,6 +1852,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             if (awaitingUntil == Int.MAX_VALUE) awaitingUntil = g
         } else {
             docInk.setHidden(dragged)
+            docInk.setGone(emptyMap())   // a rub that came to nothing
             // nothing new to wait for
             if (awaitingUntil == Int.MAX_VALUE) { awaiting = emptyList(); awaitingUntil = 0 }
         }
@@ -4291,9 +4294,21 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     // ---------- the eraser ----------
 
-    /** One rub, from touch to lift: the ink it can reach as it is on the screen, and what has gone of it. */
-    private class Rub(val ink: List<InkStroke>, val waiting: Set<Long>, val letters: Map<Long, List<Long>>) {
-        val gone = HashMap<Long, MutableList<ClosedRange<Double>>>()
+    /**
+     * One rub, from touch to lift: the ink it can reach, and what has gone of it. [ink] is the page's
+     * ([dx], [dy] px from where it is on the screen), [waits] what is still waiting to go in, where you wrote it.
+     */
+    private class Rub(val ink: List<InkStroke>, val waits: List<InkStroke>, val letters: Map<Long, List<Long>>, val dx: Float, val dy: Float) {
+        /** By stroke, as [Rubbing.joined] gives it: however long you rub, it is no more than the ink there is. */
+        val gone = HashMap<Long, List<ClosedRange<Double>>>()
+        /** The strokes it has come near, in numbers. */
+        val lines = HashMap<Long, Rubbing.Line>()
+        val waiting: Set<Long> = waits.mapTo(HashSet()) { it.id }
+        /** What is left of the waiting ink it has touched, on the canvas. */
+        val left = HashMap<Long, List<InkStroke>>()
+        /** Something has gone since it was last shown: of the page's ink; of ink on the canvas. */
+        var page = false; var canvas = false
+        fun waitsLeft(): List<InkStroke> = waits.flatMap { s -> gone[s.id]?.let { g -> left.getOrPut(s.id) { Rubbing.left(s, g) } } ?: listOf(s) }
     }
     private var rub: Rub? = null
 
@@ -4305,8 +4320,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * then. It reaches ink still waiting to go in as well, where you wrote it.
      */
     fun rubStart(): Boolean {
-        val l = laid ?: return false
         if (loading != null || rewriting != null || tableEdit != null || tableAdding != null) return false
+        // the last rub's change isn't laid out yet: it rubs on what is there now, and that is what shows
+        if (laid?.doc !== doc) displayNow(null)
+        val l = laid ?: return false
         handler.removeCallbacks(commitTask); handler.removeCallbacks(settleTask)
         val own = HashSet<Long>(); val letters = HashMap<Long, List<Long>>()
         for (item in doc.items) when (item) {
@@ -4316,43 +4333,52 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 val set = item.group.strokes.filter { FontInk.isFont(it) }
                 for (s in set) letters[s.id] = set.filter { o -> minOf(s.extent[2], o.extent[2]) - maxOf(s.extent[0], o.extent[0]) > 0.5f * minOf(s.extent[2] - s.extent[0], o.extent[2] - o.extent[0]) }.map { it.id }
             }
-            is DocFigure -> if (item.imageFile == null && Flow.figureKey(item.strokes) !in untouchable) item.strokes.mapTo(own) { it.id }
+            is DocFigure -> if (item.imageFile == null && (untouchable.isEmpty() || Flow.figureKey(item.strokes) !in untouchable)) item.strokes.mapTo(own) { it.id }
             is DocTable -> if (FlowResult.tableKey(item.id) !in untouchable) item.lines.mapTo(own) { it.id }
             is DocBox -> Unit
         }
-        val waits = heldInk() + pending
-        rub = Rub(shiftedInk(l.strokes.filter { it.id in own }, -scroll, -across) + waits, waits.mapTo(HashSet()) { it.id }, letters)
+        rub = Rub(l.strokes.filter { it.id in own }, heldInk() + pending, letters, shownAcross, shownScroll)
         return true
     }
 
-    /** The eraser goes from ([ax], [ay]) to ([bx], [by]) (the page's px). True when it took something. */
+    /** The eraser goes from ([ax], [ay]) to ([bx], [by]) (the page's px). True when it took something, which shows at the next [rubShow]. */
     fun rubAlong(ax: Float, ay: Float, bx: Float, by: Float): Boolean {
         val r = rub ?: return false
         val size = rubRadius
         var took = false
-        for (s in r.ink) {
-            val reach = size + s.width / 2
-            if (maxOf(ax, bx) + reach < s.extent[0] || minOf(ax, bx) - reach > s.extent[2] || maxOf(ay, by) + reach < s.extent[1] || minOf(ay, by) - reach > s.extent[3]) continue
-            val hit = Rubbing.under(s.points, ax, ay, bx, by, size)
-            if (hit.isEmpty()) continue
-            took = true
-            val whole = r.letters[s.id]
-            if (whole == null) r.gone.getOrPut(s.id) { ArrayList() }.addAll(hit)
-            else for (id in whole) r.gone[id] = arrayListOf(0.0..1e9)
+        fun over(ink: List<InkStroke>, dx: Float, dy: Float, page: Boolean) {
+            val x0 = minOf(ax, bx) + dx; val x1 = maxOf(ax, bx) + dx; val y0 = minOf(ay, by) + dy; val y1 = maxOf(ay, by) + dy
+            for (s in ink) {
+                val reach = size + s.width / 2; val e = s.extent
+                if (x1 + reach < e[0] || x0 - reach > e[2] || y1 + reach < e[1] || y0 - reach > e[3]) continue
+                val hit = Rubbing.under(r.lines.getOrPut(s.id) { Rubbing.Line(s.points) }, ax + dx, ay + dy, bx + dx, by + dy, size)
+                if (hit.isEmpty()) continue
+                val whole = r.letters[s.id]
+                if (whole != null) { for (id in whole) if (r.gone.put(id, WHOLE) !== WHOLE) took = true }
+                else {
+                    val was = r.gone[s.id].orEmpty()
+                    if (hit.all { h -> was.any { h.start >= it.start && h.endInclusive <= it.endInclusive } }) continue
+                    r.gone[s.id] = Rubbing.joined(s, was + hit); r.left.remove(s.id); took = true
+                }
+                if (page) r.page = true
+                if (!page || awaiting.any { it.id == s.id }) r.canvas = true
+            }
         }
-        if (took) drawRub(r)
+        over(r.ink, r.dx, r.dy, true); over(r.waits, 0f, 0f, false)
         return took
     }
 
-    /** The strokes it has touched are taken off the painted page, and what is left of them is drawn on top. */
-    private fun drawRub(r: Rub) {
-        docInk.setHidden(r.gone.keys - r.waiting)
-        canvas?.setStrokes(awaiting.filter { it.id !in r.gone } + rubLeft(r) + extraOnScreen())
+    /** Shows what has gone since the last time. The page's own ink is painted again only there, off the screen thread: ask once a frame, not for each of the pen's samples. */
+    fun rubShow() {
+        val r = rub ?: return
+        if (r.page) docInk.setGone(HashMap(r.gone))
+        if (r.canvas) canvas?.setStrokes(awaiting.filter { it.id !in r.gone } + r.waitsLeft() + extraOnScreen())
+        r.page = false; r.canvas = false
     }
-    private fun rubLeft(r: Rub): List<InkStroke> = r.ink.flatMap { s -> r.gone[s.id]?.let { Rubbing.left(s, it) } ?: if (s.id in r.waiting) listOf(s) else emptyList() }
 
     /** Lifted: what it took is gone, as one change; the words close up and are read again. */
     fun rubDone() {
+        rubShow()
         val r = rub ?: return
         rub = null
         if (r.gone.isEmpty()) {
@@ -4361,10 +4387,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         Perf.input("rub_out", "strokes" to r.gone.size)
         // ink that was still waiting goes in first, whole, so undo brings back all of it
-        if (r.gone.keys.any { it in r.waiting }) commitPending() else if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
+        val joins = r.gone.keys.any { it in r.waiting }
+        if (joins) commitPending() else if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
         wordLayer.selected = emptySet()
-        edit { doc = doc.rubbed(r.gone) }
-        awaiting = rubLeft(r).filter { it.id !in r.waiting || waiting.not() }
+        Perf.span("rub_out") { edit { doc = doc.rubbed(r.gone, docXf().toDouble()) } }
+        // the page shows the rest of its own ink already, and goes on so until the change is laid out
+        awaiting = awaiting.filter { it.id !in r.gone && it.id !in r.waiting } + if (joins) r.waitsLeft() else emptyList()
         awaitingUntil = Int.MAX_VALUE
         if (prefs.autoRead) { handler.removeCallbacks(readTask); handler.postDelayed(readTask, 1500) }
     }
@@ -4372,8 +4400,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Called off: everything it took is back. */
     fun rubCancel() {
         val r = rub ?: return
-        rub = null; r.gone.clear()
-        docInk.setHidden(emptySet()); drawPending()
+        rub = null
+        docInk.setGone(emptyMap()); drawPending()
         if (r.waiting.isNotEmpty()) handler.postDelayed(commitTask, prefs.holdPauseMs.toLong())
         display()
     }
@@ -4983,14 +5011,21 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun extraOnScreen(): List<InkStroke> =
         if (tableExtra.isEmpty()) emptyList() else tableExtra.map { st -> st.withPoints(st.points.map { it.copy(x = it.x - across, y = it.y - scroll) }) }
 
+    /** Each drawn line's straight pieces, for [findTables]: a layout hands back the same points for ink that hasn't moved, and what they are doesn't change. */
+    private var rulesOf = java.util.IdentityHashMap<List<InkPoint>, List<dev.voidfemme.hone.core.Rule>>()
+    private var rulesAt = 0.0
+
     private fun findTables(l: Laid): List<TableCand> {
+        val was = rulesOf.takeIf { rulesAt == l.settings.xHeight }
+        val now = java.util.IdentityHashMap<List<InkPoint>, List<dev.voidfemme.hone.core.Rule>>()
+        fun pieces(s: InkStroke, xh: Double) = (was?.get(s.points) ?: Tables.pieces(s, xh).orEmpty()).also { now[s.points] = it }
         val byId = l.strokes.associateBy { it.id }
         // drawings in the text, and drawings that stay where they were drawn (free blocks): a table
         // drawn in two goes, or left unmade and pinned when the document was opened again, is still found
         val figures = doc.paragraphs.flatMap { it.items } + doc.boxes.flatMap { it.items }
         return figures.filterIsInstance<DocFigure>().filter { it.strokes.size >= 2 && it.imageFile == null && !Detailing.shaded(it, l.settings.xHeight) && Flow.figureKey(it.strokes) !in untouchable }.mapNotNull { f ->
-            Tables.detect(f.strokes.mapNotNull { byId[it.id] }, l.settings.xHeight)?.let { TableCand(f.id, it.grid) }
-        }
+            Tables.detect(f.strokes.mapNotNull { byId[it.id] }, l.settings.xHeight, ::pieces)?.let { TableCand(f.id, it.grid) }
+        }.also { rulesOf = now; rulesAt = l.settings.xHeight }
     }
 
     private fun rectOf(b: Box, dy: Float) = RectF(b.minX.toFloat() - across, b.minY.toFloat() + dy, b.maxX.toFloat() - across, b.maxY.toFloat() + dy)
@@ -6149,6 +6184,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         private val ZOOM_FITS = 0.93f..1.08f
         /** Most ink points kept in [recent] for documents other than the one just cleaned. */
         private const val RECENT_POINTS = 300_000
+        /** All of a stroke rubbed out, however many points it has. */
+        private val WHOLE = listOf(0.0..1e9)
         /** The inks and highlights on offer (null: the theme's ink, no highlight), and the marks words can be wrapped in. */
         val INKS = listOf(null to "Theme", 0xffd84343.toInt() to "Red", 0xffe08a1e.toInt() to "Orange",
             0xff3f9b4f.toInt() to "Green", 0xff3d7bd9.toInt() to "Blue", 0xff9a5bd6.toInt() to "Purple")

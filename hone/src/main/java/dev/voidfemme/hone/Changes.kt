@@ -56,5 +56,7 @@ object Changes {
         "Uncoloured lines drawn over coloured ones or a picture no longer show behind them.",
     ), listOf(
         "Back up everything into one file: settings, machine, back up. Bring in, just under it, puts it all back, here or in another Hone.",
+    ), listOf(
+        "The eraser keeps up on a drawing with hundreds of lines, where Hone used to stop answering. The rest of a drawing also stays where it is when you rub out its lower left corner.",
     ))
 }

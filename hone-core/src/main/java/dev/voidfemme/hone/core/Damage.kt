@@ -17,7 +17,9 @@ object Damage {
 
     /** The ink of one layout, as it is painted: strokes in [hidden] not at all, those in [faded] faint. */
     class Page(val strokes: List<InkStroke>, val tops: FloatArray, val bottoms: FloatArray, val faded: Set<Long>, val hidden: Set<Long>,
-               /** Strokes painted among the coloured ones, where their order shows. */ val piled: Set<Long> = emptySet())
+               /** Strokes painted among the coloured ones, where their order shows. */ val piled: Set<Long> = emptySet(),
+               /** Stretches of strokes left unpainted, by stroke, as [Rubbing.joined] gives them: what the eraser has taken so far. */
+               val gone: Map<Long, List<ClosedRange<Double>>> = emptyMap())
 
     /**
      * The bands between [top] and [bottom] that look different in [new] than in [old], none
@@ -39,6 +41,11 @@ object Damage {
             if (j == null) { changed += box(new, i); continue }
             if (Tags.INK in s.tags || s.tags[Tags.KIND] == Tags.PICTURE || s.id in new.piled) { if (j < last) return null; last = j }
             if (s.id in new.faded != s.id in old.faded || !same(old.strokes[j], s)) { changed += box(old, j); changed += box(new, i) }
+            else if (old.gone !== new.gone) {
+                // only where more of it has gone, or some of it is back
+                val was = old.gone[s.id].orEmpty(); val now = new.gone[s.id].orEmpty()
+                if (was !== now) for (r in Rubbing.without(now, was) + Rubbing.without(was, now)) changed += box(s, r)
+            }
         }
         for (j in before.values) changed += box(old, j)
         return merge(changed, top, bottom)
@@ -54,6 +61,14 @@ object Damage {
         val s = p.strokes[i]
         val room = room(s)
         return Band(s.extent[0] - room, p.tops[i] - room, s.extent[2] + room, p.bottoms[i] + room)
+    }
+
+    /** Round the stretch [r] of [s]. */
+    private fun box(s: InkStroke, r: ClosedRange<Double>): Band {
+        var a = Float.POSITIVE_INFINITY; var b = a; var c = Float.NEGATIVE_INFINITY; var d = c
+        for (p in Rubbing.stretch(s.points, r.start, r.endInclusive)) { if (p.x < a) a = p.x; if (p.x > c) c = p.x; if (p.y < b) b = p.y; if (p.y > d) d = p.y }
+        val room = room(s)
+        return Band(a - room, b - room, c + room, d + room)
     }
 
     /** How far past its points a stroke's ink can reach: half its line at the heaviest, and the soft edge. */

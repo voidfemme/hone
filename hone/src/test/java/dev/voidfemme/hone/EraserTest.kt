@@ -31,6 +31,17 @@ class EraserTest : OnScreen() {
         assertEquals("rubbed away, it is gone", 0, figures.size)
     }
 
+    @Test fun theRestStaysWhereItIsWhenACornerGoes() {
+        press("draw"); ink(*(0..40).map { onPage(200f + it * 10f, 600f - it * 3f) }.toTypedArray()); page.putInWriting(); idle(500); penAway()
+        val was = page.shownWords.single().box
+        press("erase"); rub(260f)
+        ink(*(0..12).map { onPage(180f + it * 8f, 605f - it * 2.4f) }.toTypedArray()); idle(500); penAway()   // the lower left end of it
+        val now = page.shownWords.single().box
+        assertTrue("some of it is gone", now.left > was.left + 60f && now.bottom < was.bottom - 15f)
+        assertEquals(was.right, now.right, 0.5f); assertEquals(was.top, now.top, 0.5f)
+        press("undo"); press("undo"); idle(500); assertEquals(was.left, page.shownWords.single().box.left, 0.5f)
+    }
+
     @Test fun heldItErasesOnlyWhileHeld() {
         val f = finger().down(at(key("erase"))); idle(500); assertTrue(lit("erase")); f.up(); assertTrue(lit("write"))
     }
