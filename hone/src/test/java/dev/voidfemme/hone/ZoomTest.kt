@@ -70,6 +70,31 @@ class ZoomTest : Drawers() {
         for (at in listOf(0.45f, 0.6f, fit * 0.97f, 0.9f)) { page.zoomTo(at); idle(300); page.scrollBy(0f, 5000f); idle(300); assertTrue("$at: ${inkRight()} of $w", inkRight() < w) }
     }
 
+    private fun opened(id: String) {
+        val loading = HonePage::class.java.getDeclaredField("loading").apply { isAccessible = true }
+        wait("the page") { loading.get(page) == null && page.document.id == id && page.height > 0f }; idle(600)
+    }
+
+    @Test fun aPageOpensFittingTheWidth() {
+        given((1..260).joinToString(" ") { "word$it" }); val w = page.surface.width.toFloat(); val id = page.document.id
+        page.zoomTo(0.5f); idle(500); page.scrollTo(0f); idle(300); press("draw"); draw(w * 0.8f to 300 * d, w * 0.95f to 380 * d); idle(300)
+        page.zoomTo(1f); idle(300); assertTrue(!page.fitsWidth)
+        page.scrollTo(500f); idle(300); val at = page.scrolled / page.zoom; assertTrue("$at", at > 300f)
+        // away, and back to where you were
+        val other = page.makeDoc("other"); page.openAt(other); opened(other); assertEquals("nothing past the edge", 1f, page.zoom, 0f)
+        assertTrue(page.followBack()); opened(id)
+        assertTrue("${page.zoom}", page.zoom < 0.9f && page.fitsWidth); assertTrue("${inkRight()} of $w", inkRight() < w && inkRight() > w * 0.9f)
+        assertEquals("where you were", at, page.scrolled / page.zoom, 2f)
+        // the app closed and opened again
+        val fit = page.zoom; screen.pause().stop().destroy(); open(); page.openAt(id); opened(id)
+        assertEquals(fit, page.zoom, 0.003f); page.scrollTo(0f); idle(300); picture("zoom-opened"); assertTrue(inkRight() < w)
+        // the tablet turned: it still fits, and not when you had chosen a size of your own
+        fun turn(way: String) { org.robolectric.RuntimeEnvironment.setQualifiers(way); screen.configurationChange(); idle(600) }
+        turn(SIDEWAYS); val across = page.surface.width.toFloat(); assertTrue("$across", across > w * 1.2f); assertTrue("${page.zoom}", page.zoom > fit + 0.05f && page.fitsWidth); assertTrue(inkRight() < across); picture("zoom-turned")
+        turn(UPRIGHT); assertEquals(w, page.surface.width.toFloat(), 1f); assertEquals(fit, page.zoom, 0.003f); assertTrue(inkRight() < w)
+        page.zoomTo(1.5f); idle(300); turn(SIDEWAYS); assertEquals(1.5f, page.zoom, 0f)
+    }
+
     @Test fun whatIsUnderTheFingersStaysThere() {
         given((1..200).joinToString(" ") { "word" }); page.scrollBy(300f); idle(300)
         val c = page.surface.width / 2f; val y = page.surface.height * 0.4f

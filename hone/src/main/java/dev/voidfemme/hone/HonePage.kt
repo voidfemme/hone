@@ -1436,6 +1436,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         c.listener = InkListener { s -> onStroke(s); practice?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.PageStroke); followChapter(); host.strokeDone() }
         penFrame.addView(c.view, FrameLayout.LayoutParams(-1, -1))
         canvas = c
+        // the tablet turned: the page is laid out for its new width at once
+        c.view.addOnLayoutChangeListener { _, l, _, r, _, wasL, _, wasR, _ -> if (wasR > wasL && r - l != wasR - wasL) display() }
         c.view.post { display() }
     }
 
@@ -1643,6 +1645,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (pivots.chain.tracks != null) pivots.tracksMoved()
         val c = canvas ?: return
         val width = c.view.width.takeIf { it > 0 }?.toDouble() ?: return
+        // the tablet turned: a page that fitted the width fits the new one
+        val turned = laidWidth > 0f && laidWidth != width.toFloat() && zoomScale == 1f && laid?.let { kotlin.math.abs(zoom / fitting(it, laidWidth) - 1f) < 0.005f } == true
+        laidWidth = width.toFloat()
         val r = cleaned
         val useClean = showClean && !peeking && r != null
         val settings = flowSettings(width)
@@ -1670,6 +1675,16 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 }
                 if (spots.isNotEmpty()) { doc = doc.pinFigures(spots); changed(); display(); return }
             }
+        }
+        // just opened: before it is first shown, as near as takes in the whole width, and where you were if you came back to it
+        if (opening && loading == null && l.doc === doc) {
+            opening = false
+            val fit = fitting
+            backTo?.let { scroll = it * fit }; backTo = null
+            if (fit != zoom) { zoom = fit; zoomJust = true; display(); return }
+        } else if (turned) {
+            val fit = fitting
+            if (kotlin.math.abs(fit / zoom - 1f) > 0.001f) { scroll *= fit / zoom; across = 0f; zoom = fit; zoomJust = true; display(); return }
         }
         docHeight = l.flow.height.toFloat()
         val h = c.view.height.toFloat()
@@ -1928,8 +1943,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The zoom at which everything on the page is in the view's width: 1, or less when a drawing lies past the sheet's edge. */
     private val fitting: Float get() {
         val w = canvas?.view?.width?.toFloat()?.takeIf { it > 0f } ?: return 1f
-        return (w * zoom / (laid?.extent(w * zoom) ?: return 1f)).coerceIn(ZOOM_LEAST, 1f)
+        return fitting(laid ?: return 1f, w)
     }
+    private fun fitting(l: Laid, w: Float) = (w * zoom / l.extent(w * zoom)).coerceIn(ZOOM_LEAST, 1f)
+    /** The view's width at the last layout, px. */
+    private var laidWidth = 0f
     /** Whether the page is at the size that fits the width. */
     val fitsWidth: Boolean get() = kotlin.math.abs(zoom / fitting - 1f) < 0.005f
 
@@ -1943,14 +1961,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         host.changed()
     }
 
-    /** The whole width of the page in the view, drawings and all. */
+    /** The whole width of the page in the view, drawings and all; from its left edge when it's too wide even at the furthest. */
     fun fitWidth() {
         zoomTo(fitting)
         // ink that was waiting has joined the page, and may reach further
         if (!fitsWidth) zoomTo(fitting)
         wholeInSight()
     }
-    private fun wholeInSight() { val most = sidewaysReach.second; if (across != most) { across = most; display() } }
+    private fun wholeInSight() { val most = minOf(sidewaysReach.second, 0f); if (across != most) { across = most; display() } }
 
     /** The page back as it was before the fingers' last change was laid out. */
     fun zoomCancel() { zoomScale = 1f; zoomDx = 0f; zoomDy = 0f; showZoom() }
@@ -2218,6 +2236,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private var revealWord: Long? = null
     private val revealGiveUp = Runnable { if (revealWord != null) { revealForce = true; display() } }
     private var revealForce = false
+    /** The document has been read and not shown yet: it opens fitting the width. */
+    private var opening = false
+    /** How far down to be in the document opening now (px at no zoom), when you come back to it. */
+    private var backTo: Float? = null
 
     fun openLink(link: String) {
         val target = WordStyle.linkedDoc(link)
@@ -2261,7 +2283,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (id !in docIds()) return followBack()
         Perf.input("follow_back")
         openDoc(id)
-        handler.post { scroll = at * zoom; display() }
+        backTo = at
         stateChanged()
         return true
     }
@@ -5253,6 +5275,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     private fun loadDoc(id: String) {
         loading = id
+        opening = false; backTo = null
         if (id != prefs.changesDoc) afterLoad = null
         DocIo.open = id
         doc = Doc.empty(id)
@@ -5276,6 +5299,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 if (doc !== d) { handler.removeCallbacks(saveTask); handler.postDelayed(saveTask, 1500) }
             }
             resetForDoc()
+            opening = d != null
             // opened by a link to a spot in it: that spot in view once it's laid out
             // (placed in displayNow once the layout it will be shown in is ready, so cleanup reflowing the page can't leave it elsewhere)
             jumpTo?.let { w -> jumpTo = null; revealWord = w; handler.removeCallbacks(revealGiveUp); handler.postDelayed(revealGiveUp, 2500) }
