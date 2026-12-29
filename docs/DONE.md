@@ -188,6 +188,8 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | Two tips on one dot: rods that keep their lengths and stop where they can go no further | two tips on one dot; pull a moving dot or tip with the pen, tap a dot to fix or free its arrow | `BranchTest.rods`, `LinkageTest` (four-bar, Peaucellier's straight line) |
 | A pivot's tip clicks onto ink, a construction line or a chain's curve, and the pen goes on along it | every line is a rail; pull the tip to where its circle touches the line | `CurvesTest`, `TrackTest` |
 | A second apparatus with its own place on the rail, one in each hand if you like; what has a width, a picture under its legs or folds away is the one last touched | a second apparatus | `TwoTest` |
+| A joint of a chain moves by itself and every other stays pinned, the last tip too; a finger on an arm, or dragging its red mark, carries the whole chain | move one joint at a time | `JointsTest`, `OneJointTest` |
+| A pivot's tip clicks onto the ellipse of a string, a circle that is fitted already onto a second ellipse (its string gives way), and the pen draws through all of them in one line | ellipses join the chain | `OvalTest`, `OvalRailsTest` |
 | All of them on at once | every switch | `TrialsTest.everythingOnTogether` |
 | Clicks every 15 degrees at every reach, stronger at 30, 45, 60 and 90 | the same clicks at every reach | `TrialsTest.theSameClicksAtEveryReach`, `FeelsTest` |
 

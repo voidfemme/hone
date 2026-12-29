@@ -122,4 +122,7 @@ interface Tracks {
     fun near(at: Vec2, reach: Float): List<Track>
     /** The line with this number, where it is now, or null when it has gone. */
     fun track(id: Int): Track?
+    /** The curve of the string whose first pin is [lead], as a rail ([StringRails]), or null; and which string a rail is, or null. */
+    fun loop(lead: Int): Track? = null
+    fun lead(id: Int): Int? = null
 }

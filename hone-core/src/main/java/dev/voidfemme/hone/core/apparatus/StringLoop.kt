@@ -17,7 +17,16 @@ import kotlin.math.sqrt
  * Every point of the curve is found along a ray from the pins' middle: the loop's length only
  * grows outward along it, so each direction has exactly one point.
  */
-class StringLoop(val pins: List<Vec2>, val length: Double) {
+class StringLoop private constructor(val pins: List<Vec2>, val length: Double, base: StringLoop?) {
+    constructor(pins: List<Vec2>, length: Double) : this(pins, length, null)
+    /** The same string where its outline was worked out, and how far this one is from there. */
+    val base: StringLoop = base ?: this
+    val shift: Vec2 = if (base == null) Vec2.Zero else pins[0] - base.pins[0]
+    /** This string round [to], when they are the same pins carried along together; null: they are not. */
+    internal fun carried(to: List<Vec2>): StringLoop? {
+        val d = to[0] - base.pins[0]
+        return StringLoop(to, length, base).takeIf { to.size == pins.size && to.indices.all { i -> to[i].distanceTo(base.pins[i] + d) < 2e-3f } }
+    }
     private val cx = pins.sumOf { it.x.toDouble() } / pins.size
     private val cy = pins.sumOf { it.y.toDouble() } / pins.size
     val middle = Vec2(cx.toFloat(), cy.toFloat())
@@ -77,7 +86,7 @@ class StringLoop(val pins: List<Vec2>, val length: Double) {
     }
 
     /** The whole curve, closed (its first point again at the end). */
-    val outline: List<Vec2> by lazy { arc(0.0, 2 * Math.PI, 4f, arrayListOf(at(0.0))) }
+    val outline: List<Vec2> by lazy { if (this.base !== this) this.base.outline.map { it + shift } else arc(0.0, 2 * Math.PI, 4f, arrayListOf(at(0.0))) }
 
     fun distance(p: Vec2): Float = outline.zipWithNext().minOf { (a, b) -> distanceToSegment(p, a, b) }
 
