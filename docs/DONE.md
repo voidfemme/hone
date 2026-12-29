@@ -160,6 +160,7 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 ## Added on 23 December 2026
 | What | How | Test |
 |---|---|---|
+| Back up everything into one file, and put it back with bring in | settings, machine: back up | `BackupTest` |
 | Bring in the documents, letters and words of another Hone, from a copy of its files; again later, for what is new | settings, machine: bring in | `BringInTest` |
 | The page goes back when a hand moved it, stops coasting when the pen comes near, and takes a longer drag just after writing | nothing to do | `StillTest` |
 | The apparatus is never folded out of its tray; a tap on the red dot slides its legs and arrow in | tap the red dot | `OpenTest` |

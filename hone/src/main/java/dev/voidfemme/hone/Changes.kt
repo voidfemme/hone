@@ -54,5 +54,7 @@ object Changes {
         "Drawings are chosen by their ink, not in rows. Hold one with a finger and drag: every drawing the frame reaches is chosen. A ring drawn with select takes what is mostly inside it. The lines themselves are marked.",
         "Several drawings moved together keep their places, and join is the first key when more than one is chosen.",
         "Uncoloured lines drawn over coloured ones or a picture no longer show behind them.",
+    ), listOf(
+        "Back up everything into one file: settings, machine, back up. Bring in, just under it, puts it all back, here or in another Hone.",
     ))
 }

@@ -310,6 +310,9 @@ class Engine private constructor(context: Context) {
         }
     }
 
+    /** Worker side. Everything learned is in its files when this returns. */
+    fun writeOut() = saveNow()
+
     /** Writes any pending changes now (when you leave the app). */
     fun flush() {
         main.removeCallbacks(saveSoon)

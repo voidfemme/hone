@@ -1,7 +1,9 @@
 package dev.voidfemme.hone
 
 import dev.voidfemme.hone.core.Doc
+import dev.voidfemme.hone.core.MapPlaces
 import dev.voidfemme.hone.core.Packed
+import dev.voidfemme.hone.core.PageSizes
 import dev.voidfemme.hone.core.title
 import java.io.BufferedInputStream
 import java.io.EOFException
@@ -19,6 +21,9 @@ import java.util.zip.ZipInputStream
  * Nothing here is replaced by it, with one exception: a document brought in before and not
  * changed here since is brought up to date. A document changed in both comes in beside the one
  * that is here. The same file brought in twice adds nothing the second time.
+ *
+ * A [Backup] is such a copy too, and holds more: deleted documents, the map, paper sizes, the
+ * theme, sounds and every setting. Those come in where there is nothing of the kind here.
  */
 object BringIn {
     class BadFile(message: String) : Exception(message)
@@ -39,7 +44,10 @@ object BringIn {
     }
 
     /** What [unpack] left in its folder: the files, and the other Hone's settings. */
-    class Unpacked(val files: File, val prefs: Map<String, Any>)
+    class Unpacked(val files: File, val prefs: Map<String, Any>) {
+        /** Made by [Backup], not copied out by hand. */
+        val backup get() = File(files, Backup.MARK).isFile
+    }
 
     /** What the merge needs to know beyond files: where each document ended up. */
     class Docs(val ids: Map<String, String>, val added: Int, val updated: Int, val beside: Int, val same: Int, val unreadable: List<String>)
@@ -47,7 +55,10 @@ object BringIn {
     // ---------------- out of the file ----------------
 
     private val NAME = Regex("[A-Za-z0-9_][A-Za-z0-9._-]*")
-    private val TOP = setOf("library.tsv", "words.tsv", "vocab.tsv", "misreads.tsv", "lookalikes.tsv", "returns.tsv", "style-history.tsv", "custom-words.txt")
+    private val TOP = setOf("library.tsv", "words.tsv", "vocab.tsv", "misreads.tsv", "lookalikes.tsv", "returns.tsv", "style-history.tsv", "custom-words.txt",
+        "map.tsv", "paper-sizes.txt", "theme.txt", Backup.MARK)
+    /** A deleted document still kept: its id, and when it went. */
+    private val GONE = Regex("([A-Za-z0-9_][A-Za-z0-9._-]*)@([0-9]+)\\.json")
 
     /** Where the entry called [path] belongs under the staging folder, or null: not wanted, or not a path to trust. */
     internal fun wanted(path: String): String? {
@@ -55,11 +66,13 @@ object BringIn {
         if (all.any { it == ".." }) return null
         if (all.lastOrNull() == "hone.xml" && all.getOrNull(all.size - 2) == "shared_prefs") return "hone.xml"
         val p = all.drop(all.indexOf("files") + 1)
+        if (p.size == 2 && p[0] == "deleted" && GONE.matches(p[1])) return p.joinToString("/")
         if (p.any { !NAME.matches(it) }) return null
         return when {
             p.size == 1 && p[0] in TOP -> p[0]
             p.size == 2 && p[0] in setOf("docs", "pages") && p[1].endsWith(".json") -> p.joinToString("/")
             p.size == 2 && p[0] == "images" && !p[1].endsWith(".part") -> p.joinToString("/")
+            p.size == 2 && p[0] == "sounds" && p[1].endsWith(".wav") -> p.joinToString("/")
             p.size == 2 && p[0] == "corpus" && p[1].endsWith(".jsonl") -> p.joinToString("/")
             p.size == 3 && p[0] == "checkpoints" && p[2].endsWith(".json") -> p.joinToString("/")
             else -> null
@@ -179,13 +192,17 @@ object BringIn {
      * thread. A document keeps its id unless another has it here; links go where they went.
      */
     fun docs(from: File, root: File, store: PageStore, taken: Collection<String>): Docs {
+        val backup = File(from, Backup.MARK).isFile
+        /** Whether the document in [mine] is the very one in [theirs], by when it was made. Only a backup can be of this Hone. */
+        fun own(mine: File, theirs: File) = backup && mine.isFile && runCatching { store.readDoc(mine).created == store.readDoc(theirs).created }.getOrDefault(false)
         val before = came(root); val unreadable = ArrayList<String>()
         val here = taken.toMutableSet().apply { addAll(store.docIds()); addAll(store.discarded().map { it.id }) }
         val docs = File(root, "docs")
         class In(val file: File, val id: String, val text: String, val sum: String, val to: String, val how: Int)   // how: 0 the same, 1 new, 2 up to date, 3 beside
         val staged = File(from, "docs").listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
         val ids = LinkedHashMap<String, String>()
-        val free = here + staged.map { it.name.removeSuffix(".json") }
+        // no new id may be one that a document there has, a deleted one either: both are still to come in
+        val free = here + staged.map { it.name.removeSuffix(".json") } + File(from, "deleted").list().orEmpty().mapNotNull { GONE.matchEntire(it)?.groupValues?.get(1) }
         var next = (free.mapNotNull { it.removePrefix("doc-").toIntOrNull() }.maxOrNull() ?: 0) + 1
         fun fresh() = "doc-%06d".format(next++)
         val all = staged.mapNotNull { f ->
@@ -197,11 +214,23 @@ object BringIn {
                 had != null && (had.was == sum || !mine!!.isFile) -> had.here to 0   // nothing new there; or you deleted it here since
                 had != null && sha(Packed.read(mine!!)) == had.wrote && had.here !in taken -> had.here to 2
                 had != null -> fresh() to 3
+                // this Hone's own backup: the same document is here already, or was changed since
+                own(File(docs, "$id.json"), f) -> if (sha(Packed.read(File(docs, "$id.json"))) == sum) id to 0 else fresh() to 3
                 id !in here -> id to 1
                 else -> fresh() to 1
             }
             ids[id] = to
             In(f, id, text, sum, to, how)
+        }
+        // deleted ones, kept as long as they would have been there
+        val gone = File(from, "deleted").listFiles().orEmpty().sortedBy { it.name }.mapNotNull { f ->
+            val (id, at) = GONE.matchEntire(f.name)?.destructured ?: return@mapNotNull null
+            val had = before[f.name]
+            if (had != null) { ids.putIfAbsent(id, had.here); return@mapNotNull null }
+            if (backup && File(File(root, "deleted"), f.name).isFile) { ids.putIfAbsent(id, id); return@mapNotNull null }
+            if (runCatching { store.readDoc(f) }.isFailure) return@mapNotNull null
+            val to = if (id in here || id in ids || id in ids.values) fresh() else id
+            ids.putIfAbsent(id, to); Triple(f, id, to to at)
         }
         docs.mkdirs()
         val counts = IntArray(4)
@@ -217,7 +246,13 @@ object BringIn {
             // its checkpoints, the ones not here
             if (d.how != 0) File(File(from, "checkpoints"), d.id).listFiles().orEmpty().forEach { c -> into(c, File(File(File(root, "checkpoints"), d.to), c.name)) }
         }
-        for (part in listOf("images", "pages")) File(from, part).listFiles().orEmpty().forEach { into(it, File(File(root, part), it.name)) }
+        for ((f, id, there) in gone) {
+            val (to, at) = there; val text = Packed.read(f); val out = File(File(root, "deleted").apply { mkdirs() }, "$to@$at.json")
+            Packed.write(out, relinked(text, id, ids + (id to to)), store.compress())
+            before[f.name] = Came(sha(text), to, sha(Packed.read(out)))
+            File(File(from, "checkpoints"), id).listFiles().orEmpty().forEach { c -> into(c, File(File(File(root, "checkpoints"), to), c.name)) }
+        }
+        for (part in listOf("images", "pages", "sounds")) File(from, part).listFiles().orEmpty().forEach { into(it, File(File(root, part), it.name)) }
         val tmp = File(root, "brought-in.tsv.tmp")
         tmp.writeText(before.entries.joinToString("") { (id, c) -> "$id\t${c.was}\t${c.here}\t${c.wrote}\n" }); tmp.renameTo(record(root))
         return Docs(ids, counts[1], counts[2], counts[3], counts[0], unreadable)
@@ -285,6 +320,28 @@ object BringIn {
         seenFile.writeText(seen.joinToString("\n"))
         return letters to words
     }
+
+    /** The map and paper sizes there, added to what is here; the theme if none was chosen here. True if the theme came in. On the documents' thread. */
+    fun rest(from: File, root: File, store: PageStore, ids: Map<String, String>): Boolean {
+        val map = File(from, "map.tsv")
+        if (map.isFile) {
+            val here = store.loadPlaces()
+            store.savePlaces(here + MapPlaces.decode(map.readText()).mapNotNull { (id, c) -> ids[id]?.takeIf { it !in here }?.let { it to c } })
+        }
+        val sizes = File(from, "paper-sizes.txt"); val mine = File(root, "paper-sizes.txt")
+        if (sizes.isFile) {
+            if (!mine.isFile) sizes.copyTo(mine) else {
+                val have = PageSizes.parse(mine.readText()).mapTo(HashSet()) { it.name.lowercase() }
+                val new = PageSizes.parse(sizes.readText()).filter { it.name.lowercase() !in have }
+                if (new.isNotEmpty()) mine.appendText(new.joinToString("", if (mine.readText().endsWith("\n")) "" else "\n") { "${it.name} = ${PageSizes.num(it.widthMm)} x ${PageSizes.num(it.heightMm)} mm\n" })
+            }
+        }
+        val theme = File(from, "theme.txt")
+        return theme.isFile && !Theme.file(root).exists() && runCatching { theme.copyTo(Theme.file(root)) }.isSuccess
+    }
+
+    /** What is about this copy of the app and not about you, or is said in documents' ids and taken over by itself. */
+    val OWN = setOf("rootDoc", "pinnedDocs", "lastDoc", "lastPage", "way", "changesDoc", "changesTold", "machines", "backend", "perfLog")
 
     /** Settings of the other Hone's that say how a page looks or how you write: taken over where nothing was chosen here. */
     val LOOKS = listOf("docXhDp", "docLineSpacing", "docColumn", "docMargin", "docParagraphGap", "docIndent", "leftHanded", "tuning", "typeFont", "typeWeight", "drawInk", "width")

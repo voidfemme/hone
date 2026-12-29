@@ -68,8 +68,11 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
     }
 
     private fun machine() = listOf(
-        Parts.heading(c, "your other hone"),
-        Parts.note(c, "Its documents, letters and words, from a copy of its files. It isn't changed, and nothing here is replaced."),
+        Parts.heading(c, "back up"),
+        Parts.note(c, "Everything in one file, kept where you choose: pages, pictures, checkpoints, letters, words and settings. Uninstalling Hone deletes what is in it, so keep a backup outside it."),
+        Parts.keys(c, listOf(WordKey(c, "back up", "back up everything", { page.backing }) { page.chooseBackup() })),
+        Parts.heading(c, "bring in"),
+        Parts.note(c, "A backup, or a copy of another Hone's files. The file isn't changed, and nothing here is replaced."),
         Parts.keys(c, listOf(WordKey(c, "bring in", "bring in another Hone's documents, letters and words", { page.bringing }) { page.chooseBringIn() })),
         Parts.heading(c, "ink"), setting("renderer", "how ink is drawn"),
         Parts.heading(c, "storage"), setting("analysis-cache", "keep worked-out letters"), setting("analysis-cache-ram-mb", "in memory"), setting("analysis-cache-disk-mb", "in storage"),

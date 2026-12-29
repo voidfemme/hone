@@ -5674,6 +5674,48 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** [id] is one of them. */
     fun exists(id: String): Boolean = DocIo.exists(engine.store, id)
 
+    // ---------- everything, in one file ----------
+
+    /** A backup is being made now. */
+    var backing = false
+        private set
+
+    private val pickBackup = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        chosen(r)?.let { uri ->
+            val to = activity.contentResolver
+            backUp({ to.openOutputStream(uri, "wt") ?: error("that place can't be written to") }, { to.openInputStream(uri) ?: error("it can't be read back") })
+        }
+    }
+
+    /** Asks where the backup goes, and makes it. */
+    fun chooseBackup() {
+        if (backing || bringing) return
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, Backup.name())
+        runCatching { pickBackup.launch(i) }.onFailure { say("No app here can keep files") }
+    }
+
+    /**
+     * Everything here in one file ([Backup]), written with [write] and read back with [read]. It is
+     * made in the app's own cache first, between saves, so the page can be written on meanwhile.
+     */
+    fun backUp(write: () -> java.io.OutputStream, read: () -> java.io.InputStream, done: (Result<Backup.Told>) -> Unit = {}) {
+        if (backing || bringing) return
+        backing = true; say("Backing up. This can take a minute."); commitPending(); save(); host.changed()
+        val f = java.io.File(activity.cacheDir, "backup/hone.zip"); val root = activity.filesDir; val settings = prefs.sp.all
+        fun over(r: Result<Backup.Told>) {
+            backing = false
+            say(r.fold({ it.say() }, { "The backup wasn't made: ${it.message}. Don't rely on the file it left." }))
+            host.changed(); done(r)
+        }
+        engine.run({ engine.writeOut() }, urgent = true, name = "engine.backup") { e ->
+            e.onFailure { over(Result.failure(it)); return@run }
+            DocIo.run({ Backup.write(root, settings, f) }) { r ->
+                val told = r.getOrElse { f.delete(); over(Result.failure(it)); return@run }
+                DocIo.background({ try { Backup.put(f, write, read) } finally { f.delete() } }) { p -> over(p.map { told }) }
+            }
+        }
+    }
+
     // ---------- another Hone's documents, letters and words ----------
 
     /** Something is being brought in now. */
@@ -5682,7 +5724,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Asks for the copy of another Hone's files, and brings in what it holds. */
     fun chooseBringIn() {
-        if (bringing) return
+        if (bringing || backing) return
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         runCatching { pickBringIn.launch(i) }.onFailure { say("No app here offers files") }
     }
@@ -5692,7 +5734,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      * screen's thread. The page can be written on meanwhile. [done] is told once all of it is here.
      */
     fun bringIn(open: () -> java.io.InputStream, done: (Result<BringIn.Told>) -> Unit = {}) {
-        if (bringing) return
+        if (bringing || backing) return
         bringing = true; say("Bringing it in. This can take a minute."); save()
         val store = engine.store; val root = activity.filesDir; val staging = java.io.File(activity.cacheDir, "bring-in")
         fun over(r: Result<BringIn.Told>) {
@@ -5707,19 +5749,26 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 val docs = r.getOrElse { over(Result.failure(it)); return@run }
                 engine.run({ engine.bringIn(got.files, docs.ids) }, urgent = true, name = "engine.bring_in") { l ->
                     val (letters, words) = l.getOrElse { over(Result.failure(it)); return@run }
-                    DocIo.run({ adopt(got.prefs, docs) }) { a -> refreshLibrary(); a.getOrNull()?.let(::startFrom); over(Result.success(BringIn.Told(docs.added, docs.updated, docs.beside, docs.same, letters, words, docs.unreadable))) }
+                    DocIo.run({ val theme = BringIn.rest(got.files, root, store, docs.ids); adopt(got.prefs, docs, got.backup) to theme }) { a ->
+                        a.getOrNull()?.let { (_, theme) -> if (theme) setTheme(prefs.theme); settingsApplied(setOf(Settings.Effect.CLEANUP, Settings.Effect.PALM, Settings.Effect.CACHE, Settings.Effect.LAYOUT), final = true); display() }
+                        refreshLibrary(); a.getOrNull()?.first?.let(::startFrom)
+                        over(Result.success(BringIn.Told(docs.added, docs.updated, docs.beside, docs.same, letters, words, docs.unreadable))) }
                 }
             }
         }
     }
 
     /** The other Hone's opening page and its pins, and how its pages looked where nothing was chosen here. An index of your own stays the opening page. The empty one it took the place of, if it did. */
-    private fun adopt(from: Map<String, Any>, docs: BringIn.Docs): String? {
+    private fun adopt(from: Map<String, Any>, docs: BringIn.Docs, backup: Boolean): String? {
         val sp = prefs.sp
         (from["pinnedDocs"] as? Set<*>)?.mapNotNull { docs.ids[it] }?.let { if (it.isNotEmpty()) prefs.pinned = prefs.pinned + it }
         val e = sp.edit()
-        for (k in BringIn.LOOKS) if (!sp.contains(k)) when (val v = from[k]) {
+        for (k in if (backup) from.keys - BringIn.OWN else BringIn.LOOKS) if (!sp.contains(k)) when (val v = from[k]) {
             is String -> e.putString(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v); is Float -> e.putFloat(k, v); is Boolean -> e.putBoolean(k, v)
+        }
+        if (backup) {
+            (from["machines"] as? String)?.let { got -> e.putString("machines", (sp.getString("machines", "").orEmpty().lines() + got.lines()).filter { it.isNotBlank() }.distinct().joinToString("\n")) }
+            if (prefs.changesDoc == null) docs.ids[from["changesDoc"]]?.let { e.putString("changesDoc", it); (from["changesTold"] as? Int)?.let { n -> e.putInt("changesTold", n) } }
         }
         e.apply()
         val theirs = docs.ids[from["rootDoc"]] ?: return null
