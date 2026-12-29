@@ -2,18 +2,18 @@ package dev.voidfemme.hone.core.apparatus
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /*
- * What the text cursor looks like (voidfemme picked the shapes from the cursor studies, 12/22):
+ * What the text cursor looks like and how it moves (voidfemme picked these from the cursor studies,
+ * 12/22). It folds, turns and swings by itself: it comes up out of its own circle and goes back into
+ * it. No part of it is ever the apparatus's (voidfemme, 12/29).
  *
- *   handwriting: UNDER
- *   typed text:  PLUMB
- *
- * It moves like any plain caret (voidfemme, 12/29). It is there, or it isn't: no part ever folds, turns
- * or grows into another shape, which looked like the apparatus changing into it. A short step along
- * the line is a quick glide, all in one piece.
+ *   handwriting: UNDER, moving as "circle leads"
+ *   typed text:  PLUMB, moving as "one stroke"
  *
  * Next to something tall only the bars lengthen; nothing gets fatter.
  */
@@ -25,6 +25,8 @@ import kotlin.math.min
  */
 data class Shape(val x: Float, val y: Float, val w: Float, val h: Float, val r: Float = 0f) {
     fun moved(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
+    /** Shrunk to [f] of its size and drawn in toward [to]. */
+    fun drawnInto(to: Shape, f: Float) = Shape(lerp(to.x, x, f), lerp(to.y, y, f), w * f, h * f, r)
 }
 
 /**
@@ -37,9 +39,14 @@ data class Shapes(val bar0: Shape, val bar1: Shape, val tri0: Shape, val tri1: S
     inline fun map(f: (Shape) -> Shape) = Shapes(f(bar0), f(bar1), f(tri0), f(tri1), f(dot0), f(dot1))
     fun moved(dx: Float, dy: Float) = map { it.moved(dx, dy) }
 
-    /** The end's half upside down, about ([x], [y]). */
-    fun turnedOver(x: Float, y: Float): Shapes {
-        fun over(q: Shape) = Shape(2 * x - q.x, 2 * y - q.y, q.w, q.h, q.r + PI.toFloat())
+    /** Everything but the circles drawn into its end's circle, [f] of it still out. */
+    fun folded(f: Float) = copy(bar0 = bar0.drawnInto(dot0, f), bar1 = bar1.drawnInto(dot1, f), tri0 = tri0.drawnInto(dot0, f), tri1 = tri1.drawnInto(dot1, f))
+
+    /** The end's half turned over by [turn] (1 = upside down) about ([x], [y]), in one piece, so its triangle and bar never cross. */
+    fun turnedOver(x: Float, y: Float, turn: Float): Shapes {
+        if (turn == 0f) return this
+        val a = PI.toFloat() * turn; val c = cos(a); val s = sin(a)
+        fun over(q: Shape) = Shape(x + (q.x - x) * c - (q.y - y) * s, y + (q.x - x) * s + (q.y - y) * c, q.w, q.h, q.r + a)
         return copy(bar1 = over(bar1), tri1 = over(tri1), dot1 = over(dot1))
     }
 
@@ -89,6 +96,7 @@ enum class CursorLook {
                 Shape(0f, 17 * k, 16 * k, 20 * k, PI.toFloat()), Shape(0f, 19 * k + r, r, 0f))
         }
         override val turnsOver get() = false
+        override val tucks get() = true
     },
 
     /** The triangle on top pointing in, a hairline, and the circle as the weight at the foot. */
@@ -107,6 +115,7 @@ enum class CursorLook {
             return Half(Shape(0f, -s.tall / 2f + 10 * k, 3 * k, max(0f, s.tall - 20 * k)), Shape(0f, -s.tall, 18 * k, 17 * k), Shape(0f, -s.tall - r - 2 * k, r, 0f))
         }
         override val turnsOver get() = true
+        override val tucks get() = false
     };
 
     class Half(val bar: Shape, val tri: Shape, val dot: Shape)
@@ -119,6 +128,11 @@ enum class CursorLook {
     abstract fun half(s: CursorSpot, start: Boolean, reach: Float?, grip: Float): Half
     /** The end's half is the start's turned upside down. */
     abstract val turnsOver: Boolean
+    /** Its bars turn as it forms: the triangle ducks behind the circle while they do. */
+    abstract val tucks: Boolean
+
+    val motion: CursorMotion get() = if (this == UNDER) CursorMotion.CIRCLE_LEADS else CursorMotion.ONE_STROKE
+
     /** The middle of the red circle at one end of a selection, and its radius. */
     fun grip(s: CursorSpot, start: Boolean, least: Float): Pair<Vec2, Float> {
         val d = half(s, start, null, least).dot
@@ -127,63 +141,175 @@ enum class CursorLook {
     }
 }
 
-/** The drawn cursor: told where it should be ([toward]), it is there, or a short glide away. */
-class CursorFigure {
-    enum class State { REST, CARRIED, SELECTION }
+/** Kinds of move, each with its own timing. */
+enum class CursorMove {
+    /** A letter or a word along. */ HOP,
+    /** Another line, or far along this one. */ FAR,
+    /** Coming up out of its circle or folding back into it, coming apart round a selection, joining again, or growing beside a drawing. */ SPLIT,
+}
 
-    /** Where it should be: [shapes] round [at]; [turnAt]: the end's half is upside down about there. */
-    class Goal(val state: State, val at: Vec2, val shapes: Shapes, val look: CursorLook, val spot: CursorSpot, val turnAt: Vec2? = null)
+/** The share of a move's time, from [a] to [b], in which a part does its moving. */
+class Window(val a: Float, val b: Float)
+/** When each part does its moving; [closing]: when the bars go sideways, together or apart, if not while they change length. */
+class PartTimes(val bars: Window, val tri: Window, val dot: Window, val closing: Window = bars)
+
+/** [shape]: when each part changes shape. [travel]: when it goes from place to place. */
+class Timing(val ms: Float, val shape: PartTimes, val travel: PartTimes)
+
+private val WHOLE = Window(0f, 1f)
+private val TOGETHER = PartTimes(WHOLE, WHOLE, WHOLE)
+
+/**
+ * Closing up, the triangle clears the bars before they come in; opening, the bars part first
+ * (voidfemme: the triangle never touches a bar).
+ */
+enum class CursorMotion(private val times: Map<CursorMove, Timing>) {
+    /** The circle goes first and the rest catches up. At rest, the circle dips. */
+    CIRCLE_LEADS(mapOf(
+        CursorMove.HOP to Timing(200f, TOGETHER, PartTimes(Window(.2f, 1f), Window(.2f, 1f), Window(0f, .6f))),
+        CursorMove.FAR to Timing(460f, TOGETHER, PartTimes(Window(.24f, 1f), Window(.24f, 1f), Window(0f, .62f))),
+        // (each part changes shape and place together: an end's shape holds how far off it is)
+        CursorMove.SPLIT to PartTimes(Window(.16f, .84f), Window(.16f, .84f), Window(0f, .6f)).let { Timing(380f, it, it) },
+    )),
+
+    /** Everything at once, fast in, still at the end. At rest, the circle shrinks and comes back. */
+    ONE_STROKE(mapOf(
+        CursorMove.HOP to Timing(110f, TOGETHER, TOGETHER),
+        CursorMove.FAR to Timing(230f, TOGETHER, TOGETHER),
+        CursorMove.SPLIT to Timing(260f, TOGETHER, TOGETHER),
+    ));
+
+    fun timing(m: CursorMove): Timing = times.getValue(m)
+
+    /** The resting cursor [s], [t] ms into its blink; [unit] is one unit of its drawing. */
+    fun resting(s: Shapes, unit: Float, t: Float): Shapes {
+        val wave = (1f - cos(2f * PI.toFloat() * (t % BLINK_MS) / BLINK_MS)) / 2f
+        val d = when (this) {
+            CIRCLE_LEADS -> s.dot0.moved(0f, (if (s.dot0.y > s.bar0.y) -13f else 13f) * unit * wave)
+            ONE_STROKE -> s.dot0.copy(w = s.dot0.w * (1f - .55f * wave))
+        }
+        return s.copy(dot0 = d, dot1 = d)
+    }
+
+    companion object { const val BLINK_MS = 1060f }
+}
+
+/**
+ * The drawn cursor: given each frame where it should be ([toward]), it moves there from wherever
+ * it is now, so anything can interrupt anything.
+ */
+class CursorFigure {
+    enum class State { REST, CARRIED, SELECTION, GONE }
+
+    /** Where it should be: [shapes] round [at]; [turn], [turnAt]: the end's half turns over there. */
+    class Goal(val state: State, val at: Vec2, val shapes: Shapes, val look: CursorLook, val spot: CursorSpot?, val turnAt: Vec2? = null) {
+        val turn: Float get() = if (turnAt != null) 1f else 0f
+        /** What the end's half turns about, from [at]: the middle of its line. */
+        val middle: Vec2 get() = turnAt?.let { it - at } ?: Vec2(0f, -(spot?.tall ?: 0f) / 2f)
+    }
+
+    private class Move(val kind: CursorMove, val motion: CursorMotion, var from: Vec2, val shapes: Shapes, val turn: Float, val middle: Vec2, val tuck: Boolean) {
+        var ms = 0f
+        val timing = motion.timing(kind)
+        val p: Float get() = (ms / timing.ms).coerceIn(0f, 1f)
+    }
 
     private var goal: Goal? = null
-    /** Where it set off from, while it glides. */
-    private var from: Vec2? = null
-    private var ms = 0f
+    private var move: Move? = null
 
     val state: State? get() = goal?.state
     /** Still on its way somewhere. */
-    val moving: Boolean get() = from != null
+    val moving: Boolean get() = move != null
+    /** Apart round a selection, or not yet joined again. */
+    val apart: Boolean get() = goal?.state == State.SELECTION || (move?.kind == CursorMove.SPLIT && (move?.turn ?: 0f) > 0f)
 
-    /** It isn't there any more. */
-    fun clear() { goal = null; from = null }
+    /** It isn't there any more: next time it starts from [Goal]s alone. */
+    fun clear() { goal = null; move = null }
 
     /**
-     * [to] is where it should be now. A letter or a word along the same line it glides; anything else
-     * it does at once. With [along] (the page scrolled, or it's in the hand) it goes along.
+     * [to] is where it should be now. It sets off when that is somewhere new; with [along] (the page
+     * scrolled, or it's in the hand) it goes along instead.
      */
     fun toward(to: Goal, along: Boolean = false) {
-        val was = goal; val here = place()
-        goal = to
-        if (was == null || here == null || was.state != State.REST || to.state != State.REST || was.look != to.look) { from = null; return }
+        val was = goal
+        if (was == null) { goal = to; move = null; return }
+        val m = move
         val d = to.at - was.at
-        if (along) { from = from?.plus(d); return }
-        if (d.length() < .3f) return
-        if (abs(d.y) > to.spot.text * .5f || abs(to.at.x - here.x) > to.spot.text * 2.5f) { from = null; return }
-        from = here; ms = 0f
+        val kind = when {
+            along && to.state == was.state && to.look == was.look -> null
+            to.state != was.state -> if (to.state == State.CARRIED || was.state == State.CARRIED) CursorMove.HOP else CursorMove.SPLIT
+            was.same(to) -> null
+            to.state == State.SELECTION -> CursorMove.HOP
+            abs(d.y) > (to.spot?.text ?: 0f) * .5f || abs(d.x) > (to.spot?.text ?: 0f) * 2.5f -> CursorMove.FAR
+            to.spot?.tall != was.spot?.tall || to.look != was.look -> CursorMove.SPLIT
+            else -> CursorMove.HOP
+        }
+        if (kind == null) {
+            if (along && m != null && d != Vec2.Zero) m.from += d
+        } else {
+            val (s, turn, middle) = raw()
+            val from = m?.let { travelled(it, was, it.timing.travel.dot) } ?: was.at
+            // the ends of an "Under" selection swap places with the triangle: it ducks out of the bars' way
+            val tuck = to.look.tucks && (to.state == State.SELECTION) != (was.state == State.SELECTION)
+            move = Move(kind, to.look.motion, from, s.moved(-from.x, -from.y), turn, middle - from, tuck)
+        }
+        goal = to
     }
+
+    private fun Goal.same(o: Goal) = state == o.state && look == o.look && at.distanceTo(o.at) < .3f &&
+        abs((spot?.text ?: 0f) - (o.spot?.text ?: 0f)) < .1f && abs((spot?.tall ?: 0f) - (o.spot?.tall ?: 0f)) < .1f &&
+        (state != State.SELECTION || (shapes.dot0.near(o.shapes.dot0) && shapes.bar0.near(o.shapes.bar0) && shapes.bar1.near(o.shapes.bar1)))
+    private fun Shape.near(o: Shape) = abs(x - o.x) < .3f && abs(y - o.y) < .3f && abs(h - o.h) < .3f
 
     fun step(ms: Float) {
-        if (from == null) return
-        this.ms += ms
-        if (this.ms >= GLIDE_MS) from = null
+        val m = move
+        if (m == null) return
+        m.ms += ms
+        if (m.p >= 1f) move = null
     }
 
-    private fun place(): Vec2? {
+    /** What to draw now, or null. [blink]: ms into the resting blink, or null to stand still. */
+    fun shown(blink: Float? = null): Shapes? {
         val g = goal ?: return null
-        val left = 1f - (ms / GLIDE_MS).coerceIn(0f, 1f)
-        return from?.lerp(g.at, 1f - left * left * left) ?: g.at
+        if (g.state == State.GONE && move == null) return null
+        val (s, turn, middle) = raw()
+        val whole = s.turnedOver(middle.x, middle.y, turn)
+        return if (blink != null && move == null && g.state == State.REST) g.look.motion.resting(whole, g.spot?.unit ?: 0f, blink) else whole
     }
 
-    /** What to draw now, or null. */
-    fun shown(): Shapes? {
-        val g = goal ?: return null
-        val s = place()!!.let { g.shapes.moved(it.x, it.y) }
-        return g.turnAt?.let { s.turnedOver(it.x, it.y) } ?: s
+    private fun travelled(m: Move, g: Goal, w: Window) = m.from.lerp(g.at, share(m, w))
+    private fun share(m: Move, w: Window) = ease(((m.p - w.a) / (w.b - w.a)).coerceIn(0f, 1f))
+
+    /** Everything before the end's half is turned over, how far over it is, and about where: a point that goes along with it. */
+    private fun raw(): Triple<Shapes, Float, Vec2> {
+        val g = goal!!
+        val m = move ?: return Triple(g.shapes.moved(g.at.x, g.at.y), g.turn, g.at + g.middle)
+        val t = m.timing
+        fun part(a: Shape, b: Shape, shape: Window, travel: Window, half: Boolean, sideways: Window = shape): Shape {
+            val at = travelled(m, g, travel); val k = share(m, shape)
+            // the short way round: a bar looks the same after half a turn
+            val whole = if (half) PI.toFloat() else 2f * PI.toFloat()
+            val r0 = b.r + (a.r - b.r).let { it - whole * Math.round(it / whole) }
+            return Shape(at.x + lerp(a.x, b.x, share(m, sideways)), at.y + lerp(a.y, b.y, k), lerp(a.w, b.w, k), lerp(a.h, b.h, k), lerp(r0, b.r, k))
+        }
+        val a = m.shapes; val b = g.shapes
+        var s = Shapes(
+            part(a.bar0, b.bar0, t.shape.bars, t.travel.bars, true, t.shape.closing), part(a.bar1, b.bar1, t.shape.bars, t.travel.bars, true, t.shape.closing),
+            part(a.tri0, b.tri0, t.shape.tri, t.travel.tri, false), part(a.tri1, b.tri1, t.shape.tri, t.travel.tri, false),
+            part(a.dot0, b.dot0, t.shape.dot, t.travel.dot, false), part(a.dot1, b.dot1, t.shape.dot, t.travel.dot, false),
+        )
+        if (m.tuck) {
+            // toward where its circle would be had it not gone ahead, so the triangle isn't dragged out through a bar after it
+            val f = if (m.p < .5f) 1f - smooth(m.p / .16f) else smooth((m.p - .84f) / .16f)
+            s = s.copy(tri0 = s.tri0.drawnInto(part(a.dot0, b.dot0, t.shape.tri, t.travel.tri, false), f), tri1 = s.tri1.drawnInto(part(a.dot1, b.dot1, t.shape.tri, t.travel.tri, false), f))
+        }
+        val turn = lerp(m.turn, g.turn, smooth(((m.p - t.shape.bars.a) / (t.shape.bars.b - t.shape.bars.a))))
+        return Triple(s, turn, travelled(m, g, t.travel.bars) + m.middle.lerp(g.middle, share(m, t.shape.bars)))
     }
 
     companion object {
-        /** A step along the line, and each half of a blink. */
-        const val GLIDE_MS = 90f
-        const val BLINK_MS = 530L
+        private fun smooth(x: Float): Float { val c = x.coerceIn(0f, 1f); return c * c * (3f - 2f * c) }
+        private fun ease(x: Float): Float { val q = 1f - x; return 1f - q * q * q * q }
 
         fun resting(look: CursorLook, s: CursorSpot) = Goal(State.REST, s.foot, look.at(s), look, s)
         fun carried(look: CursorLook, s: CursorSpot) = s.copy(tall = s.text).let { Goal(State.CARRIED, it.foot, look.carried(it), look, it) }
@@ -200,5 +326,8 @@ class CursorFigure {
             return Goal(State.SELECTION, at.foot, Shapes(a.bar.moved(dx, dy), b.bar, a.tri.moved(dx, dy), b.tri, a.dot.moved(dx, dy), b.dot), look, at,
                 if (look.turnsOver && end != null) Vec2(end.foot.x, end.foot.y - end.tall / 2f) else null)
         }
+
+        /** A selection's ends about to appear, or gone: each drawn into its circle, and that to nothing. */
+        fun gone(from: Goal) = Goal(State.GONE, from.at, from.shapes.folded(0f).let { it.copy(dot0 = it.dot0.copy(w = 0f), dot1 = it.dot1.copy(w = 0f)) }, from.look, from.spot, from.turnAt)
     }
 }

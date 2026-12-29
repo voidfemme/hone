@@ -16,7 +16,7 @@ class GatherKeys(private val page: HonePage, private val changed: () -> Unit) {
         Parts.keys(c, listOf(key("here", "gather them here") { page.gatherLike(false) }, key("on a new page", "gather them on a new page") { page.gatherLike(true) })))
 
     fun keys(): List<BladeKey> = listOf(BladeKey("boxes", part = ::what), BladeKey("pages", part = ::from), BladeKey("order", part = ::order),
-        BladeKey("take off", view = { key("take off", "take the list off") { page.removeGather() } }), BladeKey("done", view = { key("done") { page.openGather = null } }))
+        BladeKey("take off", view = { key("take off", "take the list off") { page.removeGather() } }))
 
     private fun what() = listOf<View>(Parts.keys(c, GatherSpec.What.entries.map { w -> key(w.says, lit = { spec.what == w }) { page.setGather(spec.copy(what = w)) } }))
     private fun order() = listOf<View>(if (spec.from == GatherSpec.From.HERE) Parts.note(c, "There is one page, so nothing to put in order.")

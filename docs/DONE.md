@@ -63,6 +63,10 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Typed letters that vary each time, and the weight of typed words | text, typed words | `TextTest.howTypedWordsAreSet` |
 | Lines stay as written (not in the list: asked for on 29 December): a dot, dash, number or box starts a line, three short lines under one another stay lines, a drawn ↵ starts a paragraph; on or off | the pen; text, list, **lines stay as written** | `WrittenLinesTest` |
 | A margin for marks (asked for on 29 December): any small sign left of a line is that line's mark, writing over it changes it, a box can be ticked; hidden, it takes no room and the marks stand in front of their lines. Not on paper | the pen; page, paper, **margin for marks** | `MarginTest`, `MarginMarksTest` |
+| Tick a box with the pen (asked for on 29 December): a tick or a cross on any to-do's box ticks it, however far the tick runs out of it, with the margin shown or hidden | the pen | `MarginTest.aLargeTickTicksIt`, `MarginMarksTest.whatTicksABox` |
+| A cross in the upper corner of everything that comes out over the page: drawers, the keys by a selection or the cursor, the cards at the foot, the lessons (asked for on 29 December). It puts the thing away and changes nothing | the cross | `CloseTest` |
+| Words go round a drawing on the side where they fit from the left, whichever way the tablet is turned; only when too little room is left there do they go past it (asked for on 29 December) | draw beside words | `GoRoundPageTest`, core `GoRoundTest` |
+| Backspace in an empty text field leaves the page and the field alone (asked for on 29 December) | any text field | `TextTest.backspaceInAnEmptyFieldLeavesThePageAlone` |
 | Gathered lists (not in the list: asked for on 28 December): every open or ticked box in the pages you choose, kept up to date, ticked there and here | hold a to-do, **gather**; tap the list's sentence to change it | `GatherListTest`, core `GatherTest` |
 | The cursor's blade comes only when asked for: tap or hold the cursor. A tap on the page only places it; tap it again, tap elsewhere, write, or go back, and the blade goes | the cursor | `CursorTest.itsKeysComeOnlyWhenItIsTapped` |
 | Return: a new line or paragraph | the cursor's blade: return; Enter | `TextTest.theBladeForTheCursor` |
@@ -165,7 +169,7 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | The page goes back when a hand moved it, stops coasting when the pen comes near, and takes a longer drag just after writing | nothing to do | `StillTest` |
 | The apparatus is never folded out of its tray; a tap on the red dot slides its legs and arrow in | tap the red dot | `OpenTest` |
 | The apparatus and the cursor are separate, everywhere: a text field has the cursor itself, and the apparatus stays as it stands | type in any field; drag the cursor, pull an end of what is selected, tap it for paste | `FieldCursorTest` |
-| The cursor as picked, moving like a plain caret: under the line in handwriting, a plumb line in typed text, longer but no thicker by a drawing; the pen carries it from right on it, and the plumb line's foot sizes the letters | drag it, tap it for its keys | `CursorTest`, `CursorHandTest`, `CursorFigureTest`, `OpenTest` |
+| The cursor as picked, unfolding from its own circle and folding back into it, with no part in the apparatus: under the line in handwriting, a plumb line in typed text, longer but no thicker by a drawing; the pen carries it from right on it, and the plumb line's foot sizes the letters | drag it, tap it for its keys | `CursorTest`, `CursorHandTest`, `CursorFigureTest`, `OpenTest` |
 | Switches show both choices, the current one filled | | `TrialsTest` (picture `trials-drawer`) |
 
 ## Experiments, each with a switch, on to begin with except the tap sign

@@ -2130,11 +2130,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         val holding = next == HeldWords.Next.HOLD
         // small, and in the margin: the mark of a line, whatever it is. What was being written, or marked, is done
-        val marks = !doodle && inMargin(tagged)
+        // (or over a to-do's box, wherever it stands: that ticks it)
+        val over = if (doodle) null else todoUnder(tagged)
+        val marks = !doodle && (over != null || inMargin(tagged))
         val marking = pending.firstOrNull()?.let { it.id in marksFor } == true
-        if (pending.isNotEmpty() && (marks != marking || marks && !sameMark(tagged))) { if (holding) settlePending() else commitPending() }
+        if (pending.isNotEmpty() && (marks != marking || marks && (!sameMark(tagged) || ticks[pending[0].id] != over))) { if (holding) settlePending() else commitPending() }
         if (marks) {
-            if (pending.isEmpty()) marksFor[tagged.id] = lineBeside(tagged)
+            if (pending.isEmpty()) { marksFor[tagged.id] = if (over != null) null else lineBeside(tagged); if (over != null) ticks[tagged.id] = over }
             Perf.input("margin_mark")
             return waits(tagged, more, holding, doodle)
         }
@@ -2199,6 +2201,23 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     private val marksFor = HashMap<Long, Long?>()
 
+    /** Of those marks, the ones made over a to-do's box, and the box's key. */
+    private val ticks = HashMap<Long, String>()
+
+    /**
+     * The to-do box that [s] is made over, or null. A tick starts in the box, turns at its foot and
+     * runs out of it, often further than the box is wide; a cross or a scribble lies mostly in it.
+     */
+    private fun todoUnder(s: InkStroke): String? {
+        if (rewriting != null || practice != null || chapter != null || tableEdit != null || tableAdding != null) return null
+        val b = boxOf(s) ?: return null
+        val flow = touchFlow ?: return null
+        val keys = doc.todos().filter { doc.isEditable(it.box.id) }.flatMapTo(HashSet()) { t -> t.marker.map { it.group.key } }
+        for (g in gathered) if (g.value is Gathering.Spot.Box) keys.add(g.key)
+        return flow.placed.filter { it.key in keys }.sortedBy { kotlin.math.abs(it.box.centerX - b.centerX) + kotlin.math.abs(it.box.centerY - b.centerY) }
+            .firstOrNull { MarginMarks.ticks(s, it.box) }?.key
+    }
+
     /** Whether [s] is small enough, and far enough left, to be a mark in the margin. */
     private fun inMargin(s: InkStroke): Boolean {
         if (!marginShown || rewriting != null || practice != null || chapter != null || tableEdit != null || tableAdding != null || !doc.textWritable()) return false
@@ -2227,6 +2246,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** [ink] goes to the line [at] starts, as its mark or over the one it has; or starts a line. */
     private fun placeMark(ink: List<InkStroke>, at: Long?) {
+        ticks.remove(ink[0].id)?.let { key ->
+            (gathered[key] as? Gathering.Spot.Box)?.let { return tickGathered(it) }
+            if (!toggleTodo(key)) display()
+            return
+        }
         val first = at?.let { id -> (doc.find(id) ?: doc.words.firstOrNull { w -> w.main.any { it.id == id } || w.minor.any { it.id == id } })?.id }?.takeIf { doc.position(it) != null }
         val (p, i) = first?.let { doc.position(it) } ?: (-1 to -1)
         val items = doc.paragraphs.getOrNull(p)?.items

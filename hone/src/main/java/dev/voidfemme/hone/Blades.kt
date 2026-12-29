@@ -46,6 +46,21 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     val cursorOut get() = cursorAsked && page.cursor != null
     fun cursorTapped() { cursorAsked = !cursorAsked; changed() }
     fun cursorLeft() { if (cursorAsked) { cursorAsked = false; changed() } }
+    /** The cross: what the blade is out for is let go, and nothing is done to it. */
+    fun putAway() {
+        when (blade.kind) {
+            null -> return
+            Kind.REWRITE -> page.cancelRewrite()
+            Kind.WIDTH, Kind.SPEED, Kind.MACHINE, Kind.SHELF -> askedNoMore()
+            Kind.LINES -> page.endTableEdit()
+            Kind.CONTROL -> page.selectedControl = null
+            Kind.GATHER -> page.openGather = null
+            Kind.READ, Kind.KEPT -> page.readKey = null
+            Kind.CURSOR, Kind.CELL -> cursorAsked = false
+            else -> page.selection = emptySet()
+        }
+        changed()
+    }
     /** Where the words being rewritten are, in the document's px. */
     private var rewriteAt = RectF()
 
@@ -239,15 +254,14 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private var field: FieldRow? = null
     private fun typed(name: String, get: () -> String, set: (String) -> String?) = BladeKey("", view = {
         FieldRow(c, name, get, { v -> set(v).also { if (it != null) page.host.say(it) } }).also { it.minWidth = Parts.px(c, 104f); it.setPadding(Parts.px(c, 12f), 0, 0, 0); field = it } })
-    private fun close() = key("done") { askedNoMore() }
     private fun widthKeys(): List<BladeKey> = listOf(typed("calipers' width", { page.caliperWidth() }, ::setWidth)) +
-        LengthUnit.entries.map { u -> val n = u.label; key(n, "read in $n", { page.caliperUnit == u }) { page.caliperUnit = u } } + close()
+        LengthUnit.entries.map { u -> val n = u.label; key(n, "read in $n", { page.caliperUnit == u }) { page.caliperUnit = u } }
     private fun setWidth(v: String) = if (page.setCaliperWidth(v)) null else "A width is a number, with px, mm, cm or in after it."
 
     private fun speedKeys(): List<BladeKey> {
         fun put(v: String) = pivot?.let { if (page.setSpeed(it, v)) null else "A speed is a number or a fraction from 1/100 to 100, with a minus to turn the other way." }
         return listOf(typed("this pivot's speed", { pivot?.let { (if (it.reverse) "-" else "+") + it.speed.label }.orEmpty() }, ::put)) +
-            listOf("1", "2", "3", "1/2", "2/3").map { v -> key(v, "speed $v") { put(v) } } + key("other way", "turn the other way") { pivot?.let { put((if (it.reverse) "+" else "-") + it.speed.label) } } + close()
+            listOf("1", "2", "3", "1/2", "2/3").map { v -> key(v, "speed $v") { put(v) } } + key("other way", "turn the other way") { pivot?.let { put((if (it.reverse) "+" else "-") + it.speed.label) } }
     }
 
     // ---------------------------------------------------------------- the cursor

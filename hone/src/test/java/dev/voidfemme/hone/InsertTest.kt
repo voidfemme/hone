@@ -184,7 +184,7 @@ class InsertTest : Drawers() {
         val r1 = android.graphics.RectF(page.controlRect(id)!!); assertEquals(r0.left + 90 * d, r1.left, 3f); assertEquals(r0.top + 60 * d, r1.top, 3f)
         val (hx, hy) = onPage(r1.right + 8 * d, r1.centerY()); finger().down(hx to hy).to(hx + 50 * d to hy).up(); idle(300)
         assertEquals(r1.width() + 50 * d, page.controlRect(id)!!.width(), 3f)
-        press("done"); idle(300); assertNull(page.selectedControl)
+        press("close"); idle(300); assertNull(page.selectedControl)
         // used where it stands; held, it is worked on again
         val r = page.controlRect(id)!!; val name = (it().bind as Binding.PageValue).name
         val slid = onPage(r.left + r.width() * 0.8f, r.top + 35 * d)
@@ -240,6 +240,6 @@ class InsertTest : Drawers() {
         page.setNight(true); given("alpha beta"); select("alpha"); press("link"); idle(400); picture("sideways-link")
         screen.get().onBackPressedDispatcher.onBackPressed(); idle(200)
         press("insert"); idle(200); press("control"); idle(200); picture("sideways-insert"); press("new choice"); idle(400); picture("sideways-control")
-        press("done"); pull("insert", 5); idle(300); picture("sideways-large")
+        press("close"); pull("insert", 5); idle(300); picture("sideways-large")
     }
 }

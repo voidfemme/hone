@@ -69,6 +69,22 @@ class MarginTest : Drawers() {
         assertTrue(page.document.todos().single().checked); assertEquals("[☐] w", shape())
     }
 
+    /** A tick as a hand makes it: down into the box, and far up out of it (voidfemme, 12/29). */
+    private fun tick(b: android.graphics.RectF, far: Float) { val h = b.height() / x; val l = b.left / x; val t = b.top / x; line(l + 0.15f * h to t + 0.45f * h, l + 0.4f * h to t + 0.9f * h, l + (0.4f + 0.75f * far) * h to t + (0.9f - far) * h) }
+    @Test fun aLargeTickTicksIt() {
+        box(2f, 6f); word(6f, 6f); word(11f, 6f); settle(); assertFalse(page.document.todos().single().checked); val shape = shape()
+        for ((n, far) in listOf(1f, 1.5f, 1.9f).withIndex()) { tick(shown(0), far); settle(); if (n == 0) picture("margin-ticked"); assertEquals("$far", n % 2 == 0, page.document.todos().single().checked); assertEquals(shape, shape()); assertEquals(0, figures.size) }
+        // a cross is one mark, though it is two lines
+        val c = shown(0); page.undoLast(); idle(300); assertFalse(page.document.todos().single().checked); cross(c.left / x + 0.1f, c.bottom / x - 0.2f); settle(); assertTrue(page.document.todos().single().checked); assertEquals(shape, shape())
+    }
+    @Test fun withTheMarginHiddenOrOnPaperATickStillTicks() {
+        box(2f, 6f); word(6f, 6f); settle(); page.set("marks-margin", "off"); idle(500); val shape = shape()
+        tick(shown(0), 1.6f); settle(); assertTrue(page.document.todos().single().checked); assertEquals(shape, shape())
+        page.setPaper(PageSetup()); idle(500); tick(shown(0), 1.6f); settle(); assertFalse(page.document.todos().single().checked); assertEquals(shape, shape())
+        // the words beside it are still only written
+        word(shown(1).right / x + 1.5f, shown(1).bottom / x); settle(); assertFalse(page.document.todos().single().checked); assertEquals(3, words.size)
+    }
+
     @Test fun hiddenItTakesNoRoomAndKeepsEveryMark() {
         page.set("marks-margin", "off"); word(6f, 6f); settle(); val bare = shown(0).left; clear()
         page.set("marks-margin", "on"); idle(300)

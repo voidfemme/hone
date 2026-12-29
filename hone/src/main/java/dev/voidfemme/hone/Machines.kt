@@ -191,13 +191,11 @@ class MachineKeys(private val page: HonePage, private val tick: () -> Unit, priv
         out += key("open", "open it into its pivots") {
             Folding.open(page.pivots.chain, p); done(); page.pivots.wake(); page.trials.note(); page.host.say("Opened. Hold its last tip on its first dot to fold it again.") }
         out += key("keep", "keep it on the rail", { p.machine?.let { made.onShelf(it) } == true }) { p.machine?.let { made.store(it); page.host.say("${it.name} is on the rail, beside the plain pivot.") } }
-        out += key("done") { done() }
         return out
     }
 
     fun shelf(): List<BladeKey> = listOf(
         name("its name", { made.shelf.firstOrNull()?.name.orEmpty() }) { n -> made.shelf.firstOrNull()?.let { made.rename(it, n) } },
         BladeKey("all", part = { listOf(Parts.note(c, "The one lit is on the rail to pull out."), Parts.keys(c, made.shelf.map { m -> WordKey(c, m.name, "pull out ${m.name}", { made.shelf.firstOrNull() == m }) { made.bringFront(m); changed() } })) }),
-        BladeKey("take away", view = { Sure(c, "take away", "take it off the rail") { made.shelf.firstOrNull()?.let { made.takeAway(it) }; if (made.shelf.isEmpty()) done(); changed() } }),
-        key("done") { done() })
+        BladeKey("take away", view = { Sure(c, "take away", "take it off the rail") { made.shelf.firstOrNull()?.let { made.takeAway(it) }; if (made.shelf.isEmpty()) done(); changed() } }))
 }

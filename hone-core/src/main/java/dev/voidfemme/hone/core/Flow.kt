@@ -329,8 +329,16 @@ object Flow {
 
     private data class Item5(val strokes: List<InkStroke>, val box: Box, val baseY: Double, val k: Double, val key: String)
 
-    /** A drawing floated to one side, taking up room that lines beside it go around. */
-    private class Floater(val minX: Double, val maxX: Double, val minY: Double, val maxY: Double, val left: Boolean)
+    /** A drawing floated to one side, taking up room that lines beside it go around. One placed freely has no side: see [LEAST]. */
+    private class Floater(val minX: Double, val maxX: Double, val minY: Double, val maxY: Double, val left: Boolean = false)
+
+    /**
+     * The least room, in letters, that a paragraph too long for one line there takes beside a drawing.
+     * Writing starts from the left, so it keeps to the left of a drawing that leaves it this much, or
+     * all it needs; else it goes to the next room along. The page's width has no part in it: turning
+     * the tablet must not send words to the drawing's other side (voidfemme, 12/29).
+     */
+    private const val LEAST = 8.0
 
     /**
      * Lays [blocks] out at [settings]. [shown] holds the strokes as currently drawn
@@ -383,18 +391,26 @@ object Flow {
         val floats = ArrayList<Floater>()
         /** Free blocks that wrap text: always in the way, wherever the flow has got to. */
         val fixed = ArrayList<Floater>()
-        for (o in obstacles) fixed.add(Floater(o.minX - 0.3 * X, o.maxX + 0.3 * X, o.minY - 0.3 * X, o.maxY + 0.3 * X, o.centerX < (left + right) / 2))
+        fun goRound(b: Box) = fixed.add(Floater(b.minX - 0.3 * X, b.maxX + 0.3 * X, b.minY - 0.3 * X, b.maxY + 0.3 * X))
+        for (o in obstacles) goRound(o)
         var line = 0
         var first = true
         val lineBaselines = ArrayList<Double>()
         var lastBandBottom = -Double.MAX_VALUE
 
-        /** The room a line has between [top] and [bottom], once floats beside it take theirs. */
-        fun room(top: Double, bottom: Double): Pair<Double, Double> {
+        /** The room a line has between [top] and [bottom], once what is beside it takes its own. [need]: how wide its whole paragraph is on one line. */
+        fun room(top: Double, bottom: Double, need: () -> Double): Pair<Double, Double> {
             var l = left
             var r = right
-            for (f in floats + fixed) if (f.maxY > top && f.minY < bottom) { if (f.left) l = maxOf(l, f.maxX + floatGap) else r = minOf(r, f.minX - floatGap) }
-            return l to r
+            for (f in floats) if (f.maxY > top && f.minY < bottom) { if (f.left) l = maxOf(l, f.maxX + floatGap) else r = minOf(r, f.minX - floatGap) }
+            val beside = fixed.filter { it.maxY > top && it.minY < bottom && it.maxX + floatGap > l && it.minX - floatGap < r }
+            if (beside.isEmpty()) return l to r
+            // the rooms between them, from the left
+            val rooms = ArrayList<Pair<Double, Double>>()
+            var at = l
+            for (f in beside.sortedBy { it.minX }) { if (f.minX - floatGap > at) rooms.add(at to f.minX - floatGap); at = maxOf(at, f.maxX + floatGap) }
+            if (at < r) rooms.add(at to r)
+            return rooms.firstOrNull { (a, b) -> b - a >= LEAST * X || b - a >= need() } ?: rooms.maxByOrNull { (a, b) -> b - a } ?: (l to l)
         }
 
         fun placeStrokes(strokes: List<InkStroke>, k: Double, fromX: Double, fromY: Double, toX: Double, toY: Double, key: String, lineNo: Int, srcBox: Box? = null,
@@ -607,7 +623,7 @@ object Flow {
                 // a table floating like a text box: it keeps its corner, and the lines beside it make room
                 val r = placeTable(fb.table, Box(sheetLeft + fb.x * X, top + fb.y * X, sheetLeft + fb.x * X + maxOf(fb.width * X, 3 * X), 0.0)) ?: continue
                 boxRects[fb.id] = r.copy(minY = r.minY - scroll, maxY = r.maxY - scroll)
-                if (fb.wrapText) fixed.add(Floater(r.minX - 0.3 * X, r.maxX + 0.3 * X, r.minY - 0.3 * X, r.maxY + 0.3 * X, r.centerX < (left + right) / 2))
+                if (fb.wrapText) goRound(r)
                 continue
             }
             val bx = sheetLeft + fb.x * X
@@ -638,7 +654,7 @@ object Flow {
             }
             val r = rects.reduceOrNull { a, b -> a.union(b) } ?: continue
             boxRects[fb.id] = r.copy(minY = r.minY - scroll, maxY = r.maxY - scroll)
-            if (fb.wrapText) fixed.add(Floater(r.minX - 0.3 * X, r.maxX + 0.3 * X, r.minY - 0.3 * X, r.maxY + 0.3 * X, r.centerX < (left + right) / 2))
+            if (fb.wrapText) goRound(r)
         }
 
         // a heading's band goes on under a drawing that lies past the margin (on paper, the sheet ends it)
@@ -721,6 +737,31 @@ object Flow {
             close()
         }
 
+        // how wide each paragraph is on one line; a list's items all count as its widest, so that a drawing doesn't part them
+        val needs = HashMap<Int, Double>()
+        fun boostOf(b: FlowBlock.Paragraph): Pair<Double, Double> {
+            if (b.heading == 0) return 1.0 to 1.0
+            val size = b.items.filterIsInstance<FlowItem.Word>().map { natural(it) }.sorted().let { if (it.isEmpty()) 1.0 else it[it.size / 2] }
+            return size to maxOf(1.0, Look.headingScale(b.heading) / maxOf(size, 1e-6))
+        }
+        fun ownNeed(i: Int, b: FlowBlock.Paragraph): Double {
+            val inMargin = settings.strip > 0 && (b.listItem || b.hanging) && b.indent == 0 && !b.quote
+            val boost = boostOf(b).second
+            val items = if (b.listItem) b.items.drop(b.markerItems) else b.items
+            val words = items.filterNot { it is FlowItem.Figure && it.wrap != Wrap.INLINE }.mapNotNull { widthOf(it, i) }
+            val start = b.indent.coerceIn(0, 8) * Deco.TAB_STOP * X + (if (b.quote) 2.4 * X else 0.0) +
+                (if (b.listItem || b.hanging) { if (inMargin) 0.0 else (listHang[i] ?: 2.2 * X) + gap } else if (b.heading == 0 && !b.quote) settings.indent * X else 0.0)
+            return start + words.sumOf { cells(it * boost) } + maxOf(0, words.size - 1) * gap + cell + 0.1 * X
+        }
+        fun needOf(i: Int): Double = needs[i] ?: run {
+            fun listed(k: Int) = (blocks.getOrNull(k) as? FlowBlock.Paragraph)?.let { it.listItem || it.hanging } == true
+            var a = i; var z = i
+            if (listed(i)) { while (listed(a - 1)) a--; while (listed(z + 1)) z++ }
+            val most = (a..z).maxOf { ownNeed(it, blocks[it] as FlowBlock.Paragraph) }
+            for (k in a..z) needs[k] = most
+            most
+        }
+
         for ((blockNo, block) in blocks.withIndex()) {
             when (block) {
                 is FlowBlock.Figure -> placeBlock(block.strokes, block.wrap, block.scale, block.blankLines)
@@ -732,10 +773,7 @@ object Flow {
                     val heading = block.heading
                     // a heading comes out at least [Look.headingScale] times the usual letter size;
                     // one you already wrote big (or made larger) stays as it is
-                    val natural = if (heading == 0) 1.0 else block.items.filterIsInstance<FlowItem.Word>().map { w ->
-                        natural(w)
-                    }.sorted().let { if (it.isEmpty()) 1.0 else it[it.size / 2] }
-                    val boost = if (heading == 0) 1.0 else maxOf(1.0, Look.headingScale(heading) / maxOf(natural, 1e-6))
+                    val (natural, boost) = boostOf(block)
                     val hs = if (heading == 0) 1.0 else natural * boost
                     // how big the writing of a to-do is (its marker's drawn to match)
                     val todoScale = todoScales[blockNo] ?: 1.0
@@ -744,7 +782,7 @@ object Flow {
                     var row = ArrayList<Item>()
                     // a block quote sits in from both sides, beside a rule
                     val inset = if (block.quote) 1.6 * X else 0.0
-                    fun roomIn(top: Double, bottom: Double) = room(top, bottom).let { (l, r) -> (l + inset) to (r - inset / 2) }
+                    fun roomIn(top: Double, bottom: Double) = room(top, bottom) { needOf(blockNo) }.let { (l, r) -> (l + inset) to (r - inset / 2) }
                     var bounds = roomIn(baseline - 2.2 * X, baseline + 1.2 * X)
                     // list items: no first-line indent; every line after the marker hangs past it,
                     // as far as the list's widest marker

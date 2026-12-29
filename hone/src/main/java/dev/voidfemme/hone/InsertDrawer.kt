@@ -153,8 +153,7 @@ class ControlKeys(private val page: HonePage, private val changed: () -> Unit) {
         BladeKey("name", part = { listOf(FieldRow(c, "control's name", { id?.let { page.control(it)?.title() } ?: "" }, { v -> id?.let { page.nameControl(it, v) }; changed(); null })) }),
         BladeKey("sets", part = ::sets), BladeKey("kind", part = ::kind),
         BladeKey("layer", part = { listOf(Parts.keys(c, page.document.layers.reversed().map { l -> key(l.name, "to layer: ${l.name}", { id?.let { page.control(it) }?.let { page.document.layerOfControl(it) } == l.id }) { id?.let { page.setControlLayer(it, l.id) } }.exactly() })) }),
-        BladeKey("delete", view = { key("delete", "delete the control") { id?.let { page.deleteControl(it) }; page.selectedControl = null } }),
-        BladeKey("done", view = { key("done") { page.selectedControl = null } }))
+        BladeKey("delete", view = { key("delete", "delete the control") { id?.let { page.deleteControl(it) }; page.selectedControl = null } }))
 
     private fun bound() = id?.let { page.control(it)?.bind }
     private fun sets(): List<View> {
@@ -271,6 +270,7 @@ class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private v
 class WriteLarge(context: Context, private val page: HonePage, changed: () -> Unit) : Low(context, changed) {
     private var pad: Pad? = null
 
+    override val closes = "close, and leave this out"
     override fun make(card: LinearLayout) {
         val pad = Pad(context, page.settings, LETTER); this.pad = pad
         card.addView(Parts.keys(context, listOf(WordKey(context, "put it in", "put it in the page") { putIn() }, WordKey(context, "take back", "take the last stroke back") { pad.back() },

@@ -91,6 +91,20 @@ class TextTest : Drawers() {
         blade("set in: serif"); wait("the serif") { words[0].main[0].tags[dev.voidfemme.hone.core.Tags.FONT] == "serif" }
     }
 
+    /** Backspace held until nothing is left, and past that (voidfemme, 12/29). */
+    @Test fun backspaceInAnEmptyFieldLeavesThePageAlone() {
+        fun down(code: Int, meta: Int = 0) { for (a in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) page.activity.dispatchKeyEvent(KeyEvent(0, 0, a, code, 0, meta)); idle(32) }
+        given("alpha beta gamma"); choose("beta"); blade("word"); val f = key("what it says") as FieldRow; tap(at(f)); idle(300); assertTrue(f.isFocused); f.setSelection(f.text.length)
+        repeat(9) { down(KeyEvent.KEYCODE_DEL) }; down(KeyEvent.KEYCODE_FORWARD_DEL); assertEquals("", f.text.toString()); down(KeyEvent.KEYCODE_X, KeyEvent.META_CTRL_ON); f.setText("")
+        assertEquals("alpha beta gamma", said()); assertEquals(1, page.selection.size); assertTrue("still open", find("what it says") === f && f.isFocused); picture("blade-word-empty")
+        // and by the keyboard on the screen, which sends the key itself when there is nothing before the cursor
+        val c = f.onCreateInputConnection(EditorInfo())!!; repeat(3) { c.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)); c.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)) }; idle(200)
+        assertEquals("alpha beta gamma", said()); assertTrue(f.isFocused)
+        f.setText("better"); f.onEditorAction(EditorInfo.IME_ACTION_DONE); wait("the change") { said() == "alpha better gamma" }
+        // with no field, the key deletes what is selected, as before
+        idle(300); page.selection = emptySet(); idle(300); choose("gamma"); down(KeyEvent.KEYCODE_DEL); assertEquals("alpha better", said())
+    }
+
     @Test fun writtenAgainByHand() {
         given("alpha beta gamma"); choose("beta"); val id = words[1].id
         blade("word"); blade("write it again by hand"); assertNotNull(page.rewriting); picture("blade-rewrite")

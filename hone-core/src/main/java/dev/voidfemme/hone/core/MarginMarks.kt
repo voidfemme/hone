@@ -31,6 +31,23 @@ object MarginMarks {
         else -> WrittenLines.mark(ink[0], xh)
     }, null, 1.0, confirmed = true)
 
+    /**
+     * Whether [s] is made over a to-do's [box], as shown: a tick, which turns at its lowest point in the box
+     * and may run well out of it, or one line of a cross or a scribble, mostly in it.
+     */
+    fun ticks(s: InkStroke, box: Box): Boolean {
+        val ps = even(s); val b = Box.of(ps) ?: return false
+        val side = box.height
+        if (side <= 0 || b.height > 3 * side || b.width > 3.5 * side) return false
+        val near = box.expand(0.2 * side)
+        val inside = ps.count { it.x in near.minX..near.maxX && it.y in near.minY..near.maxY } / ps.size.toDouble()
+        if (inside >= 0.6) return maxOf(b.width, b.height) >= 0.35 * side
+        val turn = ps.indices.maxBy { ps[it].y }; val foot = ps[turn]
+        // down into the box, then up and away to the right, further than it came
+        return inside >= 0.2 && foot.x in near.minX..near.maxX && foot.y in near.minY..near.maxY + 0.2 * side &&
+            ps[0].x < foot.x + 0.2 * side && ps[0].y < foot.y - 0.1 * side && ps.last().x > foot.x + 0.3 * side && ps.last().y < foot.y - 0.5 * side
+    }
+
     /** Four sides, and all four corners. */
     private fun box(ink: List<InkStroke>): Boolean {
         val ps = ink.flatMap { even(it) }

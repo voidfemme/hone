@@ -144,7 +144,7 @@ class ToolsTest : Drawers() {
         assertNotNull(find("calipers' width")); picture("blade-width")
         (key("calipers' width") as EditText).let { it.requestFocus(); it.setText("6"); it.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE) }; idle(600)
         assertTrue(page.caliperWidth(), page.caliperWidth().endsWith(" mm") && page.caliperWidth() != "50 mm")
-        press("read in cm"); press("done"); idle(300); assertNull(find("calipers' width"))
+        press("read in cm"); press("close"); idle(300); assertNull(find("calipers' width"))
     }
 
     @Test fun aPivotsSpeedIsTyped() {
@@ -160,7 +160,7 @@ class ToolsTest : Drawers() {
         val way = b.reverse; press("turn the other way"); assertEquals(!way, b.reverse)
         (key("this pivot's speed") as EditText).let { it.requestFocus(); it.setText("-5/3"); it.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE) }; idle(200)
         assertEquals("5/3", b.speed.label); assertTrue(b.reverse)
-        press("done"); idle(300); assertNull(find("speed 3"))
+        press("close"); idle(300); assertNull(find("speed 3"))
         press("tools"); idle(200); press("width"); idle(200); pressIn("put all pivots back"); assertTrue(chain.pivots.isEmpty())
     }
 
@@ -255,7 +255,7 @@ class ToolsTest : Drawers() {
 
     @Test fun joinedAndSplit() {
         val a = drawing(300f, 300f); val b = drawing(460f, 300f)
-        choose(a, b); press("more"); idle(100); press("join the drawings into one"); idle(300)
+        choose(a, b); picture("blade-drawings"); press("more"); idle(100); press("join the drawings into one"); idle(300)
         assertEquals(1, figures.size); assertEquals(1, page.selection.size)
         press("more"); idle(100); if (find("split into its drawings") == null) press("more"); idle(100)
         press("split into its drawings"); idle(300); assertEquals(2, figures.size)

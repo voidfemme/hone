@@ -15,6 +15,7 @@ import android.view.ViewTreeObserver
 import android.widget.Magnifier
 import dev.voidfemme.hone.core.apparatus.CursorFigure
 import dev.voidfemme.hone.core.apparatus.CursorLook
+import dev.voidfemme.hone.core.apparatus.CursorMotion
 import dev.voidfemme.hone.core.apparatus.CursorSpot
 import dev.voidfemme.hone.core.apparatus.Shapes
 import dev.voidfemme.hone.core.apparatus.Vec2
@@ -24,9 +25,8 @@ import kotlin.math.hypot
 /**
  * The cursor. It is its own object: the apparatus is only ever an instrument, and never becomes this.
  * One stands in the page's writing ([PageSpot]), and one in whichever text field is being typed in ([FieldSpot]).
- * [CursorFigure] says how it looks and moves. The shapes are the ones picked in the cursor studies: under the line in
- * handwriting; a plumb line in typed text, that beside a drawing only grows longer; a half at each end of a selection.
- * It moves like a plain caret, so nothing about it looks like the apparatus changing.
+ * [CursorFigure] says how it looks and moves, as picked in the cursor studies: under the line in handwriting, where the
+ * circle leads; a plumb line in typed text, over in one stroke, that beside a drawing only grows longer. Round a selection it comes apart.
  */
 @SuppressLint("ViewConstructor")
 class LooseCursor(context: Context, private val settings: Prefs, private val spot: Spot) : View(context) {
@@ -91,7 +91,7 @@ class LooseCursor(context: Context, private val settings: Prefs, private val spo
 
     private var going = false
     /** Every frame while it is on its way somewhere, and only then. */
-    private val tick = object : Runnable { override fun run() { going = false; move(); invalidate(); if (figure.moving) go() } }
+    private val tick = object : Runnable { override fun run() { going = false; move(); invalidate(); if (figure.moving || figure.state == CursorFigure.State.GONE) go() } }
     private fun go() { if (!going && isAttachedToWindow) { going = true; postOnAnimation(tick) } }
 
     /** A line of text (px) as a place for the cursor (dp), no smaller than the smallest cursor. */
@@ -101,6 +101,7 @@ class LooseCursor(context: Context, private val settings: Prefs, private val spo
         return CursorSpot(Vec2(r.left / d, r.bottom / d + (if (look == CursorLook.UNDER) 0f else (h - text) / 2f)), h, maxOf(h, tall / d))
     }
 
+    private var last: CursorFigure.Goal? = null
     private var steppedAt = 0L
     /** Tells the figure where to be, and moves it on. */
     private fun move() {
@@ -113,7 +114,13 @@ class LooseCursor(context: Context, private val settings: Prefs, private val spo
             held == Hold.WHOLE && moved && !stretching -> CursorFigure.carried(look, spotOf(RectF(l.box).apply { offsetTo(finger.x, finger.y - height() / 2) }))
             else -> CursorFigure.resting(look, spotOf(l.box, l.tall))
         }
-        if (to != null) figure.toward(to, along || stretching || held == Hold.WHOLE && moved) else figure.clear()
+        if (to != null) {
+            // out of nothing, and back into it
+            if (figure.state == null) figure.toward(CursorFigure.gone(to))
+            figure.toward(to, along || stretching || held == Hold.WHOLE && moved); last = to
+        } else if (figure.state != null) {
+            if (figure.state != CursorFigure.State.GONE) last?.let { figure.toward(CursorFigure.gone(it)) } else if (!figure.moving) figure.clear()
+        }
         along = false
         figure.step(ms)
         steppedAt = if (figure.moving) now else 0L
@@ -124,21 +131,19 @@ class LooseCursor(context: Context, private val settings: Prefs, private val spo
 
     private var movedAt = 0L
     private var cameAt = 0L
-    /** Whether it is in the dark half of its blink: it stands still for a moment first, and again for good once left alone for a long while. */
-    private fun dark(): Boolean {
-        if (!settings.cursorBlink || held != null || figure.moving || figure.state != CursorFigure.State.REST) return false
+    /** How far into its blink it is, ms: still for a moment, then blinking, then still again once left alone for a long while (null). */
+    private fun blink(): Float? {
+        if (!settings.cursorBlink || held != null || figure.moving || figure.state != CursorFigure.State.REST) return null
         val idle = SystemClock.uptimeMillis() - movedAt - BLINK_AFTER
-        if (idle >= BLINKS * 2 * CursorFigure.BLINK_MS) return false
-        if (idle < 0) { postInvalidateDelayed(-idle); return false }
-        postInvalidateDelayed(CursorFigure.BLINK_MS - idle % CursorFigure.BLINK_MS)
-        return idle / CursorFigure.BLINK_MS % 2 == 0L
+        if (idle >= BLINKS * CursorMotion.BLINK_MS) return null
+        if (idle < 0) { postInvalidateDelayed(-idle); return null }
+        postInvalidateOnAnimation(); return idle.toFloat()
     }
 
     private fun polygon(c: Canvas, p: List<Vec2>, with: Paint) { path.rewind(); p.forEachIndexed { i, q -> if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }; path.close(); c.drawPath(path, with) }
 
     override fun onDraw(c: Canvas) {
-        val s = figure.shown() ?: return
-        if (dark()) return
+        val s = figure.shown(blink()) ?: return
         val black = listOf(s.bar0, s.bar1).filter { it.w > 0.05f && it.h > 0.05f }.map { Shapes.barCorners(it) } + listOf(s.tri0, s.tri1).filter { it.w > 0.05f && it.h > 0.05f }.map { Shapes.triangleCorners(it) }
         val dots = listOf(s.dot0, s.dot1).distinct().filter { it.w > 0.05f }
         body.color = Ui.theme.text or (0xff shl 24); red.color = Ui.theme.signal; rim.color = Ui.theme.page or (0xff shl 24)
