@@ -43,7 +43,7 @@ class PalettesPageTest : Keeping() {
     }
 
     @Test fun namesThatWereChanged() {
-        picker(); for ((c, n) in listOf("#006383" to "Courtesan Silk", "#850e04" to "Dark Red")) { typeInto("another colour", c); named(s = n) }
+        picker(); for ((c, n) in listOf("#006383" to "Harlot Silk", "#850e04" to "Dark Red")) { typeInto("another colour", c); named(s = n) }
     }
 
     @Test fun aNameHalfTypedStaysWithItsColour() {
