@@ -61,6 +61,15 @@ class PenFirstTest {
         d.pen.up(); d.pass(1); assertEquals(listOf("a", "b"), did)
     }
 
+    @Test fun laterIsNeverAtOnce() {
+        val d = Desk(); val did = ArrayList<String>()
+        d.pen.later { did += "a" }; assertEquals(0, did.size); d.pen.run { did += "b" }; assertEquals("nor does what follows overtake it", 0, did.size)
+        d.pass(1); assertEquals(listOf("a", "b"), did)
+        // asked for at the lift, before the line: it comes after
+        d.pen.down(); d.pen.before { d.pen.later { did += "words" } }; d.pen.up(); did += "line"
+        d.pass(1); assertEquals(listOf("a", "b", "line", "words"), did)
+    }
+
     @Test fun aPenLyingStillHoldsNothingUp() {
         val d = Desk(); var did = 0
         d.pen.down(); d.pen.run { did++ }; d.pen.before { did++ }

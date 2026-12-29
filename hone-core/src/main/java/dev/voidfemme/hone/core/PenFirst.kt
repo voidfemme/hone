@@ -44,7 +44,11 @@ class PenFirst(private val now: () -> Long, private val post: (Long, () -> Unit)
      * With a [key], it takes the place of what waits under the same one.
      */
     fun run(key: Any? = null, go: () -> Unit) {
-        if (!busy && queue.isEmpty()) return go()
+        if (!busy && queue.isEmpty()) go() else later(key, go)
+    }
+
+    /** As [run], but never at once: from the next turn on, also with the pen away. */
+    fun later(key: Any? = null, go: () -> Unit) {
         if (key != null) queue.removeAll { it.key == key }
         queue.addLast(Work(key, go))
         if (busy) watch() else next()

@@ -445,7 +445,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
     private val cleanTask = Pause(false) { requestClean() }
     private val readTask = Pause(false) { requestRead(manual = false) }
-    private val commitTask = Pause(true) { commitPending(); layOutAtLift() }
+    private val commitTask = Pause(true) {
+        // the pen came back before the pause was over: the words kept on screen are still being written on
+        if (penLifting && held.isNotEmpty()) restartHoldPause() else { commitPending(); layOutAtLift() }
+    }
     private val settleTask = Pause(true) { settlePending(); layOutAtLift() }
     private val prefs = Prefs(activity)
     private val engine: Engine
@@ -2424,12 +2427,18 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (special || hold <= 0) return commitPending()
         pending.clear()
         held.add(piece)
-        while (held.size > hold) {
+        // as the pen lifts only what the new line is sorted by is done; the words that go in follow it
+        if (penLifting) penFirst.later(OLDEST) { putInOldest(); drawPending() } else putInOldest()
+        drawPending()
+        restartHoldPause()
+    }
+
+    /** More words wait than are kept on screen: the first of them go in. */
+    private fun putInOldest() {
+        while (held.size > prefs.holdWords) {
             val oldest = held.removeAt(0)
             Perf.span("commit") { span -> span?.put("strokes", oldest.size)?.put("held", held.size); commitNow(oldest) }
         }
-        drawPending()
-        restartHoldPause()
     }
 
     /** Everything held on screen goes in after a longer pause (any other action puts it in sooner). */
@@ -6221,6 +6230,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     companion object {
         /** [display], waiting for the pen: once is enough. */
         private const val DISPLAY = "display"
+        /** [putInOldest], after the pen's line. */
+        private const val OLDEST = "oldest"
         /** Copied ink: kept while the app runs, so it pastes into any of your documents. */
         private var inkClip: InkClip? = null
         /** A deleted document is kept this long. */
