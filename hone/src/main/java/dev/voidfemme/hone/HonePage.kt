@@ -33,7 +33,10 @@ import dev.voidfemme.hone.core.DocTable
 import dev.voidfemme.hone.core.DocTags
 import dev.voidfemme.hone.core.DocWord
 import dev.voidfemme.hone.core.DocWrite
+import dev.voidfemme.hone.core.FigurePlace
 import dev.voidfemme.hone.core.Flow
+import dev.voidfemme.hone.core.Pose
+import dev.voidfemme.hone.core.liveFigures
 import dev.voidfemme.hone.core.FlowCache
 import dev.voidfemme.hone.core.FlowResult
 import dev.voidfemme.hone.core.FlowSettings
@@ -1737,6 +1740,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val ticks: List<RectF> = emptyList(),
         /** The strokes that are drawings. */
         val drawn: Set<Long> = emptySet(),
+        /** Its live drawings and what lies over them, for [liveLayer], and the strokes that takes out of the painted ink. */
+        val live: List<LiveLayer.Entry> = emptyList(), val liveInk: Set<Long> = emptySet(),
     ) {
         /** How far right anything on the page reaches, px. */
         val right: Float by lazy { (flow.placed.maxOfOrNull { it.box.maxX } ?: 0.0).toFloat() }
@@ -1749,6 +1754,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private var pdfToSave: Doc? = null
     /** The document's ink, painted once and slid on scroll (the canvas only has ink in motion). */
     private lateinit var docInk: DocInkView
+    private lateinit var liveLayer: LiveLayer
     private var laidOnLayer: Laid? = null
     /** The layout the ruled lines were last worked out for. */
     private var ruledFor: Laid? = null
@@ -1888,15 +1894,16 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             laidOnLayer = l
             val moves = Perf.part("motion") { movesFor(before, l, anchor) }
             if (moves.isNotEmpty()) span?.put("gliding", moves.size)
-            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves, zoom = zoom, across = l.extent(width.toFloat() * zoom), drawn = l.drawn)
+            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged + l.liveInk, moves, zoom = zoom, across = l.extent(width.toFloat() * zoom), drawn = l.drawn)
             if (awaitingUntil == Int.MAX_VALUE) awaitingUntil = g
         } else {
-            docInk.setHidden(dragged)
+            docInk.setHidden(dragged + l.liveInk)
             docInk.setGone(emptyMap())   // a rub that came to nothing
             // nothing new to wait for
             if (awaitingUntil == Int.MAX_VALUE) { awaiting = emptyList(); awaitingUntil = 0 }
         }
         docInk.setScroll(scroll, across)
+        liveLayer.entries = l.live; liveLayer.hidden = dragged; liveLayer.gone = emptyMap(); liveLayer.setScroll(scroll, across)
         refreshTables(l)
         docInk.sheets = l.sheets
         docInk.frameMark = l.pages?.let { pg ->
@@ -2005,8 +2012,55 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             .map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }
         return Laid(doc, r, useClean, settings, faded, Ui.theme, letters, flow, strokes, tops, bottoms, words, headings,
             pages, pages?.sheets?.map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }.orEmpty(),
-            lists.spots, gathering.version, ticks, vd.allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } })
+            lists.spots, gathering.version, ticks, vd.allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } }).let { l ->
+                val live = liveOf(vd, l.strokes, l.drawn)
+                if (live.isEmpty()) l else Laid(doc, r, useClean, settings, faded, l.theme, letters, flow, strokes, tops, bottoms, words, headings, l.pages, l.sheets, l.gathered, l.gatheredAt, ticks, l.drawn,
+                    live, live.flatMapTo(HashSet()) { it.ids })
+            }
     }
+
+    // ---------- live drawings (Live.kt, LiveLayer.kt) ----------
+
+    /** The live parts among [strokes] (all of the page's, as laid out and in order), and the drawings that lie over them. */
+    private fun liveOf(d: Doc, strokes: List<InkStroke>, drawn: Set<Long>): List<LiveLayer.Entry> {
+        val figs = d.liveFigures()
+        if (figs.isEmpty()) return emptyList()
+        val byId = strokes.associateBy { it.id }
+        val first = HashMap<Long, LiveShown>()
+        for (f in figs) {
+            val laid = f.strokes.mapNotNull { byId[it.id] }
+            if (laid.size != f.strokes.size) continue
+            val place = FigurePlace.between(f.strokes, laid) ?: continue
+            for (l in f.live) {
+                val own = f.strokes.filter(l::governs)
+                if (own.isEmpty()) continue
+                val shown = LiveShown(f, Flow.figureKey(f.strokes), l, place, own.map { byId.getValue(it.id) }, l.frames.map { fr -> themed(fr.map(place::of)) })
+                for (s in own) first[s.id] = shown
+            }
+        }
+        val out = ArrayList<LiveLayer.Entry>(); val seen = HashSet<LiveShown>()
+        val over = ArrayList<Box>()
+        for (s in strokes) {
+            val l = first[s.id]
+            if (l != null) { if (seen.add(l)) { out.add(LiveLayer.Entry(l, l.base.mapTo(HashSet()) { it.id }, l.base)); l.reach?.let(over::add) }; continue }
+            if (over.isEmpty() || s.id !in drawn || s.tags[Tags.KIND] == Tags.PICTURE) continue
+            val e = s.extent
+            if (over.any { b -> e[2] >= b.minX && e[0] <= b.maxX && e[3] >= b.minY && e[1] <= b.maxY }) out.add(LiveLayer.Entry(null, setOf(s.id), listOf(s)))
+        }
+        return out
+    }
+
+    /** How [l] looks now. What is selected lies as it was drawn, so that what you do to it is done where you see it. */
+    private fun poseOf(l: LiveShown): Pose = if (l.key in wordLayer.selected || rub != null) Pose() else livePose(l)
+    private fun livePose(l: LiveShown): Pose = followed(l).let { p -> if (p.frame == 0) p.copy(frame = playing(l)) else p }
+
+    // what a live drawing follows (Follow.kt)
+    private fun followed(l: LiveShown): Pose = Pose()
+
+    // the frame a flicked drawing has got to
+    private fun playing(l: LiveShown): Int = 0
+
+
 
     /** Layout's moved strokes, reused by the next layout where nothing about a word changed. */
     private val flowCache = FlowCache()
@@ -2091,7 +2145,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private fun showZoom() {
-        for (v in listOf(paper, docInk, penFrame, wordLayer, controlLayer)) {
+        for (v in listOf(paper, docInk, liveLayer, penFrame, wordLayer, controlLayer)) {
             v.pivotX = zoomX; v.pivotY = zoomY
             v.scaleX = zoomScale; v.scaleY = zoomScale
             v.translationX = zoomDx; v.translationY = zoomDy
@@ -4383,6 +4437,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             is DocBox -> Unit
         }
         rub = Rub(l.strokes.filter { it.id in own }, heldInk() + pending, letters, shownAcross, shownScroll)
+        liveLayer.invalidate()
         return true
     }
 
@@ -4416,7 +4471,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Shows what has gone since the last time. The page's own ink is painted again only there, off the screen thread: ask once a frame, not for each of the pen's samples. */
     fun rubShow() {
         val r = rub ?: return
-        if (r.page) docInk.setGone(HashMap(r.gone))
+        if (r.page) { docInk.setGone(HashMap(r.gone)); liveLayer.gone = HashMap(r.gone) }
         if (r.canvas) canvas?.setStrokes(awaiting.filter { it.id !in r.gone } + r.waitsLeft() + extraOnScreen())
         r.page = false; r.canvas = false
     }
@@ -4446,7 +4501,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun rubCancel() {
         val r = rub ?: return
         rub = null
-        docInk.setGone(emptyMap()); drawPending()
+        docInk.setGone(emptyMap()); liveLayer.gone = emptyMap(); drawPending()
         if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
         display()
     }
@@ -4510,10 +4565,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The same for several, undone in one step. */
     fun colourFigures(figs: List<DocFigure>, c: Int?) = edit {
         for (fig in figs) doc = doc.update(fig.id) { f ->
-            (f as DocFigure).copy(strokes = f.strokes.map { st ->
-                if (st.tags[Tags.KIND] == Tags.PICTURE) st
+            fun inked(st: InkStroke) = if (st.tags[Tags.KIND] == Tags.PICTURE) st
                 else st.withPoints(st.points, if (c == null) st.tags - Tags.INK else st.tags + (Tags.INK to c.toString()))
-            })
+            (f as DocFigure).copy(strokes = f.strokes.map(::inked), live = f.live.map { l -> l.moved(::inked) { it } })
         }
     }
 
@@ -6045,11 +6099,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Redraws the document in the order (and roughly the rhythm) you wrote it, at triple speed. */
     fun toggleReplay() {
-        replay?.let { handler.removeCallbacks(it); replay = null; docInk.visibility = View.VISIBLE; display(); return }
+        replay?.let { handler.removeCallbacks(it); replay = null; docInk.visibility = View.VISIBLE; liveLayer.visibility = View.VISIBLE; display(); return }
         val dy = -scroll
         val strokes = laid?.strokes.orEmpty().filter { it.points.isNotEmpty() }.sortedBy { it.points.first().timeMs }
             .map { s -> s.withPoints(s.points.map { it.copy(x = it.x - across, y = it.y + dy) }) }
-        docInk.visibility = View.INVISIBLE
+        docInk.visibility = View.INVISIBLE; liveLayer.visibility = View.INVISIBLE
         if (strokes.isEmpty()) return
         val starts = LongArray(strokes.size)
         var clock = 0L
@@ -6074,7 +6128,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                     if (pts.isNotEmpty()) shown.add(s.withPoints(pts))
                 }
                 canvas?.setStrokes(themed(shown))
-                if (now < clock) handler.postDelayed(this, 16) else { replay = null; handler.postDelayed({ docInk.visibility = View.VISIBLE; display() }, 600) }
+                if (now < clock) handler.postDelayed(this, 16) else { replay = null; handler.postDelayed({ docInk.visibility = View.VISIBLE; liveLayer.visibility = View.VISIBLE; display() }, 600) }
             }
         }
         replay = r
@@ -6207,6 +6261,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             applyTheme(Ui.theme)
         }
         controlLayer = pageControls()
+        liveLayer = LiveLayer(activity, ::poseOf)
         docInk = DocInkView(activity).apply {
             imagesDir = engine.store.imageFile("x").parentFile
             onShown = { g -> if (awaiting.isNotEmpty() && g >= awaitingUntil) { awaiting = emptyList(); awaitingUntil = 0; drawPending() } }
@@ -6216,7 +6271,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             palmMm = prefs.palmMm
             // a hand on the apparatus: another finger landing on the page doesn't reach it
             holdFingers = { (::apparatus.isInitialized && apparatus.inHand) || (::pivots.isInitialized && pivots.inHand) }
-            for (v in listOf(paper, docInk, penFrame, wordLayer, controlLayer)) addView(v, FrameLayout.LayoutParams(-1, -1))
+            for (v in listOf(paper, docInk, liveLayer, penFrame, wordLayer, controlLayer)) addView(v, FrameLayout.LayoutParams(-1, -1))
         }
         apparatus = apparatusLayer()
         pivots = pivotLayer()

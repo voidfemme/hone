@@ -402,6 +402,18 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
                     sb.append(",\"wrap\":"); str(sb, item.wrap.tag)
                     sb.append(",\"scale\":").append(fin(item.scale))
                     item.link?.let { sb.append(",\"link\":"); str(sb, it) }
+                    if (item.live.isNotEmpty()) {
+                        sb.append(",\"live\":[")
+                        item.live.forEachIndexed { k, l ->
+                            sb.append(if (k > 0) ",{" else "{").append("\"frames\":[")
+                            l.frames.forEachIndexed { n, f -> if (n > 0) sb.append(','); sb.append(inkJson(item.id, "frame ${l.part} $n", f)) }
+                            sb.append(']')
+                            l.part?.let { sb.append(",\"part\":"); str(sb, it) }
+                            l.follow?.let { sb.append(",\"follow\":"); str(sb, it.write()) }
+                            sb.append('}')
+                        }
+                        sb.append(']')
+                    }
                     sb.append('}')
                 }
                 is DocTable -> {
@@ -656,7 +668,11 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
                 )
             }
             "figure" -> DocFigure(o.getLong("id"), strokes(o.opt("ink")), Wrap.of(o.optString("wrap")), o.optDouble("scale", 1.0),
-                if (o.isNull("link")) null else o.optString("link").takeIf { it.isNotEmpty() })
+                if (o.isNull("link")) null else o.optString("link").takeIf { it.isNotEmpty() },
+                o.optJSONArray("live")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { l ->
+                    val fs = l.optJSONArray("frames") ?: JSONArray()
+                    dev.voidfemme.hone.core.Live(if (l.isNull("part")) null else l.optString("part"), dev.voidfemme.hone.core.Follow.read(if (l.isNull("follow")) null else l.optString("follow")), (0 until fs.length()).map { strokes(fs.get(it)) })
+                }.filter { !it.isNothing } }.orEmpty())
             "table" -> {
                 fun nums(a: JSONArray) = (0 until a.length()).map { a.getDouble(it) }
                 val grid = TableGrid(nums(o.getJSONArray("cols")), nums(o.getJSONArray("rows")))

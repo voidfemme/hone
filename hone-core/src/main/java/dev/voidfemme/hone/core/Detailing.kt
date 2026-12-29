@@ -76,7 +76,7 @@ object Detailing {
         val base = if (detailed(d.fig)) d.fig.strokes else d.fig.strokes.map { s ->
             s.withPoints(s.points, s.tags + (JoinDrawings.PART to (s.tags[JoinDrawings.PART]?.let { "0.$it" } ?: "0")))
         }
-        return d.fig.copy(strokes = base + ink.map { s ->
+        return d.fig.copy(live = if (detailed(d.fig)) d.fig.live else d.fig.live.map { if (it.part == null) it else it.inside("0") }, strokes = base + ink.map { s ->
             InkStroke(s.points.map { p -> d.own(p.x.toDouble(), p.y.toDouble(), own).let { v -> p.copy(x = v.x.toFloat(), y = v.y.toFloat()) } },
                 s.color, (s.width / d.k).toFloat(), s.id, s.tags + mapOf(JoinDrawings.PART to "1", DETAIL to "1"))
         })

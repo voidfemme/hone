@@ -117,6 +117,8 @@ data class DocFigure(
     val scale: Double = 1.0,
     /** Where tapping the drawing goes (the same kinds of address as a linked word's), or null. */
     val link: String? = null,
+    /** What moves of it, and how (Live.kt); empty for a drawing that only lies there. */
+    val live: List<Live> = emptyList(),
 ) : DocItem() {
     /** A picture's file (in the images folder), when this is a picture rather than a drawing. */
     val imageFile: String? get() = strokes.firstOrNull { it.tags[Tags.KIND] == Tags.PICTURE }?.tags?.get(Tags.IMAGE)
@@ -761,7 +763,7 @@ data class Doc(
         fun fresh(ss: List<InkStroke>) = ss.map { InkStroke(it.points, it.color, it.width, InkStroke.nextId(), it.tags) }
         return when (item) {
             is DocWord -> item.copy(id = newId(), main = fresh(item.main), minor = fresh(item.minor), repaired = item.repaired?.let { fresh(it) })
-            is DocFigure -> item.copy(id = newId(), strokes = fresh(item.strokes))
+            is DocFigure -> item.copy(id = newId(), strokes = fresh(item.strokes), live = item.live.map { l -> l.copy(frames = l.frames.map { fresh(it) }) })
             is DocBox -> null
             is DocTable -> item.copy(id = newId(), lines = fresh(item.lines), cells = item.cells.map { c -> c.mapNotNull { copyOf(it) } })
         }
