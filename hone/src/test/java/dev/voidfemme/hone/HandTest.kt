@@ -60,11 +60,11 @@ class HandTest : Drawers() {
         val e = key("ends of m") as InkBounds; val (ex, ey) = at(e, 0f, 0f); val end = e.dots()[1]
         finger().down(ex + end.first to ey + end.second).to(ex + end.first - 12 * d to ey + end.second).up(); idle(200)
         pressIn("keep these ends"); wait("it cut again") { names("sample 1 of m").isNotEmpty() && find("keep these ends") == null }; assertEquals(had, samples("m"))
-        // deleted, and put back
-        idle(300); pressIn(names("sample 1 of m")[0]); pressIn("delete what is picked"); wait("one fewer") { samples("m") == had - 1 }; idle(300)
-        press("put back what was deleted"); wait("it back") { samples("m") == had }; idle(300)
+        // deleted, and put back (each time once the list shows it too: it is made again after the samples have changed, and lets go of what is picked)
+        idle(300); pressIn(names("sample 1 of m")[0]); pressIn("delete what is picked"); wait("one fewer") { samples("m") == had - 1 && find("put back what was deleted") != null }; idle(300)
+        press("put back what was deleted"); wait("it back") { samples("m") == had && find("put back what was deleted") == null }; idle(300)
         // moved, merged
-        pressIn(names("sample 1 of m")[0]); pressIn("move what is picked"); put("really is", "w"); wait("it moved") { samples("w") == 1 }; idle(300)
+        pressIn(names("sample 1 of m")[0]); pressIn("move what is picked"); put("really is", "w"); wait("it moved") { samples("w") == 1 && names("letters: w").isNotEmpty() }; idle(300)
         press(names("letters: m")[0]); wait("m again") { names("sample 2 of m").isNotEmpty() }; idle(200)
         val now = samples("m"); val two = names("sample").filter { " of m" in it }.take(2); assertEquals(2, two.size)
         pressIn(two[0]); val form = two[0].substringAfter("form ").take(1); names("sample").filter { " of m" in it && "form $form" in it }.drop(1).firstOrNull()?.let {
