@@ -67,9 +67,9 @@ class FollowPageTest : Drawers() {
         // none of them drawn at the time, nor quite from the middle
         line(303.0, 404.0, 370.0, 400.0); hour = figures.last().id; hold(350.0, 401.0)
         assertEquals(setOf(key(fig(hour))), page.selection)
-        press("follow"); idle(300); if (picture) picture("follow-nothing-yet"); pressIn("follows the hour"); idle(400); off()
-        line(296.0, 396.0, 300.0, 285.0); minute = figures.last().id; hold(299.0, 310.0); press("follow"); idle(300); pressIn("follows the minute"); idle(400); if (picture) picture("follow-part"); off()
-        if (seconds) { line(300.0, 402.0, 215.0, 470.0); second = figures.last().id; hold(232.0, 456.0); press("follow"); idle(300); pressIn("follows the second"); idle(400); off() }
+        press("motion"); idle(300); if (picture) picture("follow-nothing-yet"); pressIn("follows the hour"); idle(400); off()
+        line(296.0, 396.0, 300.0, 285.0); minute = figures.last().id; hold(299.0, 310.0); press("motion"); idle(300); pressIn("follows the minute"); idle(400); if (picture) picture("follow-part"); off()
+        if (seconds) { line(300.0, 402.0, 215.0, 470.0); second = figures.last().id; hold(232.0, 456.0); press("motion"); idle(300); pressIn("follows the second"); idle(400); off() }
     }
 
     @Test fun aDrawnClockSaysTheTime() {
@@ -108,7 +108,7 @@ class FollowPageTest : Drawers() {
         repeat(80) { pen.move(0 to p(100.0 + it * 2, 700.0)) }; assertTrue("the tick waits", penFirst.waiting > held)
         pen.up(); wait("the line") { !page.waiting }; idle(300); assertEquals(0, penFirst.waiting)
         // taken off, the clock goes back to once a minute, and with no hands left to nothing at all
-        for (h in listOf(second, minute, hour)) { press("write"); penAway(); page.selection = setOf(key(fig(h))); page.host.changed(); idle(300); press("follow"); idle(300); pressIn("stop following"); idle(400); off()
+        for (h in listOf(second, minute, hour)) { press("write"); penAway(); page.selection = setOf(key(fig(h))); page.host.changed(); idle(300); press("motion"); idle(300); pressIn("stop following"); idle(400); off()
             assertNull(page.followOf(fig(h))); assertEquals(if (h == hour) null else Ticker.Every.MINUTE, ticker.every) }
         assertFalse(ticker.going); assertTrue(layer.entries.isEmpty())
     }
@@ -128,7 +128,7 @@ class FollowPageTest : Drawers() {
 
     @Test fun theDotIsDraggedAndUndoTakesItBack() {
         setClock(LocalDateTime.of(2026, 3, 4, 9, 30)); clock()
-        hold(300.0, 490.0); press("follow"); idle(300)
+        hold(300.0, 490.0); press("motion"); idle(300)
         val dot = views().filterIsInstance<TurnDot>().single(); val (x, y) = dot.at!!
         assertTrue("no handles meanwhile", views().filterIsInstance<Handles>().isEmpty())
         val before = page.followOf(fig(minute))!!.about!!
@@ -159,7 +159,7 @@ class FollowPageTest : Drawers() {
     @Test fun aSliderTurnsADrawing() {
         page.set("details-join", "off"); line(300.0, 500.0, 300.0, 420.0); val needle = figures.single().id
         val c = page.placeControl(ControlKind.SLIDER, 200 * d, 700 * d)!!; page.bindControl(c, Binding.PageValue("x")); page.selectedControl = null; idle(400)
-        hold(300.0, 450.0); press("follow"); idle(300); pressIn("follows the value: x"); idle(400); picture("follow-value")
+        hold(300.0, 450.0); press("motion"); idle(300); pressIn("follows the value: x"); idle(400); picture("follow-value")
         val to = reach("turned to, degrees") as EditText; to.requestFocus(); to.setText("180"); to.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE); idle(300)
         assertEquals(180.0, page.followOf(fig(needle))!!.to, 0.0)
         // moved while the needle is still selected: it is let go, and goes along, with nothing laid out until the slider is
@@ -172,6 +172,24 @@ class FollowPageTest : Drawers() {
         page.deleteControl(c); idle(300); assertTrue(pose(needle).still); assertNull("nothing here goes by the time", ticker.every)
     }
 
+    /** A flip book that goes by a slider: made with the keys alone, and a flick leaves it to the slider. */
+    @Test fun aSliderPicksTheFrame() {
+        page.set("details-join", "off"); line(300.0, 500.0, 300.0, 420.0); val f = figures.single().id
+        val c = page.placeControl(ControlKind.SLIDER, 200 * d, 700 * d)!!; page.bindControl(c, Binding.PageValue("x")); page.selectedControl = null; idle(400)
+        hold(300.0, 450.0); press("motion"); idle(300); assertNull("one drawing changes to nothing", find("it changes frame")); pressIn("its frames"); idle(300)
+        for (x in listOf(340.0, 380.0)) { press("new frame"); idle(200); ink(*lineOf(300.0 to 500.0, x to 425.0)); wait("the frame") { !page.waiting }; idle(200) }
+        press("done with the frames"); idle(400); assertEquals(2, fig(f).live.single().frames.size)
+        press("write"); hold(300.0, 450.0); press("motion"); idle(300); pressIn("follows the value: x"); idle(300); pressIn("it changes frame"); idle(300); picture("follow-frames")
+        val ways = fig(f).live.single(); assertEquals(Follow.How.FRAME, ways.follow!!.how); assertEquals(2, ways.frames.size)
+        idle(1500); val r = page.controlRect(c)!!
+        finger().down(onPage(r.left + 9 * d, r.bottom - 17 * d)).to(onPage(r.centerX(), r.bottom - 17 * d)).up(); idle(400); assertEquals(1, pose(f).frame)
+        val e = page.controlRect(c)!!; finger().down(onPage(e.centerX(), e.bottom - 17 * d)).to(onPage(e.right - 9 * d, e.bottom - 17 * d)).up(); idle(400); assertEquals(2, pose(f).frame)
+        finger().down(onPage(370 * d, 440 * d)).to(onPage(470 * d, 440 * d), 3).up(); idle(200); assertEquals("not flicked", 2, pose(f).frame)
+        // its frames opened again: the pen's, whatever the slider says
+        hold(370.0, 440.0); assertEquals(setOf(key(fig(f))), page.selection); press("motion"); idle(200); pressIn("its frames"); idle(300); assertEquals(0, pose(f).frame)
+        press("done with the frames"); idle(300); assertEquals(2, pose(f).frame)
+    }
+
     @Test fun aJarFillsAsBoxesAreTicked() {
         page.set("details-join", "off")
         given("[] one [] two [x] three [] four"); finger().down(onWord("one")).also { idle(600) }.up(); idle(200); press("gather"); idle(200); pressIn("gather them here"); wait("the list") { page.document.gathers().isNotEmpty() }; idle(1000)
@@ -181,7 +199,7 @@ class FollowPageTest : Drawers() {
         val foot = page.shownWords.first { it.key == key(figures.last()) }.box.bottom / d - 10.0
         // what is in the jar: a zigzag from its foot to its neck
         draw(*(0..40).map { (if (it / 2 % 2 == 0) 410.0 else 500.0) to foot - it * 5 }.toTypedArray()); val jam = figures.last().id
-        hold(455.0, foot - 97.5); assertEquals(setOf(key(fig(jam))), page.selection); press("follow"); idle(300)
+        hold(455.0, foot - 97.5); assertEquals(setOf(key(fig(jam))), page.selection); press("motion"); idle(300)
         val name = views().mapNotNull { it.contentDescription?.toString() }.first { it.startsWith("follows ticked boxes") }; pressIn(name); idle(400); picture("follow-list"); off()
         assertEquals(Follow.How.FILL, page.followOf(fig(jam))!!.how); assertEquals("one of four", 0.25, pose(jam).fill, 1e-9)
         val c = page.placeControl(ControlKind.READOUT, 60 * d, 700 * d)!!; page.selectedControl = c; idle(300); press("sets"); idle(300); picture("readout-sets")
@@ -216,10 +234,10 @@ class FollowPageTest : Drawers() {
         stroke(*(0..60).map { val a = 2 * PI * it / 60; 300 + 130 * sin(a) to 400 - 130 * cos(a) }.toTypedArray())
         for ((name, x, y) in listOf(Triple("hour", 300.0, 340.0), Triple("minute", 320.0, 290.0))) {
             val had = figures.size; hand(x, y); if (name == "hour") assertEquals("part of the face", had, figures.size)
-            hold(300 + (x - 300) * 0.8, 400 + (y - 400) * 0.8); press("follow"); idle(300); if (name == "hour") picture("follow-joined")
+            hold(300 + (x - 300) * 0.8, 400 + (y - 400) * 0.8); press("motion"); idle(300); if (name == "hour") picture("follow-joined")
             // the second crosses the first, and may stand by itself at once
             if (figures.size == had) { pressIn("split it into its drawings"); idle(500) }; assertEquals(had + 1, figures.size); page.selection = emptySet(); idle(300)
-            hold(300 + (x - 300) * 0.8, 400 + (y - 400) * 0.8); assertEquals(1, page.selection.size); press("follow"); idle(300); pressIn("follows the $name"); idle(400); off()
+            hold(300 + (x - 300) * 0.8, 400 + (y - 400) * 0.8); assertEquals(1, page.selection.size); press("motion"); idle(300); pressIn("follows the $name"); idle(400); off()
         }
         picture("clock-joined")
         assertEquals(3, figures.size); assertEquals(2, page.document.liveFigures().size)

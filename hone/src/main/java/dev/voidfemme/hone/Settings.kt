@@ -104,6 +104,8 @@ object Settings {
         floatSetting("first-line-indent", "in letter heights", 0.0, 6.0, { it.docIndent }, { p, v -> p.docIndent = v }),
         floatSetting("flick-home", "flick the red dot of the apparatus or a pivot toward its place on the rail at least this fast, dp a second, and it flies home; lower is easier, 0 turns it off", 0.0, 6000.0,
             { it.flickHomeSpeed }, { p, v -> p.flickHomeSpeed = v }, Effect.NONE),
+        Setting("frames-through", "earlier frames that show through, faint, while you draw one of a flip book (0 | 1 | 2 | 3)", { it.framesThrough.toString() },
+            { p, v -> v.toIntOrNull()?.takeIf { it in 0..3 }?.let { p.framesThrough = it; OK } ?: "a whole number from 0 to 3" }, Effect.NONE),
         boolSetting("glide", "words glide into place instead of jumping", { it.animate }, { p, v -> p.animate = v }, Effect.NONE),
         boolSetting("grid", "grid mode: words on an even grid, sums line up", { it.gridMode },
             { p, v -> p.gridMode = v; val t = p.tuning; if (v && t.cleanup.monospace == 0.0) p.tuning = t.copy(cleanup = t.cleanup.copy(monospace = 1.0)); if (!v) p.tuning = t.copy(cleanup = t.cleanup.copy(monospace = 0.0)) }, Effect.CLEANUP),
