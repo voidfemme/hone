@@ -42,6 +42,10 @@ class PalettesPageTest : Keeping() {
         assertEquals("read back as they are", kept, Prefs(page.activity).palettes)
     }
 
+    @Test fun namesThatWereChanged() {
+        picker(); for ((c, n) in listOf("#006383" to "Courtesan Silk", "#850e04" to "Dark Red")) { typeInto("another colour", c); named(s = n) }
+    }
+
     @Test fun aNameHalfTypedStaysWithItsColour() {
         page.settings.palettes = garden; picker(); typeInto("another colour", "#239494"); named(s = "Java")
         val f = key("name of the colour") as FieldRow; reach("name of the colour"); tap(at(f)); f.setText("deep water")
