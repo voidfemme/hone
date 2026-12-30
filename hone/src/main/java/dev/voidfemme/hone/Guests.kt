@@ -31,7 +31,9 @@ class Guests(private val page: HonePage) {
     }
 
     /** Whether [t] is a piece now, or is about to be. */
-    fun takes(t: ApparatusLayer) = wanted(t) && all[t]?.free == true
+    fun takes(t: ApparatusLayer) = wanted(t) && all[t]?.let { it.free || it.piece != null } == true
+    /** The page is about to move, and [t] has a foot on a wall: what is joined to it goes along, and its arrow reaches after it. */
+    fun hold(t: ApparatusLayer) { if (wanted(t)) all[t]?.let { it.hold(); sync() } }
     // on a page with nothing to join it is just the apparatus
     private fun wanted(t: ApparatusLayer) = on && page.practice == null && t in page.tools &&
         (chain.pivots.any { it.guest == null } || page.tools.any { it !== t && all[it]?.free == true })

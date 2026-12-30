@@ -96,7 +96,7 @@ fun PivotChain.whole(p: ChainPivot): List<ChainPivot>? {
     val out = LinkedHashSet<ChainPivot>(); val todo = ArrayDeque<ChainPivot>(); todo += p
     while (todo.isNotEmpty()) {
         val a = todo.removeFirst(); if (!out.add(a)) continue
-        if (a.next == PivotChain.HOST || a.parent == PivotChain.HOST || a.id == hostNext) return null
+        if (a.next == PivotChain.HOST || a.parent == PivotChain.HOST || a.id == hostNext || a.guest?.walled == true) return null
         todo += web(a); todo += pivots.filter { it.parent == a.id || it.rim == a.id || it.touch == a.id }
         byId(a.parent)?.let { todo += it }; byId(a.rim)?.let { todo += it }
         for (t in listOfNotNull(a.parent, a.touch)) if (t < PivotChain.HOST) byId(tracks?.lead(t) ?: tracks?.turns(t))?.let { todo += it } else byId(t)?.let { todo += it }

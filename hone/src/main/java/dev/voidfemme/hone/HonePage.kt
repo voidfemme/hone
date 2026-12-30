@@ -1219,6 +1219,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** What [pageLines] was last checked against: the layout, and the lines still waiting to join it. */
     private var pageLinesFor: Laid? = null
     private var pageLinesKept: List<KeptLine> = emptyList()
+    private var pageLinesMarks: List<dev.voidfemme.hone.core.apparatus.PageMark> = emptyList()
     private var pageLinesWaiting: List<InkStroke> = emptyList()
 
     /**
@@ -1229,10 +1230,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val l = laid ?: return null
         val waiting = if (pending.isEmpty() && awaiting.isEmpty()) emptyList() else (awaiting + pending).filter { it.points.size >= 2 && it.tags[Tags.KIND] == Tags.DOODLE }
         val same = waiting.size == pageLinesWaiting.size && waiting.indices.all { waiting[it] === pageLinesWaiting[it] }
-        val kept = keptShown; val sameKept = kept === pageLinesKept
+        val kept = keptShown; val pricked = marks.shown; val sameKept = kept === pageLinesKept && pricked == pageLinesMarks
         val before = pageLinesFor
         pageLines?.let { if (before === l && same && sameKept) return it }
-        pageLinesFor = l; pageLinesKept = kept
+        pageLinesFor = l; pageLinesKept = kept; pageLinesMarks = pricked
         pageLinesWaiting = waiting
         val ink = ArrayList<InkStroke>()
         for (s in l.strokes) {
@@ -1247,8 +1248,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         // writing a word makes a new layout but leaves the drawings where they were: the same lines still do
         val was = pageLines
-        if (was != null && kept.isEmpty() && sameKept && waiting.isEmpty() && ink.size == was.ink.size && ink.indices.all { ink[it].points === was.ink[it].points }) return was
-        return PageLines(ink, kept.map { onPaper(it, l) }).also { pageLines = it }
+        if (was != null && kept.isEmpty() && pricked.isEmpty() && sameKept && waiting.isEmpty() && ink.size == was.ink.size && ink.indices.all { ink[it].points === was.ink[it].points }) return was
+        return PageLines(ink, kept.map { onPaper(it, l) } + marks.crosses(pricked) { markOnPaper(it, l) }).also { pageLines = it }
     }
 
     /**
@@ -1320,6 +1321,22 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (keptAs?.first !== k || keptAs?.second !== l) { keptAs = k to l; keptById = k.associate { it.id to onPaper(it, l).placed(Vec2.Zero, 1 / density) } }
         return keptById
     }
+
+    // ---------- marks pricked with the calipers (an experiment: [Trial.MARKS]) ----------
+
+    internal val marks by lazy { Marks(this) }
+    private fun markOnPaper(m: dev.voidfemme.hone.core.apparatus.PageMark, l: Laid): Vec2 = keptCorner(m.page, l) + m.at * l.settings.xHeight.toFloat()
+    /** Where [m] is on the page now, the page's px; null while there is no layout. */
+    internal fun markPlace(m: dev.voidfemme.hone.core.apparatus.PageMark): Vec2? = laid?.let { markOnPaper(m, it) - Vec2(across, scroll) }
+    /** The page's px as the instruments' dp. */
+    internal fun onTools(p: Vec2): Vec2 { val o = rectIn(docInk); return Vec2(p.x + o.left, p.y + o.top) / density }
+    /** The instruments' dp as a sheet and a place on it, as marks keep it. */
+    internal fun offTools(p: Vec2): Pair<Int, Vec2>? {
+        val l = laid ?: return null; val o = rectIn(docInk); val q = p * density + Vec2(across - o.left, scroll - o.top)
+        val sheet = l.pages?.onPage(q.x.toDouble(), q.y.toDouble())?.first ?: 0
+        return sheet to (q - keptCorner(sheet, l)) / l.settings.xHeight.toFloat()
+    }
+    internal fun changeMarks(to: (List<dev.voidfemme.hone.core.apparatus.PageMark>) -> List<dev.voidfemme.hone.core.apparatus.PageMark>) { val now = to(doc.marks); if (now != doc.marks) edit { doc = doc.copy(marks = now) } }
 
     // ---------- reading and keeping construction (an experiment: the setting "read-construction") ----------
 
@@ -1476,6 +1493,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     private var caliperLinesFor: Laid? = null
     private var caliperKept: List<KeptLine> = emptyList()
+    private var caliperMarks: List<dev.voidfemme.hone.core.apparatus.PageMark> = emptyList()
     private var caliperPicked: Set<String> = emptySet()
     private var caliperLines: dev.voidfemme.hone.core.apparatus.LineSnapper? = null
     private var caliperCurves: List<dev.voidfemme.hone.core.apparatus.CurveGuide> = emptyList()
@@ -1489,9 +1507,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val l = laid ?: return null
         if (dragOffset != null) return null
         val picked = wordLayer.selected
-        val kept = keptShown
-        if (caliperLinesFor !== l || caliperPicked != picked || caliperKept !== kept) {
-            caliperKept = kept
+        val kept = keptShown; val pricked = marks.shown
+        if (caliperMarks != pricked || caliperLinesFor !== l || caliperPicked != picked || caliperKept !== kept) {
+            caliperKept = kept; caliperMarks = pricked
             caliperLinesFor = l
             caliperPicked = picked.toSet()
             val ids = if (picked.isEmpty()) emptySet() else selectedStrokeIds()
@@ -1509,6 +1527,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 if (mine) curves += xy
             }
             kept.mapTo(lines) { onPaper(it, l).xy() }
+            marks.crosses(pricked) { markOnPaper(it, l) }.mapTo(lines) { it.xy() }
             caliperLines = dev.voidfemme.hone.core.apparatus.LineSnapper(lines)
             caliperCurves = dev.voidfemme.hone.core.apparatus.CurveGuide.of(curves)
         }
@@ -1543,6 +1562,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** The calipers' width now, in the last unit used ([caliperUnit]); empty while they are not open. */
     fun caliperWidth(): String = active.caliperWidth()?.let { Calipers.format(it.toDouble(), caliperUnit, mmPerPx()) } ?: ""
+    fun caliperLength(px: Float): String = Calipers.format(px.toDouble(), caliperUnit, mmPerPx())
 
     /** Sets the calipers' width: "5 cm", "2 in", "300 px", or a number in the last unit used. False if it isn't a length. */
     fun setCaliperWidth(text: String): Boolean {
@@ -4953,6 +4973,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         /** The strokes it has come near, in numbers. */
         val lines = HashMap<Long, Rubbing.Line>()
         val waiting: Set<Long> = waits.mapTo(HashSet()) { it.id }
+        /** Marks it went over. */
+        val marks = HashSet<Long>()
         /** What is left of the waiting ink it has touched, on the canvas. */
         val left = HashMap<Long, List<InkStroke>>()
         /** Something has gone since it was last shown: of the page's ink; of ink on the canvas. */
@@ -5026,6 +5048,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 if (!page || awaiting.any { it.id == s.id }) r.canvas = true
             }
         }
+        for (m in marks.shown) markPlace(m)?.let { p -> if (dev.voidfemme.hone.core.apparatus.distanceToSegment(p, Vec2(ax, ay), Vec2(bx, by)) <= size + 3 * density) r.marks += m.id }
         over(r.ink, r.dx, r.dy, true); over(r.waits, 0f, 0f, false)
         return took
     }
@@ -5045,6 +5068,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         rub = null
         val cut = cutFills(r)
         if (r.gone.isEmpty() && cut.isEmpty()) {
+            if (r.marks.isNotEmpty()) changeMarks { ms -> ms.filter { it.id !in r.marks } }
             if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
             display(); return
         }
@@ -5053,7 +5077,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val joins = r.gone.keys.any { it in r.waiting }
         if (joins) commitPending() else if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
         wordLayer.selected = emptySet()
-        Perf.span("rub_out") { frames.let { f -> edit { if (f != null) rubFrame(f, r.gone, cut) else doc = doc.rubbed(r.gone, docXf().toDouble(), cut) } } }
+        Perf.span("rub_out") { frames.let { f -> edit { if (f != null) rubFrame(f, r.gone, cut) else doc = doc.rubbed(r.gone, docXf().toDouble(), cut); if (r.marks.isNotEmpty()) doc = doc.copy(marks = doc.marks.filter { it.id !in r.marks }) } } }
         // the page shows the rest of its own ink already, and goes on so until the change is laid out
         awaiting = awaiting.filter { it.id !in r.gone && it.id !in r.waiting } + if (joins) r.waitsLeft() else emptyList()
         awaitingUntil = Int.MAX_VALUE

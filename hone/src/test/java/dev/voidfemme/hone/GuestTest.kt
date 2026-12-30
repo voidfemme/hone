@@ -68,7 +68,7 @@ class GuestTest : WithInstruments() {
     @Test fun ontoAWallAndOff() {
         turnOn(Trial.GUEST, Trial.ONE, Trial.PIN); compass(Vec2(640f, 600f), 40f); val b = plain(tip + (tip - dot).normalized() * 50f); drag(tip, b.centre.value); assertEquals(b.id, self!!.next)
         val i = if (engine.barPolygon(0).sumOf { it.x.toDouble() } > engine.barPolygon(1).sumOf { it.x.toDouble() }) 0 else 1; val leg = engine.barPolygon(i).reduce { x, y -> x + y } / 4f; drag(leg, leg + Vec2(900f, 0f))
-        assertEquals(Shape.C, engine.mode); assertNull(self); assertEquals(b.id, chain.hostNext); picture("guest-wall"); touch(dot); idle(900); assertEquals(Shape.B, engine.mode); assertNull(chain.hostNext); assertEquals(b.id, self!!.next); near(tip, b.centre.value); one(); picture("guest-off-the-wall")
+        assertEquals(Shape.C, engine.mode); assertEquals(b.id, self!!.next); near(tip, b.centre.value, 0.5f); picture("guest-wall"); touch(dot); idle(900); assertEquals(Shape.B, engine.mode); assertNull(chain.hostNext); assertEquals(b.id, self!!.next); near(tip, b.centre.value); one(); picture("guest-off-the-wall")
     }
 
     @Test fun everythingOnAndAnotherPage() {
