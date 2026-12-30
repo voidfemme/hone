@@ -22,7 +22,10 @@ import dev.voidfemme.hone.core.apparatus.armAt
 import dev.voidfemme.hone.core.apparatus.carryWhole
 import dev.voidfemme.hone.core.apparatus.jointAt
 import dev.voidfemme.hone.core.apparatus.leans
+import dev.voidfemme.hone.core.apparatus.meetingUnderTip
 import dev.voidfemme.hone.core.apparatus.part
+import dev.voidfemme.hone.core.apparatus.canSetBack
+import dev.voidfemme.hone.core.apparatus.setBack
 import dev.voidfemme.hone.core.apparatus.StringLoop
 import dev.voidfemme.hone.core.apparatus.Vec2
 
@@ -314,7 +317,7 @@ class PivotLayer(context: Context) : View(context) {
                     // the pen near the circle, an arrow's tip or the string of linked pieces draws, even on top of a dot
                     pen && onPage && chain.startLinkedRide(at).also { ride = it } != null -> {}
                     // the dot first: the pen carries a piece too, unless it came down on a circle passing close by
-                    hit?.part == PivotChain.Part.DOT && !(pen && onPage && chain.railBeats(hit.piece, at)) -> { drag = chain.beginDrag(at); dotAt = hit.piece.centre.target }
+                    hit?.part == PivotChain.Part.DOT && !(pen && onPage && (penDraws || chain.railBeats(hit.piece, at))) -> { drag = chain.beginDrag(at); dotAt = hit.piece.centre.target }
                     // the pen on a rail (over the page) draws along it
                     pen && onPage && chain.railAt(at) != null -> ride = chain.startRide(at)
                     hit?.part == PivotChain.Part.TRIANGLE -> drag = chain.beginDrag(at)
@@ -323,7 +326,7 @@ class PivotLayer(context: Context) : View(context) {
                     !pen && onPage && chain.linkAt(at) != null -> unlinking = chain.linkAt(at)
                     // a finger on a meeting's red line (not the pen, which draws through it)
                     !pen && (onPage || !pinned) && chain.jointAt(at) != null -> parting = chain.jointAt(at)
-                    hit != null -> drag = chain.beginDrag(at)
+                    hit != null && !(pen && onPage && penDraws && hit.part == PivotChain.Part.DOT) -> drag = chain.beginDrag(at)
                     !pen && onPage && chain.stringAt(at) != null -> loosening = chain.stringAt(at)
                     // a finger on an arm carries the whole chain
                     !pen && onPage && chain.armAt(at)?.let { chain.carryWhole(it, at) }.also { carrying = it } != null -> {}
@@ -372,6 +375,10 @@ class PivotLayer(context: Context) : View(context) {
     private var movedFar = false
     /** A finger down on a meeting's red line: a tap there undoes the meeting. */
     private var parting: PivotChain.Joint? = null
+    /** The pen never carries a dot: on one it does what it does on the page (an experiment). */
+    var penDraws = false
+    /** A tap on the dot of a pivot by itself sets it back as it came out (an experiment). */
+    var tapSetsBack = false
     /** An arrow held to tip its triangle, while that is on. */
     var tipping: Tipping? = null
     /** A whole chain in a finger, by an arm or a red mark. */
@@ -430,9 +437,12 @@ class PivotLayer(context: Context) : View(context) {
         } else if (d0 != null && d0.part == PivotChain.Part.DOT && d0.piece !== fresh && !cancel && !movedFar && chain.inRods(d0.piece)) {
             chain.moveDot(d0.piece, dotAt)
             onSay?.invoke(chain.turnHold(d0.piece) + ".")
+        } else if (tapSetsBack && d0 != null && d0.part == PivotChain.Part.DOT && d0.piece !== fresh && !cancel && !movedFar && chain.canSetBack(d0.piece)) {
+            chain.moveDot(d0.piece, dotAt)
+            if (chain.setBack(d0.piece)) onSay?.invoke("Back as it came out")
         }
-        else if (d0 != null && d0.part == PivotChain.Part.TRIANGLE && !cancel && !movedFar) chain.joints().firstOrNull { it.pole != null && d0.piece.touch == it.to && it.at.distanceTo(chain.tip(d0.piece)) < 1f }?.let {
-            // an ellipse's second arrow never leaves the red line it is joined at, so a tap there is a tap on that
+        else if (d0 != null && d0.part == PivotChain.Part.TRIANGLE && !cancel && !movedFar) chain.joints().firstOrNull { it.pole != null && d0.piece.touch == it.to && it.at.distanceTo(chain.tip(d0.piece)) < 1f }.let { it ?: if (chain.pulls) chain.meetingUnderTip(d0.piece) else null }?.let {
+            // an ellipse's second arrow never leaves the red line it is joined at, so a tap there is a tap on that; so is one on a tip that sits on a meeting
             chain.part(it); onSay?.invoke("Meeting undone")
         }
         onRing?.invoke(null)
@@ -460,7 +470,7 @@ class PivotLayer(context: Context) : View(context) {
                 }
             }
             if (d.part == PivotChain.Part.TRIANGLE && chain.joints().size > joinsAtDown) onSay?.invoke("Joined: the pen carries on from one arc to the next here")
-            if (d.part == PivotChain.Part.TRIANGLE && !cancel) sayLink(d.piece)
+            if (d.part == PivotChain.Part.TRIANGLE && !cancel) { if (movedFar && chain.joints().size < joinsAtDown && chain.links().size == linkedAtDown) onSay?.invoke("Pulled apart") else sayLink(d.piece) }
         }
         ride?.takeIf { it !is PivotChain.Ride }?.let { r ->
             if (!cancel && movedFar) (linesOnPage(there(r.points)) + r.more.flatMap { linesOnPage(there(it)) }).takeIf { it.isNotEmpty() }?.let { onLines?.invoke(it) }
@@ -513,6 +523,7 @@ class PivotLayer(context: Context) : View(context) {
                 else if (string) "A string round the dots: touch the page with the pen to set its length"
                 else "Linked: go round the first circle with the pen, or pull any arrow's tip, and the last arrow draws")
             else -> chain.refusal(p)?.let { why -> onRefuse?.invoke(p, why) ?: onSay?.invoke(why) }
+                ?: if (chain.pulls && chain.links().size < linkedAtDown) onSay?.invoke("Pulled apart") else {}
         }
     }
 
