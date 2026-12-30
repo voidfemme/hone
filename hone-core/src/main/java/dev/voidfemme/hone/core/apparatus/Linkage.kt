@@ -21,7 +21,7 @@ internal class Linkage(private val chain: PivotChain, any: ChainPivot) {
 
     val pieces: List<ChainPivot> = chain.web(any).toList()
     private val roots = pieces.map { it.stem ?: it.id }.distinct()
-    private val still = BooleanArray(roots.size) { k -> pieces.none { it.next == roots[k] } }
+    private val still = BooleanArray(roots.size) { k -> pieces.none { it.next == roots[k] } || chain.held(chain.byId(roots[k])!!) }
     private var x = DoubleArray(roots.size * 2).also { x -> roots.forEachIndexed { k, id -> chain.byId(id)!!.centre.value.let { x[2 * k] = it.x.toDouble(); x[2 * k + 1] = it.y.toDouble() } } }
     private val slot = IntArray(roots.size).also { s -> var n = 0; for (k in s.indices) s[k] = if (still[k]) -1 else n++ }
     private val free = still.count { !it } * 2

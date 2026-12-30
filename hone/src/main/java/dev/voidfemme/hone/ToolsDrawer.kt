@@ -46,6 +46,7 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
             Parts.column(c, Parts.words(c, "a plain number is in".shown()), Parts.keys(c, LengthUnit.entries.map { u -> val n = u.label; key(n, "read in $n", { page.caliperUnit == u }) { page.caliperUnit = u } })),
             setting("caliper-snap", "settle on lines this near"),
             head("pivots"), Parts.keys(c, listOf(key("put all pivots back") { page.pivots.putAllAway() })),
+            head("marks"), Parts.note(c, "Tap a red tip of the calipers with the pen to leave a cross to settle on."), Parts.keys(c, listOf(key("take all marks away") { page.changeMarks { emptyList() } })),
             *experiments().toTypedArray())
     }
 

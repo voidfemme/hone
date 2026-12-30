@@ -24,6 +24,7 @@ import dev.voidfemme.hone.core.apparatus.LineSnapper
 import dev.voidfemme.hone.core.apparatus.Mode
 import dev.voidfemme.hone.core.apparatus.TAU_F
 import dev.voidfemme.hone.core.apparatus.Vec2
+import dev.voidfemme.hone.core.apparatus.redTipAt
 import dev.voidfemme.hone.core.apparatus.WorkspaceBounds
 import dev.voidfemme.hone.core.apparatus.radiansToDegrees
 import dev.voidfemme.hone.core.apparatus.snapToDetent
@@ -973,6 +974,8 @@ class ApparatusLayer(context: Context) : View(context) {
 
     /** Small taps that aren't the red dot: the folded body or the reading. */
     private var tapping: (() -> Unit)? = null
+    /** The pen tapped the red tip of this leg ([Marks]); null: the tips are only to look at. */
+    var onPrick: ((leg: Int) -> Unit)? = null
 
     /**
      * Where the calipers' reading was last drawn (for a tap on it), or null: the middle of its
@@ -1106,7 +1109,8 @@ class ApparatusLayer(context: Context) : View(context) {
                 // a tap on the calipers' reading, or on the folded apparatus's body: the host's
                 val readTap = onReadoutTap?.takeIf { device != InputDevice.STYLUS && onReadout(e.x, e.y) }
                 val foldTap = onFoldedTap?.takeIf { device != InputDevice.STYLUS && engine.hitFolded(dp(e.x, e.y)) }
-                (readTap ?: foldTap)?.let { act ->
+                val prick = onPrick?.takeIf { device == InputDevice.STYLUS }?.let { f -> engine.redTipAt(dp(e.x, e.y))?.let { i -> { f(i) } } }
+                (readTap ?: foldTap ?: prick)?.let { act ->
                     tapping = act
                     pointerId = e.getPointerId(0)
                     downAt = PointF(e.x, e.y)
@@ -1640,7 +1644,7 @@ class ApparatusLayer(context: Context) : View(context) {
         val barsOut = engine.bars.any { it.anchored || it.ext.value > 2f }
         val barAmount = engine.bars.maxOf { if (it.anchored) 20f else it.ext.value }
         val barOpacity = if (barsOut) (barAmount / 18f).coerceIn(0f, 1f) * fade else 0f
-        val triOpacity = (engine.triExt.value / 18f).coerceIn(0f, 1f) * fade
+        val triOpacity = ((if (engine.inside) -engine.triExt.value else engine.triExt.value) / 18f).coerceIn(0f, 1f) * fade
         line.strokeWidth = 0.75f
 
         if (barOpacity > 0.01f) {
@@ -1665,7 +1669,7 @@ class ApparatusLayer(context: Context) : View(context) {
             ring.alpha = 0xff
         }
         // compass ring with its detents, while the triangle is out in State B
-        if (shown == Mode.B && engine.triExt.value > 4f && sweeps()) {
+        if (shown == Mode.B && (engine.triExt.value > 4f || engine.inside) && sweeps()) {
             val r = kin.tipDistance(pose)
             val count = engine.detentCount
             line.strokeWidth = 0.6f
