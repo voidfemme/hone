@@ -92,6 +92,30 @@ class ChainPivot internal constructor(val id: Int, at: Vec2, angle: Float, lengt
     /** The first piece round a string: the loop's length, or null while it is loose. */
     var loop: Double? = null
         internal set
+    /** The first piece round a string (an experiment, see [StringRails]): the piece whose circle the string's curve rests on, where round that circle, and whether from inside the curve. Null: the string has a length of its own. */
+    var rim: Int? = null
+        internal set
+    internal var rimAt = 0.0
+    internal var rimIn = false
+    /** The apparatus that this piece is (an experiment, see [Guest]); null: a pivot. */
+    var guest: Guest? = null
+        internal set
+    /** The shortest its arrow can be, dp. */
+    internal val least get() = guest?.least ?: PivotChain.MIN_RADIUS
+    /** Its red dot's radius, dp. */
+    val dot get() = guest?.dot ?: PivotChain.DOT_RADIUS
+    /** Where the free tip stays while the dot is still on its way to its new place ([moveJoint]). */
+    internal var stays: Vec2? = null
+    /** The last piece of a linked chain (an experiment, see [lean]): the rail its tip is on, where what the chain draws touches it. Null: none. */
+    var touch: Int? = null
+        internal set
+    /** How far the triangle is tipped from pointing outward (an experiment, see [Coil]), and how far it shows. */
+    var tilt = 0f
+        internal set
+    internal var tiltShown = 0f
+    /** Where that is, and the place the chain turns about there. On a spiral ([seat]): where it meets that, seen from its dot. */
+    internal var spot = Vec2.Zero
+    internal var pole = Vec2.Zero
 }
 
 class PivotChain {
@@ -154,11 +178,16 @@ class PivotChain {
     var branches = false
     /** The lines on the page, as rails a tip can meet and the pen can ride; null: they are only lines. */
     var tracks: Tracks? = null
-        set(value) { if (value == null) for (p in list) if (p.parent.let { it != null && it < HOST }) unhang(p); field = value }
+        set(value) { if (value == null) for (p in list) if (p.parent.let { it != null && it < HOST }) unhang(p); if (value == null) for (p in list) { p.rim = null; p.touch = null }; field = value }
+    /** A triangle can be tipped, and its circle is then a spiral ([Coil]). */
+    var spirals = false
+        set(value) { if (!value) for (p in list) if (p.tilt != 0f) tip(p, 0f); field = value }
     /** The page moved under the pieces, or a line on it changed. */
     fun tracksMoved() { if (tracks != null) turnThrough() }
     /** Several tips may sit on one dot, and the arms round it are then rods ([Linkage]). */
     var linkages = false
+    /** A dot that is carried moves alone, and everything joined to it stays pinned (see [Carry] for all of it at once). */
+    var oneJoint = false
 
     /**
      * The apparatus's rail, or null while it isn't one (folded, the cursor, or plain B). The host
@@ -183,6 +212,9 @@ class PivotChain {
     var hostNext: Int? = null
         private set
     private var riding: ChainPivot? = null
+    /** The lead of the chain whose joined curve the pen is turning, or null. */
+    internal var spinning: Int? = null
+        private set
     /** Where the pen has a wound arrow's tip while it draws ([winds]). */
     private var wound: Vec2? = null
 
@@ -214,7 +246,7 @@ class PivotChain {
     /** Takes a piece away (back to storage). Pieces hanging off it stay where they are, free. */
     fun remove(id: Int) {
         val gone = byId(id) ?: return
-        for (p in list) if (p.parent == id) unhang(p)
+        for (p in list) { if (p.parent == id) unhang(p); if (p.rim == id) p.rim = null; if (p.touch == id) p.touch = null }
         // the pieces before it keep their arrows, the ones after it become a chain of their own
         val heir = list.firstOrNull { it.stem == id }
         if (heir != null) {
@@ -232,10 +264,15 @@ class PivotChain {
 
     fun clear() { list.clear(); hostNext = null }
 
+    /** An apparatus comes in as a piece, under all the others. */
+    internal fun seatGuest(p: ChainPivot) { list.add(0, p) }
+    /** The apparatus on the glass leads from piece [id] on. */
+    internal fun leadFrom(id: Int?) { hostNext = id; hostArmed = false }
+
     /** Exactly these pieces, for undo ([restore]). */
     internal fun put(pieces: List<ChainPivot>, host: Int?) {
         list.clear(); list += pieces
-        nextId = max(nextId, (pieces.maxOfOrNull { it.id } ?: 0) + 1)
+        nextId = max(nextId, (pieces.filter { it.id < Guest.FIRST }.maxOfOrNull { it.id } ?: 0) + 1)
         hostNext = host; hostArmed = false; strings.clear()
     }
 
@@ -252,7 +289,9 @@ class PivotChain {
         val to = p.parent ?: return null
         if (depth > list.size + 1) return null
         // however small that leaves p's circle: it shrinks to nothing and grows again past its dot
-        return railOf(to, target, depth + 1)?.meet(c(p, target), p.side)
+        val rail = railOf(to, target, depth + 1)
+        if (rail is Coil) return rail.touching(c(p, target), rail.c + p.spot)
+        return rail?.meet(c(p, target), p.side)
     }
 
     /**
@@ -261,9 +300,11 @@ class PivotChain {
      * the rail, and is then inside it), so its arrow turns to face the other way: its tip stays on
      * the meeting instead of jumping across the circle.
      */
-    private fun turnThrough() {
+    internal fun turnThrough() {
+        if (tracks != null) { rest(); if (list.any { it.touch != null }) { lean(); rest() } }
         for (p in list) {
-            (p.parent?.takeIf { it < HOST }?.let { tracks?.track(it) })?.let { t -> p.side = t.sideNow(c(p, true), p.side); p.freeLength = max(MIN_RADIUS, radius(p, true)) }
+            (p.parent?.takeIf { it < HOST }?.let { tracks?.track(it) })?.let { t -> p.side = t.sideNow(c(p, tracks?.lead(t.id) == null), p.side); p.freeLength = max(MIN_RADIUS, radius(p, true)) }
+            byId(p.parent)?.takeIf { leans(it) }?.let { q -> meeting(p, true, 0)?.let { p.spot = it - c(q, true); p.freeLength = max(MIN_RADIUS, radius(p, true)) } }
             // from the far crossing the dots are always on the same side of it
             val rail = p.parent?.let { railOf(it, true) }
             val now = rail?.takeIf { p.side == 1 }?.beyond(c(p, true))
@@ -273,24 +314,28 @@ class PivotChain {
     }
 
     /** How far [p]'s compass reaches: its circle's radius. */
-    fun radius(p: ChainPivot, target: Boolean = false): Float = linkedTip(p, target)?.distanceTo(c(p, target)) ?: radius(p, target, 0)
+    fun radius(p: ChainPivot, target: Boolean = false): Float = held(p, target)?.distanceTo(c(p, target)) ?: radius(p, target, 0)
 
     /** The dot [p]'s tip is on, or null. */
-    private fun linkedTip(p: ChainPivot, target: Boolean): Vec2? = when (val n = p.next) {
+    internal fun linkedTip(p: ChainPivot, target: Boolean): Vec2? = when (val n = p.next) {
         null -> null
         HOST -> wound?.takeIf { riding === p } ?: hostDot
         else -> byId(n)?.let { c(it, target) }
     }
 
+    /** Where [p]'s tip is held: by a dot, or where it stays while its own dot is on the way. */
+    private fun held(p: ChainPivot, target: Boolean): Vec2? = linkedTip(p, target)
+        ?: p.stays?.takeIf { !target && !p.folded && p.parent == null && (c(p, true) + Vec2.fromAngle(p.arm.angle) * p.freeLength).distanceTo(it) < 0.05f }
+
     /** Which way [p]'s arrow points, radians. */
     fun angle(p: ChainPivot, target: Boolean = false): Float =
-        linkedTip(p, target)?.let { t -> (t - c(p, target)).takeIf { it.length() > 1e-3f }?.angle() } ?: p.arm.angle
+        held(p, target)?.let { t -> (t - c(p, target)).takeIf { it.length() > 1e-3f }?.angle() } ?: p.arm.angle
 
     private fun radius(p: ChainPivot, target: Boolean, depth: Int): Float =
         meeting(p, target, depth)?.distanceTo(c(p, target)) ?: p.freeLength
 
     /** Where [p]'s triangle has its tip: on its circle. */
-    fun tip(p: ChainPivot, target: Boolean = false): Vec2 = linkedTip(p, target)
+    fun tip(p: ChainPivot, target: Boolean = false): Vec2 = held(p, target)
         ?: if (p.folded) c(p, target) + Vec2.fromAngle(p.arm.angle) * NUB
         else c(p, target) + Vec2.fromAngle(p.arm.angle) * radius(p, target)
 
@@ -301,14 +346,16 @@ class PivotChain {
         if (id == HOST) return host
         if (id < HOST) return tracks?.track(id)
         val p = byId(id) ?: return null
-        return Rail.Circle(c(p, target), radius(p, target, depth))
+        return coil(p, target) ?: Rail.Circle(c(p, target), radius(p, target, depth))
     }
 
+    /** Any piece is joined to the apparatus, one way or another. */
+    val hostTaken: Boolean get() = hostJoined || hostNext != null || list.any { it.next == HOST }
     /** Whether a piece hangs off the apparatus. */
     val hostJoined: Boolean get() = host != null && list.any { it.parent == HOST }
 
     /** [p] lets go of its parent: its reach stays what it is now. */
-    private fun unhang(p: ChainPivot) {
+    internal fun unhang(p: ChainPivot) {
         if (p.parent == null) return
         p.freeLength = max(MIN_RADIUS, radius(p, true))
         p.parent = null
@@ -330,17 +377,20 @@ class PivotChain {
             if (at === b) return true
             at = byId(at.parent)
         }
+        // or by way of a string that rests on a circle
+        if (list.any { it.touch != null }) return relies(listOf(a), listOf(b))
+        if (list.any { it.rim != null }) return leansOn(a, false, b, null)
         return false
     }
 
     /** A meeting: [from] hangs off [to] (a piece, or the apparatus, [HOST]) at [at]. Both rails pass through [at] and share a tangent there. */
-    data class Joint(val from: Int, val to: Int, val at: Vec2)
+    data class Joint(val from: Int, val to: Int, val at: Vec2, /** What the line across both at [at] goes through, when [from] is no piece with a dot. */ val pole: Vec2? = null)
 
     fun joints(target: Boolean = false): List<Joint> = list.mapNotNull { p ->
         val to = p.parent ?: return@mapNotNull null
         val at = meeting(p, target, 0) ?: return@mapNotNull null
         Joint(p.id, to, at)
-    }
+    } + rimJoints(target) + touchJoints()
 
     // ------------------------------------------------------------------
     // Links: tip on dot
@@ -381,7 +431,7 @@ class PivotChain {
     /** One piece of every linkage there is. */
     fun linkagesNow(): List<ChainPivot> { val seen = HashSet<Int>(); return list.filter { p -> p.id !in seen && inRods(p) && web(p).let { w -> w.forEach { seen += it.id }; true } } }
 
-    private fun reaching(p: ChainPivot) = (p.stem ?: p.id).let { id -> list.filter { it.next == id }.sortedBy { it.id } }
+    internal fun reaching(p: ChainPivot) = (p.stem ?: p.id).let { id -> list.filter { it.next == id }.sortedBy { it.id } }
     /** The piece whose rod [p]'s arrow is fixed to: the one chosen, or for an arrow that ends nowhere the first there is. */
     internal fun heldBy(p: ChainPivot): ChainPivot? { val to = reaching(p); return to.firstOrNull { it.id == p.hold } ?: if (p.next == null) to.firstOrNull() else null }
 
@@ -428,7 +478,7 @@ class PivotChain {
     fun linked(p: ChainPivot): Boolean = p.next != null || p.id == hostNext || before(p) != null || p.machine != null || p.stem != null || list.any { it.stem == p.id }
 
     /** Whether [p] meets anything tip to tip. */
-    private fun meets(p: ChainPivot): Boolean = p.parent != null || list.any { it.parent == p.id }
+    internal fun meets(p: ChainPivot): Boolean = p.parent != null || list.any { it.parent == p.id || it.rim == p.id || it.touch == p.id }
 
     /** The first piece of every chain of linked pieces. */
     fun leads(): List<ChainPivot> = list.filter { linked(it) && before(it) == null && it.stem == null && !inRods(it) }
@@ -524,7 +574,7 @@ class PivotChain {
     private fun gears(lead: ChainPivot) = if (lead.id == hostNext) from(lead) else from(lead).drop(1)
 
     /** Moves [pieces]' dots by [d]. [rigid]: at once, with whatever carries them, rather than gliding after. */
-    private fun carry(pieces: List<ChainPivot>, d: Vec2, rigid: Boolean = false) {
+    internal fun carry(pieces: List<ChainPivot>, d: Vec2, rigid: Boolean = false) {
         for (p in pieces) {
             p.centre.target += d
             if (rigid) { p.centre.value += d; p.arm.shown.value += d; p.arm.shown.target += d }
@@ -536,16 +586,17 @@ class PivotChain {
      * stretches and swings to follow. Pins stop where the string would go flat.
      */
     fun moveDot(p: ChainPivot, to: Vec2) {
+        if (oneJoint) { moveJoint(p, to); return }
         val d = to - p.centre.target
         val moving = tree(p)
         val lead = leadOf(p)
         val length = lead.loop
         // an arrow can't be shorter than its shortest
-        val back = before(p)?.centre?.target
+        val back = before(p)?.centre?.target; val least = before(p)?.least ?: MIN_RADIUS
         fun ok(k: Float): Boolean {
             if (back != null) {
                 val was = p.centre.target.distanceTo(back); val now = (p.centre.target + d * k).distanceTo(back)
-                if (now < MIN_RADIUS && now < was) return false
+                if (now < least && now < was) return false
             }
             if (length == null) return true
             val pins = pins(lead, true)
@@ -584,6 +635,11 @@ class PivotChain {
         // beside the numbers of the arms that share its dot, not on them
         for (m in mates(p)) if (m !== p) { busy += angle(m); if (m.id < p.id) busy += (numberAt(m) - at).angle() }
         if (p.id == hostNext) (host as? Rail.Circle)?.let { busy += (it.c - at).angle() }
+        // between an apparatus's legs there is only up and down
+        p.guest?.let { g ->
+            val b = listOf(-HALF_PI_F, HALF_PI_F, -HALF_PI_F - 0.4f, -HALF_PI_F + 0.4f, HALF_PI_F - 0.4f, HALF_PI_F + 0.4f).map { g.axis + it }.maxByOrNull { a -> busy.minOf { abs(angleDelta(it, a)) } }!!
+            return at + Vec2.fromAngle(b) * (g.dot + 18f)
+        }
         val a = (0 until 8).map { it * TAU_F / 8 }.maxByOrNull { a -> busy.minOf { abs(angleDelta(it, a)) } }!!
         // just outside the ring when the ring would run through it
         val r = ring(p)
@@ -606,7 +662,9 @@ class PivotChain {
     fun string(lead: ChainPivot): StringLoop? {
         val l = lead.loop ?: return null
         val pins = pins(lead)
-        strings[lead.id]?.takeIf { it.length == l && it.pins == pins }?.let { return it }
+        val had = strings[lead.id]?.takeIf { it.length == l }
+        had?.takeIf { it.pins == pins }?.let { return it }
+        had?.carried(pins)?.takeIf { isString(lead) }?.let { strings[lead.id] = it; return it }
         return StringLoop(pins, l).takeIf { isString(lead) && it.taut }?.also { strings[lead.id] = it }
     }
     /** The last one worked out for each chain: its outline is used again until a pin moves. */
@@ -619,8 +677,9 @@ class PivotChain {
     /** The string goes loose: the pen's next touch sets its length. */
     fun loosen(lead: ChainPivot) {
         if (lead.loop == null) return
-        lead.loop = null
+        lead.loop = null; lead.rim = null
         cue(CueKind.LOOSE)
+        if (tracks != null) rest()
     }
 
     // ------------------------------------------------------------------
@@ -629,7 +688,8 @@ class PivotChain {
 
     /** The triangle's three corners: tip, then the base, which faces the dot. */
     fun triangle(p: ChainPivot, tipAt: Vec2 = p.arm.shown.value): List<Vec2> {
-        val d = (tipAt - p.centre.value).normalized().let { if (it == Vec2.Zero) Vec2(0f, 1f) else it }
+        val out = (tipAt - p.centre.value).normalized().let { if (it == Vec2.Zero) Vec2(0f, 1f) else it }
+        val d = if (p.tiltShown == 0f) out else out.rotate(p.tiltShown)
         // folded in, only the tip shows past the dot's edge
         if (p.folded && p.next == null) {
             val n = d.perpendicular() * NUB_HALF
@@ -650,10 +710,11 @@ class PivotChain {
     /** The piece and part under [at] (dots first, topmost piece first), or null. */
     fun hit(at: Vec2, slop: Float = HIT_SLOP): Hit? {
         // a folded arrow's tip shows at its dot's edge: pressed there, past the dot, it's the arrow
-        for (p in list.asReversed()) if (p.folded && at.distanceTo(p.centre.value) > DOT_RADIUS + 2f &&
+        for (p in list.asReversed()) if (p.folded && p.guest == null && at.distanceTo(p.centre.value) > DOT_RADIUS + 2f &&
             distanceToPolygon(triangle(p), at) <= slop * 0.6f) return Hit(p, Part.TRIANGLE)
-        for (p in list.asReversed()) if (at.distanceTo(p.centre.value) <= DOT_RADIUS + slop) return Hit(p, Part.DOT)
-        for (p in list.asReversed()) if (distanceToPolygon(triangle(p), at) <= slop * 0.6f) return Hit(p, Part.TRIANGLE)
+        // (an apparatus is taken hold of by its own dot and arrow)
+        for (p in list.asReversed()) if (p.guest == null && at.distanceTo(p.centre.value) <= DOT_RADIUS + slop) return Hit(p, Part.DOT)
+        for (p in list.asReversed()) if (p.guest == null && distanceToPolygon(triangle(p), at) <= slop * 0.6f) return Hit(p, Part.TRIANGLE)
         return list.filter { isGear(it) }.map { it to abs(at.distanceTo(it.centre.value) - ring(it)) }
             .filter { it.second <= slop }.minByOrNull { it.second }?.let { Hit(it.first, Part.RING) }
     }
@@ -664,11 +725,14 @@ class PivotChain {
         return edge > PEN_ON_DOT && railAt(at)?.let { railOf(it)!!.distance(at) < edge } == true
     }
 
+    /** Whether something meets rail [id]. */
+    private fun joined(id: Int) = list.any { it.parent == id || it.touch == id || it.touch != null && tracks?.curve(leadOf(it).id) == id || it.rim != null && tracks?.loop(it.id)?.id == id }
+
     /** The rail nearest [at] within [reach] (a piece's id, or [HOST] for the apparatus once a piece hangs off it), or null. */
     fun railAt(at: Vec2, reach: Float = RAIL_REACH): Int? {
         // linked pieces have their own ways to draw (startRide), and a pin has no circle
-        val ids = list.filter { !it.folded && !linked(it) }.map { it.id } + (if (hostJoined) listOf(HOST) else emptyList()) +
-            (tracks?.let { t -> t.near(at, reach).filter { l -> l.open || list.any { it.parent == l.id } }.map { it.id } } ?: emptyList())
+        val ids = list.filter { !it.folded && !linked(it) && (it.guest == null || meets(it)) }.map { it.id } + (if (hostJoined) listOf(HOST) else emptyList()) +
+            (tracks?.let { t -> t.near(at, reach).filter { l -> l.open || joined(l.id) }.map { it.id } } ?: emptyList())
         return ids.mapNotNull { id -> railOf(id)?.let { id to it.distance(at) } }
             .filter { it.second <= reach }
             .minByOrNull { it.second }?.first
@@ -710,7 +774,7 @@ class PivotChain {
             val mine = tree(p)
             val q = list.filter { it.stem == null && it.id !in sat && it !in mine && !meets(it) && it.centre.target.distanceTo(want) <= JOIN_REACH &&
                 (before(it) != null || it.id == hostNext || linkages && linked(it) && it.machine == null) && !isString(leadOf(it)) }.minByOrNull { it.centre.target.distanceTo(want) } ?: return false
-            carry(mine, q.centre.target - p.centre.target)
+            if (oneJoint) moveJoint(p, q.centre.target) else carry(mine, q.centre.target - p.centre.target)
             p.stem = q.id; seated = true
             cue(CueKind.CONNECT, if (isGear(p)) listOf(1.0, p.speed.value) else emptyList())
             return true
@@ -742,6 +806,18 @@ class PivotChain {
             }
         }
 
+        /** The dot the tip can click onto at [want], and how far off it is; one it was on when this drag began only after it has been off it. */
+        private fun dotNear(want: Vec2): Pair<Int, Float>? {
+            val p = piece
+            fun apart(id: Int, d: Float): Boolean { if (d > JOIN_REACH) close -= id; return id !in close }
+            val dots = list.filter { it !== p }.map { it.id to it.centre.target.distanceTo(want) } + listOfNotNull(hostDot?.let { HOST to it.distanceTo(want) })
+            return dots.filter { (id, d) -> apart(id, d) && d <= JOIN_REACH }
+                .filter { (id, _) -> if (id == HOST) !meets(p) && list.none { it.next == HOST } && leadOf(p).id != hostNext else linkRefusal(p, byId(id)!!) == null }
+                .minByOrNull { it.second }
+        }
+        /** Whether the tip has something to do at [want]: it is on a dot, or could click onto something there. */
+        internal fun catches(want: Vec2): Boolean = piece.next != null || dotNear(want) != null || !linked(piece) && bestMeeting(piece, want) != null || catchNear(piece, want) != null
+
         private fun arrow(want: Vec2) {
             val p = piece
             // on a dot already: the tip carries that dot, unless this same drag only just put it there (or it's the apparatus's)
@@ -758,24 +834,20 @@ class PivotChain {
                 p.folded = false; leadOf(p).loop = null
                 cue(CueKind.UNFOLD)
             } else if (out < FOLD_IN && p.machine == null && !meets(p) && leadOf(p).id != hostNext) {
-                p.folded = true; leadOf(p).loop = null
+                p.folded = true; leadOf(p).loop = null; p.touch = null
                 cue(CueKind.FOLD)
                 return
             }
-            fun apart(id: Int, d: Float): Boolean { if (d > JOIN_REACH) close -= id; return id !in close }
-            val dots = list.filter { it !== p }.map { it.id to it.centre.target.distanceTo(want) } + listOfNotNull(hostDot?.let { HOST to it.distanceTo(want) })
-            val near = dots.filter { (id, d) -> apart(id, d) && d <= JOIN_REACH }
-                .filter { (id, _) -> if (id == HOST) !meets(p) && list.none { it.next == HOST } && leadOf(p).id != hostNext else linkRefusal(p, byId(id)!!) == null }
-                .minByOrNull { it.second }
+            val near = dotNear(want)
             val kiss = if (linked(p)) null else bestMeeting(p, want)
-            if (near != null && (kiss == null || near.second <= kiss.distance)) { link(p, near.first); made = true }
-            else aim(p, want)
+            if (near != null && (kiss == null || near.second <= kiss.distance)) { p.touch = null; link(p, near.first); made = true }
+            else catchNear(p, want)?.let { catch(p, it) } ?: run { letGo(p); aim(p, want) }
         }
     }
 
     fun beginDrag(at: Vec2, slop: Float = HIT_SLOP): Drag? = hit(at, slop)?.let { h0 ->
         // of several dots on one place, the last one put there
-        val h = if (h0.part == Part.DOT && h0.piece.stem == null) mates(h0.piece).lastOrNull { it.stem != null }?.let { Hit(it, Part.DOT) } ?: h0 else h0
+        val h = if (h0.part == Part.DOT && h0.piece.stem == null) mates(h0.piece).lastOrNull { it.stem != null && it.guest == null }?.let { Hit(it, Part.DOT) } ?: h0 else h0
         // the piece in hand comes to the top
         list.remove(h.piece); list += h.piece
         Drag(h.piece, h.part, at)
@@ -793,42 +865,51 @@ class PivotChain {
         if (best != null) {
             best.apply()
             cue(CueKind.CONNECT)
+            if (best.at != null) { p.arm.angle = (best.at - cp).angle(); turnThrough(); return best.with }
             // both triangles to the meeting
             val child = if (best.childIsP) p else byId(best.with)!!
             val at = meeting(child, true, 0)
             if (at != null) {
                 child.arm.angle = (at - child.centre.target).angle()
-                byId(child.parent)?.let { par -> par.arm.angle = (at - par.centre.target).angle() }
+                byId(child.parent)?.let { par -> swing(par, at, par.centre.target) }
             }
             child.beyond = null
             turnThrough()
             return best.with
         }
         p.arm.angle = (want - cp).let { if (it.length() < 1e-3f) Vec2.fromAngle(p.arm.angle) else it }.angle()
-        if (p.parent == null) p.freeLength = max(MIN_RADIUS, want.distanceTo(cp)).let { reachMatch?.settle(it, p.id) ?: it }
+        if (p.parent == null) p.freeLength = max(p.least, want.distanceTo(cp)).let { if (p.guest != null) it else reachMatch?.settle(it, p.id) ?: it }
         turnThrough()
         return null
     }
 
-    private class Meeting(val with: Int, val distance: Float, val childIsP: Boolean, val apply: () -> Unit)
+    private class Meeting(val with: Int, val distance: Float, val childIsP: Boolean, val at: Vec2? = null, val apply: () -> Unit)
 
     private fun bestMeeting(p: ChainPivot, want: Vec2): Meeting? {
         val found = ArrayList<Meeting>()
+        // a spiral's own arrow is what sets its size: others come to it
+        if (leans(p)) return null
         // which crossing of the dots' line with [rail], seen from [from], lies nearest [near]
-        fun sideFor(rail: Rail, from: Vec2, near: Vec2): Int? =
-            rail.sides.filter { s -> rail.meet(from, s)?.let { it.distanceTo(from) >= MIN_RADIUS * 0.5f } == true }
+        fun short(p: ChainPivot) = if (p.guest == null) MIN_RADIUS * 0.5f else p.least
+        fun sideFor(rail: Rail, from: Vec2, near: Vec2, least: Float): Int? =
+            rail.sides.filter { s -> rail.meet(from, s)?.let { it.distanceTo(from) >= least } == true }
                 .minByOrNull { s -> rail.meet(from, s)!!.distanceTo(near) }
         for (q in list) {
             if (q === p || q.parent == p.id || p.parent == q.id || q.folded || linked(q)) continue
+            if (leans(q)) {
+                val at = coil(q, true)!!.takeIf { p.parent == null && !under(q, p) && it.distance(want) <= JOIN_REACH }?.touching(p.centre.target, want) ?: continue
+                if (at.distanceTo(want) <= JOIN_REACH && at.distanceTo(p.centre.target) >= short(p)) found += Meeting(q.id, at.distanceTo(want), true) { p.parent = q.id; seat(p, q, at) }
+                continue
+            }
             val t = tip(q, true)
             val d = t.distanceTo(want)
             if (d > JOIN_REACH) continue
             // p hangs off q (q's rail sets p's reach); if p already hangs off something, q hangs off p
             if (p.parent == null && !under(q, p)) {
-                val s = sideFor(railOf(q.id, true) ?: continue, p.centre.target, t) ?: continue
+                val s = sideFor(railOf(q.id, true) ?: continue, p.centre.target, t, short(p)) ?: continue
                 found += Meeting(q.id, d, true) { p.parent = q.id; p.side = s }
             } else if (q.parent == null && !under(p, q)) {
-                val s = sideFor(railOf(p.id, true) ?: continue, q.centre.target, want) ?: continue
+                val s = sideFor(railOf(p.id, true) ?: continue, q.centre.target, want, short(q)) ?: continue
                 found += Meeting(q.id, d, false) { q.parent = p.id; q.side = s }
             }
         }
@@ -837,15 +918,19 @@ class PivotChain {
         val mark = h?.mark
         if (h != null && mark != null && p.parent == null && hostNext == null && list.none { it.parent == HOST }) {
             val d = mark.distanceTo(want)
-            if (d <= JOIN_REACH) sideFor(h, p.centre.target, mark)?.let { s ->
+            if (d <= JOIN_REACH) sideFor(h, p.centre.target, mark, short(p))?.let { s ->
                 found += Meeting(HOST, d, true) { p.parent = HOST; p.side = s }
             }
         }
         if (p.parent == null) tracks?.near(want, JOIN_REACH)?.forEach { t ->
+            if (byId(tracks?.lead(t.id))?.let { leansOn(it, true, p, null) } == true) return@forEach
+            if (list.any { it.touch != null } && byId(tracks?.lead(t.id) ?: tracks?.turns(t.id))?.let { relies(from(it), listOf(p)) } == true) return@forEach
             val (side, at) = t.touching(p.centre.target, want) ?: return@forEach
             val d = at.distanceTo(want)
-            if (d <= JOIN_REACH && at.distanceTo(p.centre.target) >= MIN_RADIUS * 0.5f) found += Meeting(t.id, d, true) { p.parent = t.id; p.side = side }
+            if (d <= JOIN_REACH && at.distanceTo(p.centre.target) >= short(p)) found += Meeting(t.id, d, true) { p.parent = t.id; p.side = side }
         }
+        // fitted to one curve already: a string can still come to rest on its circle
+        if (p.parent != null) rimNear(p, want)?.let { m -> found += Meeting(m.track, m.distance, true, m.at) { m.lead.rim = p.id; m.lead.rimAt = m.angle; m.lead.rimIn = m.inside; m.lead.loop = m.length } }
         return found.minByOrNull { it.distance }
     }
 
@@ -863,7 +948,7 @@ class PivotChain {
         if (q == null || q.centre.target.distanceTo(at) > JOIN_REACH) { hostArmed = true; return }
         if (!held || !hostArmed) return
         hostNext = q.id
-        carry(tree(q), at - q.centre.target)
+        if (oneJoint) moveJoint(q, at) else carry(tree(q), at - q.centre.target)
         linkCue(q)
     }
 
@@ -873,21 +958,34 @@ class PivotChain {
 
     fun step(dt: Float = ApparatusConfig.STEP_SECONDS) {
         for (p in list) p.centre.step(dt, ApparatusConfig.FOLLOW_OMEGA, ApparatusConfig.FOLLOW_ZETA)
+        settleStrings()
         for (p in list) {
             p.arm.shown.target = tip(p)
             p.arm.shown.step(dt, ApparatusConfig.FOLLOW_OMEGA, ApparatusConfig.FOLLOW_ZETA)
+            val lean = if (leans(p)) p.tilt else 0f
+            if (p.tiltShown != lean) p.tiltShown = if (abs(lean - p.tiltShown) < 0.01f) lean else p.tiltShown + (lean - p.tiltShown) * (dt * 20f).coerceAtMost(1f)
         }
+    }
+
+    /** Pins on their way: what rests on their strings goes along. */
+    private fun settleStrings() {
+        val t = tracks ?: return
+        if (list.any { it.touch != null }) lean()
+        if (list.none { it.rim != null || it.parent.let { up -> up != null && up < HOST && t.lead(up) != null } }) return
+        rest()
+        for (p in list) p.parent?.takeIf { it < HOST && t.lead(it) != null }?.let { t.track(it) }?.let { p.side = it.sideNow(c(p, false), p.side); p.freeLength = max(MIN_RADIUS, radius(p)) }
     }
 
     /** Puts every piece exactly where it's going (no glide): for tests and for a restored layout. */
     fun settleNow() {
         for (p in list) p.centre.snap(p.centre.target)
-        for (p in list) p.arm.shown.snap(tip(p))
+        settleStrings()
+        for (p in list) { p.arm.shown.snap(tip(p)); p.tiltShown = if (leans(p)) p.tilt else 0f }
     }
 
     fun atRest(eps: Float = 0.02f): Boolean = list.all { p ->
         p.centre.value.distanceTo(p.centre.target) < eps && p.centre.velocity.length() < eps &&
-            p.arm.shown.value.distanceTo(tip(p)) < eps && p.arm.shown.velocity.length() < eps
+            p.arm.shown.value.distanceTo(tip(p)) < eps && p.arm.shown.velocity.length() < eps && p.tiltShown == (if (leans(p)) p.tilt else 0f)
     }
 
     // ------------------------------------------------------------------
@@ -931,8 +1029,14 @@ class PivotChain {
      */
     fun startLinkedRide(at: Vec2, reach: Float = RAIL_REACH, anywhere: Boolean = false): PenRide? {
         linkagesNow().firstNotNullOfOrNull { p -> Linkage(this, p).let { l -> l.grip(at, reach)?.let { g -> LinkRide(this, p, l, g) } } }?.let { return it }
-        gripAt(at, reach)?.let { return GearRide(it.lead, at, it.arm, it.way) }
-        stringAt(at, reach)?.let { l -> return StringRide(l, string(l)!!, at) }
+        val grip = gripAt(at, reach)
+        curveUnder(at, reach, grip)?.let { return Ride(it, at) }
+        grip?.let { return GearRide(it.lead, at, it.arm, it.way) }
+        stringAt(at, reach)?.let { l ->
+            // others meet it: the pen can go on from it to them, and may be nearer one of those
+            if (tracks?.loop(l.id)?.let { joined(it.id) } == true) startRide(at, reach)?.let { return it }
+            return StringRide(l, string(l)!!, at)
+        }
         if (!anywhere) return null
         val l = leads().filter { isString(it) && it.loop == null }.minByOrNull { l -> pins(l).let { p -> p.minOf { it.distanceTo(at) } } } ?: return null
         val s = StringLoop.through(pins(l), at) ?: return null
@@ -1041,6 +1145,15 @@ class PivotChain {
         }
         fun pen(t: Double): Vec2 = tip(ends.lastIndex, t)
 
+        /** The place the whole chain turns about, for the drawing tip, as it stands: the tip goes square to the line from there. The last arrow has no part in it. Null: there is none (it stands still, or is on a track). */
+        internal fun pole(): Vec2? {
+            val k = r.lastIndex
+            if (rack != null || k < 1 || abs(w[k]) < 1e-6) return null
+            var x = centre.x.toDouble(); var y = centre.y.toDouble()
+            for (i in 0 until k) { val s = r[i] * (1 - w[i] / w[k]); x += s * cos(a[i]); y += s * sin(a[i]) }
+            return Vec2(x.toFloat(), y.toFloat())
+        }
+
         /** Arrow [arm]'s tip (0: the lead's) with the lead turned by [t]. */
         fun tip(arm: Int, t: Double): Vec2 {
             var x = centre.x.toDouble() + drift.x * t; var y = centre.y.toDouble() + drift.y * t
@@ -1143,7 +1256,7 @@ class PivotChain {
      * that tip makes. Only the lead's angle counts, kept adding up past whole turns, so the pen's
      * pace doesn't matter and going back runs back along the same line.
      */
-    inner class GearRide internal constructor(val lead: ChainPivot, pen: Vec2, val arm: Int = 0, way0: Int = 0) : PenRide {
+    inner class GearRide internal constructor(val lead: ChainPivot, pen: Vec2, val arm: Int = 0, way0: Int = 0, start: Double = 0.0) : PenRide {
         private val all = ways(lead).map { Gears(lead, it) }
         val gears = all[way0]
         private val others = all - gears
@@ -1178,7 +1291,9 @@ class PivotChain {
             if (on == HOST || gears.rack != null) riding = lead
             // a folded chain: how large it stands and how it is turned, which turning it doesn't change
             for (p in all.flatMap { it.turning } + lead) if (p.machine != null) stands[p.id] = p.scaleAndTurn(radius(p).toDouble(), angle(p).toDouble()) to p.phase
-            turned = seek(0.0, pen, 0)
+            // joined to another curve by its last arrow: that is let be while it turns
+            if (all.any { g -> g.turning.any { it.touch != null } }) spinning = lead.id
+            turned = seek(start, pen, 0)
             from = turned
             kept = turned
             add(turned); add(turned)
@@ -1247,6 +1362,8 @@ class PivotChain {
             // the apparatus's own arrow hasn't turned, so its chain goes back to it
             if (on == HOST) { turned = 0.0; place(); riding = null }
             else if (gears.rack != null) { riding = null; wound = null }
+            // and one that is joined goes back to where it touches the other
+            if (spinning == lead.id) { turned = 0.0; place(); spinning = null }
             // a folded chain left with its tip near its dot goes on to where its arrow can be taken hold of
             for (p in tree(lead)) { val s = stands[p.id]; val m = p.machine; if (s != null && m != null && p.next == null) p.pose(s.first.first, s.first.second, m.rest(p.phase)) }
         }
@@ -1299,6 +1416,10 @@ class PivotChain {
         /** The pen came down on two tips that meet: which circle it follows is settled by where it goes. */
         private var open: Joint?
         override val settled get() = if (open != null) 0 else points.size
+        /** On what a chain draws: the chain's arms, turning along with the pen. */
+        private var spin: GearRide? = null
+        /** How far the pen has gone round past the end of a spiral, radians: it comes back just as far first. */
+        private var past = 0.0
 
         init {
             last = railOf(start)?.project(pen) ?: pen
@@ -1311,7 +1432,7 @@ class PivotChain {
             val other = if (on == j.from) j.to else j.from
             val a = railOf(on); val b = railOf(other)
             if (a != null && b != null && b.distance(pen) < a.distance(pen) - 0.3f) {
-                byId(on)?.let { it.arm.angle = (j.at - it.centre.value).takeIf { d -> d.length() > 1e-3f }?.angle() ?: it.arm.angle }
+                byId(on)?.let { swing(it, j.at, it.centre.value) }
                 on = other
                 path[0] = other
             }
@@ -1333,25 +1454,28 @@ class PivotChain {
                 for (k in 1 until n) points += rail.c + Vec2.fromAngle(a0 + d * k / n) * rail.r
             }
             (rail as? Track)?.let { points += it.along(a, b, ARC_STEP) }
+            (rail as? Coil)?.let { points += it.along(a, b, ARC_STEP) }
             points += b
         }
 
         override fun move(pen: Vec2) {
             open?.let { choose(it, pen); return }
             val cur = railOf(on) ?: return
-            val q = cur.follow(last, pen) ?: return
+            val q = if (cur is Coil) cur.onward(last, pen, past).let { past = it.second; it.first } else cur.follow(last, pen) ?: return
             // a meeting on this rail whose line (through the piece's dot and the meeting) the pen just crossed, near the meeting
             for (j in joints()) {
                 val other = when (on) { j.from -> j.to; j.to -> j.from; else -> continue }
                 val next = railOf(other) ?: continue
-                val dot = byId(j.from)?.centre?.value ?: continue
+                val dot = j.pole ?: byId(j.from)?.centre?.value ?: continue
                 val dir = (j.at - dot).normalized()
                 if (dir == Vec2.Zero) continue
                 fun side(v: Vec2) = dir.x * (v.y - j.at.y) - dir.y * (v.x - j.at.x)
                 val s0 = side(last); val s1 = side(q)
                 if (cur.near(last, j.at) && cur.near(q, j.at) && (s0 >= 0f) != (s1 >= 0f)) {
+                    // right on the meeting it isn't past it yet: seen from the other rail it could still be before it, and be handed back
+                    if ((cur is Track || next is Track || cur is Coil || next is Coil) && abs(s1) < 0.5f) return
                     along(cur, last, j.at)
-                    on = other
+                    on = other; past = 0.0
                     path += other
                     last = j.at
                     val q2 = next.follow(last, pen) ?: return
@@ -1368,10 +1492,20 @@ class PivotChain {
 
         /** The triangle of the piece the pen is on is the drawing point: it goes round with the pen. */
         private fun nib() {
+            val chain = byId(tracks?.turns(on))
+            if (spin?.lead !== chain) { spin?.end(); spin = chain?.let(::turner) }
+            spin?.move(last)
             val p = byId(on) ?: return
-            val d = last - p.centre.value
-            if (d.length() > 1e-3f) p.arm.angle = d.angle()
+            swing(p, last, p.centre.value)
         }
+        private fun turner(lead: ChainPivot): GearRide? {
+            val g = gearsOf(lead)?.takeIf { it.rack == null } ?: return null
+            // where on its curve the pen is, nearly
+            val all = 2 * Math.PI * (g.turns ?: MOST_TURNS); val n = (all / g.step).toInt().coerceIn(48, MOST_POINTS)
+            val t = (0 until n).minByOrNull { g.pen(all * it / n).distanceTo(last) }!! * all / n
+            return GearRide(lead, last, from(lead).size - 1, 0, if (t > all / 2) t - all else t)
+        }
+        override fun end() { spin?.end(); spin = null; byId(on)?.let(::reachable) }
     }
 
     companion object {

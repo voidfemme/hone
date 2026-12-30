@@ -16,6 +16,7 @@ import dev.voidfemme.hone.core.apparatus.PivotChain
 import dev.voidfemme.hone.core.apparatus.ReachMatch
 import dev.voidfemme.hone.core.apparatus.Vec2
 import dev.voidfemme.hone.core.apparatus.angleDelta
+import dev.voidfemme.hone.core.apparatus.dropLost
 import dev.voidfemme.hone.core.apparatus.restore
 import dev.voidfemme.hone.core.apparatus.state
 import kotlin.math.PI
@@ -34,6 +35,14 @@ enum class Trial(val key: String, val label: String, val does: String, val start
     BRANCH("branches", "several arms from one dot", "carry a pivot's dot onto a dot that has a tip on it: one lead drives both, and every free tip draws at once"),
     LINK("linkages", "two tips on one dot", "the arms round that dot become rods of fixed length, as in a four-bar linkage: pull any moving dot or tip with the pen; tap a dot to fix or free its arrow"),
     UNDO("undo-instruments", "undo the instruments too", "undo and redo also take back what your hands did with the apparatus and the pivots, in the order it all happened"),
+    PIN("page-pins", "pivots are pins in the page", "pivots move with the page, also out of sight, and so does the apparatus unless a foot is on a wall; a red triangle at the edge points to each one out of sight, larger the nearer it is, and a tap on it brings it back"),
+    GUEST("apparatus-pivot", "the apparatus is a pivot", "wherever a pivot can go in a chain, so can the apparatus: tips, dots, gears and strings; not while a foot is on a wall"),
+    TWO("two-apparatuses", "a second apparatus", "another one, with its own place on the rail"),
+    ONE("one-joint", "move one joint at a time", "a joint of a chain moves by itself and every other stays pinned where it is; drag an arm to carry the whole chain"),
+    OVAL("oval-rails", "ellipses join the chain", "a pivot's tip or an ellipse's second arrow clicks onto another curve where they touch, and the pen goes on from one to the other"),
+    SPIRAL("tipped-arrows", "tip an arrow for a spiral", "hold a pivot's arrow until it clicks, then slide: the triangle tips toward the finger, and the circle becomes a spiral"),
+    FOLLOW("page-follows", "the page goes along with the line", "while a curve is drawn whose pivots are partly out of sight, the page slides gently toward them"),
+    GUIDE("guide-colour", "guides stand out from the page", "the pivots' thin lines take their colour from what is behind them"),
 }
 
 fun Prefs.tries(t: Trial) = sp.getBoolean(t.key, t.starts)
@@ -42,6 +51,7 @@ fun Prefs.tries(t: Trial) = sp.getBoolean(t.key, t.starts)
 class Trials(private val page: HonePage) {
     private val prefs get() = page.settings
     private val engine get() = page.apparatus.engine
+    private val engines get() = page.tools.map { it.engine }
     private val chain get() = page.pivots.chain
     private val hair = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -51,13 +61,20 @@ class Trials(private val page: HonePage) {
     /** The settings changed: each experiment comes in or goes. */
     fun apply() {
         fun on(t: Trial) = prefs.tries(t)
-        engine.changeOfMind = if (on(Trial.CHANGE)) engine.changeOfMind ?: ChangeOfMind() else null
-        engine.evenClicks = if (on(Trial.EVEN)) engine.evenClicks ?: EvenClicks(::click) else null
+        page.secondApplied(); page.pins.turn(on(Trial.PIN))
+        for (e in engines) {
+            e.changeOfMind = if (on(Trial.CHANGE)) e.changeOfMind ?: ChangeOfMind() else null
+            e.evenClicks = if (on(Trial.EVEN)) e.evenClicks ?: EvenClicks(::click) else null
+        }
         val match = if (on(Trial.MATCH) && prefs.snapping) chain.reachMatch ?: ReachMatch(::circles) { page.feel?.cue(Cue(CueKind.RATIO, listOf(it))) } else null
-        chain.reachMatch = match; engine.reachMatch = match
-        page.apparatus.over = if (on(Trial.TAP_SIGN)) ::drawTapSign else null
-        chain.tracks = if (on(Trial.CURVES)) chain.tracks ?: Curves(page) else null
+        chain.reachMatch = match; for (e in engines) e.reachMatch = match
+        for (t in page.tools) t.over = if (on(Trial.TAP_SIGN)) { c -> drawTapSign(c, t.engine) } else null
+        chain.tracks = if (on(Trial.CURVES) || on(Trial.OVAL)) (chain.tracks as? Curves ?: Curves(page)).also { it.lines = on(Trial.CURVES); it.ovals = on(Trial.OVAL) } else null
+        chain.dropLost()
+        chain.oneJoint = on(Trial.ONE)
+        chain.spirals = on(Trial.SPIRAL); page.pivots.tipping = if (on(Trial.SPIRAL)) page.pivots.tipping ?: Tipping(page.pivots) { page.snapping } else null
         chain.racks = on(Trial.RACK); chain.branches = on(Trial.BRANCH); chain.linkages = on(Trial.LINK)
+        page.guests.turn(on(Trial.GUEST))
         val folds = on(Trial.FOLD) || on(Trial.INK)
         page.pivots.over = if (match != null || folds || on(Trial.LINK)) { c -> drawBraces(c); if (match != null) drawMatch(c); if (folds) machines.draw(c) } else null
         page.pivots.hand = if (on(Trial.FOLD)) machines else null
@@ -65,8 +82,15 @@ class Trials(private val page: HonePage) {
         page.pivots.shelf = if (on(Trial.FOLD)) { x, y, at -> if (page.shelfRect()?.contains(x, y) == true) machines.shelf.firstOrNull()?.let { dev.voidfemme.hone.core.apparatus.Folding.place(chain, it, at) } else null } else null
         page.pivots.onShelfTap = { page.host.machineTapped(null) }
         if (!on(Trial.UNDO)) moves = null else if (moves == null) moves = Moves({ page.undoTop }, { page.redoTop }).also { note() }
-        page.apparatus.invalidate(); page.pivots.invalidate()
+        guides = if (on(Trial.GUIDE)) (guides ?: Guides(page)).also { it.open() } else { guides?.close(); null }
+        page.pivots.guides = guides; for (t in page.tools) t.guides = guides
+        page.pivots.slide = if (on(Trial.FOLLOW) && on(Trial.PIN)) page.follows else null
+        page.tools.forEach { it.invalidate() }; page.pivots.invalidate()
     }
+
+    /** The colours of the instruments' thin lines, while they are taken from the page. */
+    var guides: Guides? = null
+        private set
 
     /** Chains folded into one pivot. */
     val machines = Machines(page)
@@ -82,14 +106,18 @@ class Trials(private val page: HonePage) {
     var drew = false
     private var resting = true
 
-    private fun now() = Moves.State(engine.place(), chain.state())
+    private fun now() = Moves.State(page.pins.place(page.apparatus), page.pins.pieces(), page.tools.getOrNull(1)?.takeIf { it.engine.bounds != null }?.let { page.pins.place(it) })
+    /** The page moved something the hands didn't: undo starts from how it is now. */
+    fun settled() { moves?.settle(now()) }
 
     /** The hands are off: where everything stands is where undo comes back to. */
     fun note() {
+        guides?.look()
+        page.guests.sync()
         val m = moves ?: return
-        if (engine.isHeld || page.pivots.inHand || engine.bounds == null) return
+        if (page.pivots.inHand || engine.bounds == null || engines.any { it.isHeld }) return
         // the apparatus's own line comes a moment after the pen lifts, and belongs to the same move
-        if (!engine.atRest() && !resting) return
+        if (!resting && !engines.all { it.atRest() }) return
         resting = true
         val s = now()
         // what was written before the move goes in before it
@@ -100,12 +128,15 @@ class Trials(private val page: HonePage) {
     /** A frame of the apparatus moving. */
     fun frame() {
         if (moves == null) return
-        if (engine.isHeld) resting = false else if (engine.atRest()) note()
+        if (engines.any { it.isHeld }) resting = false else if (engines.all { it.atRest() }) note()
     }
 
     private fun go(s: Moves.State) {
-        engine.glideTo(s.place); page.pivots.apparatusMoved(); chain.restore(s.chain)
-        page.apparatus.wake(); page.pivots.wake()
+        page.guests.restoring {
+            engine.glideTo(page.pins.seen(s.place)); page.tools.getOrNull(1)?.let { t -> s.second?.let { t.engine.glideTo(page.pins.seen(it)) } }
+            page.pivots.apparatusMoved(); chain.restore(page.pins.seen(s.chain))
+        }
+        page.tools.forEach { it.wake() }; page.pivots.wake()
     }
     fun undo(doc: () -> Boolean) = moves?.undo(::go, doc) ?: doc()
     fun redo(doc: () -> Boolean) = moves?.redo(::go, doc) ?: doc()
@@ -117,8 +148,8 @@ class Trials(private val page: HonePage) {
 
     /** Every circle a reach can match: the pivots' own, and the apparatus's while it shows one. */
     private fun circles(): List<ReachMatch.Circle> {
-        val out = chain.pivots.filter { !it.folded }.mapTo(ArrayList()) { ReachMatch.Circle(it.centre.value, chain.radius(it, true), it.id) }
-        if (engine.compass) out += ReachMatch.Circle(engine.pivot.value, engine.kin.tipDistance(engine.targetPose()), engine)
+        val out = chain.pivots.filter { !it.folded && it.guest == null }.mapTo(ArrayList()) { ReachMatch.Circle(it.centre.value, chain.radius(it, true), it.id) }
+        for (e in engines) if (e.compass) out += ReachMatch.Circle(e.pivot.value, e.kin.tipDistance(e.targetPose()), e)
         return out
     }
 
@@ -130,7 +161,7 @@ class Trials(private val page: HonePage) {
         word.color = hair.color; word.typeface = Ui.sans
         val t = when (m.times) { 1f -> "="; 2f -> "×2"; else -> "½" }
         // behind the dot, where its own arrow is not
-        val a = ((m.circle.owner as? Int)?.let { chain.byId(it) }?.let { chain.angle(it) } ?: engine.currentPose().triAngle) + PI.toFloat()
+        val a = ((m.circle.owner as? Int)?.let { chain.byId(it) }?.let { chain.angle(it) } ?: ((m.circle.owner as? ApparatusEngine) ?: engine).currentPose().triAngle) + PI.toFloat()
         val at = m.circle.c + Vec2.fromAngle(a) * (PivotChain.DOT_RADIUS + 14f)
         canvas.drawText(t, at.x, at.y - (word.ascent() + word.descent()) / 2f, word)
     }
@@ -138,14 +169,14 @@ class Trials(private val page: HonePage) {
     /** Arrows fixed to a rod: a brace across the corner between them. */
     private fun drawBraces(canvas: Canvas) {
         hair.color = HexColor.withAlpha(Ui.theme.text, 0xff); hair.strokeWidth = 1.5f
-        for ((c, a, b) in chain.braces()) { val p = c + Vec2.fromAngle(a) * 18f; val q = c + Vec2.fromAngle(b) * 18f; canvas.drawLine(p.x, p.y, q.x, q.y, hair) }
+        for ((c, a, b) in chain.braces()) if (page.pins.sees(c)) { val p = c + Vec2.fromAngle(a) * 18f; val q = c + Vec2.fromAngle(b) * 18f; canvas.drawLine(p.x, p.y, q.x, q.y, hair) }
     }
 
     /** Whether the next tap on the red dot does something: it slides the legs and the arrow in. */
-    fun tapPullsIn() = !engine.isHeld && engine.mode != Mode.A && engine.deployed
+    fun tapPullsIn(engine: ApparatusEngine = this.engine) = !engine.isHeld && engine.mode != Mode.A && engine.deployed
 
-    private fun drawTapSign(canvas: Canvas) {
-        if (!tapPullsIn()) return
+    private fun drawTapSign(canvas: Canvas, engine: ApparatusEngine) {
+        if (!tapPullsIn(engine)) return
         val pose = engine.currentPose()
         // in the widest gap between the parts, so it covers none of them
         val busy = listOf(pose.triAngle, pose.angle, pose.angle + PI.toFloat())

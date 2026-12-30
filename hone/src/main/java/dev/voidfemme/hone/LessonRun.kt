@@ -5,7 +5,9 @@ import dev.voidfemme.hone.core.apparatus.PivotChain
 import dev.voidfemme.hone.core.apparatus.tutorial.Event
 import dev.voidfemme.hone.core.apparatus.tutorial.Lesson
 import dev.voidfemme.hone.core.apparatus.tutorial.Lessons
+import dev.voidfemme.hone.core.apparatus.tutorial.Observation
 import dev.voidfemme.hone.core.apparatus.tutorial.Step
+import dev.voidfemme.hone.core.apparatus.tutorial.StraightLine
 import dev.voidfemme.hone.core.apparatus.tutorial.Tracker
 import java.util.Locale
 
@@ -15,22 +17,25 @@ import java.util.Locale
  * interface: begin one with [HonePage.startPractice]; [HonePage.Host.chapterChanged] says when to read it again.
  */
 class LessonRun internal constructor(private val page: HonePage, private val prefs: Prefs, val lesson: Lesson) {
-    private val tracker = Tracker(Lessons.all).apply { load(prefs.lessonsDone, prefs.lessonsBest); start(lesson.id) }
+    private val tracker = Tracker(all).apply { load(prefs.lessonsDone, prefs.lessonsBest); start(this@LessonRun.lesson.id) }
     val steps: List<Step> get() = lesson.steps
     /** The step it is at, from 0; past the last one at the end. */
     var at = steps.indexOfFirst { it.id !in tracker.done }.coerceAtLeast(0)
         private set
     val step: Step? get() = steps.getOrNull(at)
-    val said: String? get() = tracker.missed
+    val said: String? get() = tracker.missed ?: pivots
+    /** What was missing when a pivot was last let go of. */
+    private var pivots: String? = null
     /** How close the last measured try came: "0.4 mm off", and the best so far. */
     var reading: String? = null
         private set
-    val next: Lesson? get() = Lessons.all.getOrNull(Lessons.all.indexOf(lesson) + 1)
+    val next: Lesson? get() = all.getOrNull(all.indexOf(lesson) + 1)
 
     init { go(at) }
 
     fun go(to: Int) {
         at = to.coerceIn(0, steps.size)
+        pivots = null
         step?.let { tracker.repeat(it.id) }
     }
 
@@ -48,8 +53,15 @@ class LessonRun internal constructor(private val page: HonePage, private val pre
         return true
     }
 
+    /** A hand let go of a pivot, and the step wasn't met by it. True when there is something else to say now. */
+    internal fun letGo(engine: ApparatusEngine, chain: PivotChain): Boolean {
+        val was = pivots
+        pivots = step?.miss?.invoke(Observation(engine, chain, 1.0, emptyList()))
+        return pivots != was
+    }
+
     companion object {
-        val all: List<Lesson> get() = Lessons.all
+        val all: List<Lesson> get() = Lessons.all + StraightLine.lesson
         /** How many of [lesson]'s steps have been done. */
         fun done(prefs: Prefs, lesson: Lesson): Int { val d = prefs.lessonsDone.orEmpty().split(',').toSet(); return lesson.steps.count { it.id in d } }
     }

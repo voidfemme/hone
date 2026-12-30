@@ -30,7 +30,7 @@ class WetInk {
     /** Paints what is new in the first [settled] of [pts] (times [scale], px), [width] px thick. */
     fun add(pts: List<Vec2>, settled: Int, scale: Float, width: Float) {
         // another line, or this one begun again
-        if (line !== pts || settled < done) { clear(); line = pts }
+        if (line !== pts || settled < done) { tiles.clear(); done = 0; line = pts }
         var a = maxOf(0, done - 1)
         done = settled
         while (a < settled - 1) {
@@ -51,8 +51,9 @@ class WetInk {
     /** The page this is shown on, px: nothing is painted off it. */
     private fun paint(x0: Float, y0: Float, x1: Float, y1: Float) {
         for (i in tile(x0)..tile(x1)) for (j in tile(y0)..tile(y1)) {
-            if (i < 0 || j < 0 || i >= ACROSS || j >= ACROSS) continue
-            val b = tiles.getOrPut(i * 1000L + j) { Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ALPHA_8) }
+            if (i < -off || j < -off || i >= ACROSS + off || j >= ACROSS + off) continue
+            if (off > 0 && tiles.size >= MOST) makeRoom(key(i, j))
+            val b = tiles.getOrPut(key(i, j)) { Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ALPHA_8) }
             onto.setBitmap(b)
             onto.save()
             onto.translate(-i * SIZE.toFloat(), -j * SIZE.toFloat())
@@ -62,6 +63,18 @@ class WetInk {
         onto.setBitmap(null)
     }
 
+    private fun key(i: Int, j: Int) = (i + HALF) * WIDE + (j + HALF)
+    private fun col(k: Long) = (k / WIDE).toInt() - HALF
+    private fun row(k: Long) = (k % WIDE).toInt() - HALF
+
+    /** How many tiles beyond the screen are painted too: some of it can come into sight. */
+    private var off = 0
+    private var mx = 0f; private var my = 0f
+    /** The page slides while the line is drawn, and now ([x], [y]) is in the middle of what is seen, px. */
+    fun roam(x: Float, y: Float) { off = BEYOND; mx = x / SIZE - 0.5f; my = y / SIZE - 0.5f }
+    /** The tile furthest from what is seen goes, for [k]. */
+    private fun makeRoom(k: Long) { if (k !in tiles) tiles.keys.maxByOrNull { maxOf(kotlin.math.abs(col(it) - mx), kotlin.math.abs(row(it) - my)) }?.let { tiles.remove(it) } }
+
     private fun tile(v: Float) = floor(v / SIZE).toInt()
 
     fun draw(canvas: Canvas, colour: Int) {
@@ -70,10 +83,10 @@ class WetInk {
             show.color = colour
             show.colorFilter = PorterDuffColorFilter(colour, PorterDuff.Mode.SRC_IN)
         }
-        for ((at, b) in tiles) canvas.drawBitmap(b, (at / 1000) * SIZE.toFloat(), (at % 1000) * SIZE.toFloat(), show)
+        for ((at, b) in tiles) canvas.drawBitmap(b, col(at) * SIZE.toFloat(), row(at) * SIZE.toFloat(), show)
     }
 
-    fun clear() { tiles.clear(); line = null; done = 0 }
+    fun clear() { tiles.clear(); line = null; done = 0; off = 0 }
 
     private companion object {
         const val SIZE = 512
@@ -81,5 +94,10 @@ class WetInk {
         const val RUN = 200
         /** Tiles across or down the biggest screen: ink past that is off it. */
         const val ACROSS = 16
+        /** So many more on every side for a page that slides, and the most there are then. */
+        const val BEYOND = 40
+        const val MOST = 160
+        const val HALF = 1000
+        const val WIDE = 100_000L
     }
 }

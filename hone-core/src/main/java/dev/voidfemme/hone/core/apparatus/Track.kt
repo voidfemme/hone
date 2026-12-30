@@ -35,6 +35,9 @@ class Way(raw: List<Vec2>) {
     /** Which way it goes at [s], over a few dp of it: a hand's tremble doesn't turn it. */
     fun toward(s: Float): Vec2 = (at(s + SMOOTH) - at(s - SMOOTH)).normalized()
 
+    /** From the least to the most it reaches, across and down. */
+    val span: Pair<Vec2, Vec2> by lazy { Vec2(at.minOf { it.x }, at.minOf { it.y }) to Vec2(at.maxOf { it.x }, at.maxOf { it.y }) }
+
     /** How far along it is nearest [q], and how far off that is. */
     fun nearest(q: Vec2): Pair<Float, Float> {
         var best = Float.MAX_VALUE; var s = 0f
@@ -122,4 +125,10 @@ interface Tracks {
     fun near(at: Vec2, reach: Float): List<Track>
     /** The line with this number, where it is now, or null when it has gone. */
     fun track(id: Int): Track?
+    /** The curve of the string whose first pin is [lead], as a rail ([StringRails]), or null; and which string a rail is, or null. */
+    fun loop(lead: Int): Track? = null
+    fun lead(id: Int): Int? = null
+    /** The number of the rail that is what the linked chain from [lead] on draws, or null; and which chain draws a rail, or null. */
+    fun curve(lead: Int): Int? = null
+    fun turns(id: Int): Int? = null
 }

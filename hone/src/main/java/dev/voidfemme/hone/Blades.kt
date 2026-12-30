@@ -119,11 +119,11 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.GATHER -> page.gatherList()?.let { l -> val keys = l.words.mapTo(HashSet()) { it.group.key }; page.shownWords.filter { it.key in keys }.map { it.box }.takeIf { it.isNotEmpty() }?.let { bs -> blade.at(RectF(bs[0]).apply { bs.forEach { union(it) } }) } }
             // room beside the drawing for what its other frames reach
             Kind.FRAMES -> page.framesRect()?.let { blade.at(it.apply { inset(0f, -Ui.dp(this@Blades.c, 48f)) }) }
-            Kind.READ, Kind.KEPT -> page.read()?.let { r -> blade.at(readBox(page, r.locus).apply { if (r.key == "legs") inset(0f, -Ui.dp(this@Blades.c, 64f)) }) }
+            Kind.READ, Kind.KEPT -> page.read()?.let { r -> blade.at(readBox(page, r.locus).apply { if (r.key.endsWith("legs")) inset(0f, -Ui.dp(this@Blades.c, 64f)) }) }
             Kind.CURSOR, Kind.CELL -> (page.looseCaret()?.apply { top -= Ui.dp(this@Blades.c, 10f); bottom += Ui.dp(this@Blades.c, 24f) } ?: page.cursor)?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
             Kind.SHELF -> page.shelfRect()?.let { blade.at(RectF(0f, it.top - page.surface.top, 1f, it.bottom - page.surface.top)) }
             Kind.WIDTH, Kind.SPEED, Kind.MACHINE -> {
-                val a = page.apparatus; val d = c.resources.displayMetrics.density
+                val a = page.active; val d = c.resources.displayMetrics.density
                 val on = if (asked == Kind.WIDTH) a.engine.currentPose().let { listOf(a.engine.readingSpot(it, 30f, 8f)?.at ?: it.pivot) }
                     else pivot?.let { p -> page.pivots.chain.let { listOf(it.numberAt(p), p.centre.value, it.tip(p)) } + (if (asked == Kind.MACHINE) page.trials.machines.reach(p) else emptyList()) } ?: return
                 val r = Ui.dp(c, 20f)

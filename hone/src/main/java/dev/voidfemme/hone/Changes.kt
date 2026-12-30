@@ -65,5 +65,19 @@ object Changes {
         "Hold a heading and press gather for a contents list that stays right, or every page's headings. Hold a linked word for everything that links to the same page, or gather a tag's pages from page, title and tags.",
         "Draw a clock and let it tell the time: hold a hand, press motion, and say whether it is the hour, the minute or the second. A drawing can also follow a slider, or fill up as a list's boxes are ticked, and a readout can show the time or the date.",
         "A drawing can be a flip book. Select it, press motion, then frames, and draw each one right on the page; then flick the drawing to set it going. Copied drawings can be pasted now, too.",
+    ), listOf(
+        "Pivots are pins in the page. They move with it, out of sight too, and a red triangle at the edge points to each one out there: larger the nearer it is. Tap it to bring the pivot back.",
+        "The apparatus lies on the page too. Put a foot on a wall and it stays where it is while the page moves.",
+        "The apparatus can go anywhere a pivot can in a chain: a tip, a dot, a gear or a pin of a string.",
+        "A second apparatus has its own place on the rail, just under the first.",
+        "Move one joint of a chain and every other stays pinned, so an ellipse is easy to turn the way you want. Drag an arm to carry the whole chain.",
+        "Ellipses join the chain: a pivot's tip clicks onto one, and the pen goes on from it to the circle and back.",
+        "Draw along pivots that are partly out of sight and the page slides gently with the pen.",
+        "The pivots' thin lines take their colour from what is behind them, so they show on any colour. Each of these has a switch in tools, width.",
+    ), listOf(
+        "Two ellipses can touch. Pull an ellipse's second arrow onto another ellipse, a circle or a line: it clicks where they touch, and the pen goes on from one to the other.",
+        "A new lesson, a straight line from two circles: two arrows of the same length, turning against each other, draw a line. Circles and ellipses click onto it.",
+        "Spirals. Hold a pivot's arrow until it clicks, then slide away: the triangle points at your finger, and the further off you are the finer it turns. Lift without sliding for right, left, outward.",
+        "The lessons after the first minute notice again when a step is done.",
     ))
 }

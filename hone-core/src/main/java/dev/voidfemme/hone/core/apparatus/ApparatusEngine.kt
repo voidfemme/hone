@@ -157,6 +157,22 @@ class ApparatusEngine {
     var changeOfMind: ChangeOfMind? = null
     /** A pulled arrow clicks at other circles' reaches. */
     var reachMatch: ReachMatch? = null
+    /** It is a piece of a chain, joined to others ([Guest]): the pen that carries it doesn't draw. */
+    var quiet = false
+    /** After every move of the hand on it. */
+    var moved: (() -> Unit)? = null
+    /** A tap on the red dot, out on the page: true when that did something else than slide everything in. */
+    var tapped: (() -> Boolean)? = null
+    /** A finger wants the arrow's tip there: whether it goes right there, out of its steps. */
+    var tipPull: ((want: Vec2) -> Boolean)? = null
+    /** With no foot on a wall it lies on the page, which can be moved under it, also out of sight ([ApparatusPin]). */
+    var roams = false
+    /** Part of it was out of sight when it was last taken hold of: the page's edge doesn't hold it back then. */
+    var reachesOut = false
+        private set
+    /** Taken back into sight, or no longer able to be out of it. */
+    fun allInSight() { reachesOut = false }
+    private val loose get() = reachesOut && roams && bars.none { it.anchored }
 
     private var drag: DragSession? = null
     private var inkSource: InkSource? = null
@@ -640,6 +656,8 @@ class ApparatusEngine {
         internal val scale: Float,
         internal val dimsScale: Float,
         internal val bounds: WorkspaceBounds?,
+        /** Taken on the page ([ApparatusPin.place]): whether the arrow and each leg are out, their lengths then being the page's. Null: on the glass. */
+        internal val outOnPage: List<Boolean>? = null,
     ) {
         enum class Kind {
             /** Folded in storage. */
@@ -742,7 +760,7 @@ class ApparatusEngine {
     /** Where the red dot goes back to: exactly where it was, if the page is the same; otherwise as near as fits. */
     private fun returnPivot(p: Place): Vec2 {
         val at = p.pose.pivot
-        if (p.bounds == bounds) return at
+        if (p.bounds == bounds || roams && p.anchors.all { it == null }) return at
         return clampTranslation(at, lengthsNow(p).copy(pivot = at))
     }
 
@@ -875,6 +893,8 @@ class ApparatusEngine {
             if (first) { mode = Mode.A; unfold.snap(0f) }
             return
         }
+        // on the page and not on a wall: it goes where the page goes, and the page's new edges are nothing to it
+        if (roams && !headingHome && restoring == null && (mode == Mode.B || mode == Mode.B1) && bars.none { it.anchored }) return
         // Resized while deployed: walls moved, so let go of anchors and keep everything inside.
         for (bar in bars) if (bar.anchored) unanchor(bar, pull = 0f)
         if (headingHome) { pivot.target = homePosition(newBounds); return }
@@ -1078,6 +1098,7 @@ class ApparatusEngine {
         tipSnaps.fill(null)
         settledOn = null
         val target = hitTest(p, device) ?: return false
+        reachesOut = roams && (mode == Mode.B || mode == Mode.B1) && bounds?.allows(kin.extentPoints(targetPose()) { true }, margin = -0.5f) == false
         if (mode == Mode.A && target != DragTarget.PIVOT) return false
         if (mode == Mode.C && target == DragTarget.TRIANGLE) return false      // locked in C
         if (mode == Mode.B1 && target == DragTarget.TRIANGLE && device == InputDevice.STYLUS) return false
@@ -1140,6 +1161,7 @@ class ApparatusEngine {
         }
         evaluateState()
         if (d.mode != mode) rebaseline(d, p)
+        moved?.invoke()
     }
 
     fun pointerUp(velocity: Vec2? = null): Boolean {
@@ -1161,6 +1183,7 @@ class ApparatusEngine {
             // [staysOpen], only its legs and arrow go in);
             // closed or in storage, a tap makes it the cursor; a tap on the cursor brings it back.
             when {
+                mode != Mode.CURSOR && mode != Mode.A && tapped?.invoke() == true -> {}
                 mode == Mode.CURSOR -> toggleCursorMode()
                 deployed -> putAway()
                 cursorEnabled -> toggleCursorMode()
@@ -1455,7 +1478,11 @@ class ApparatusEngine {
      */
     private fun clampTranslation(desired: Vec2, pose: Pose): Vec2 {
         val b = bounds ?: return desired
-        val local = kin.extentPoints(pose.copy(pivot = Vec2.Zero)) { !bars[it].anchored }
+        // partly out of sight already: only the red dot stays in, or, out itself, it is free
+        if (loose && !b.contains(pivot.target, -1f) && !b.corridor.contains(pivot.target, -1f)) return desired
+        // carried off the page toward storage, however far its arrow and legs reach, it goes where the hand goes
+        if (roams && drag?.target == DragTarget.PIVOT && bars.none { it.anchored } && !b.storageInside && !b.contains(desired) && b.corridor.contains(desired)) return desired
+        val local = if (loose) listOf(Vec2.Zero) else kin.extentPoints(pose.copy(pivot = Vec2.Zero)) { !bars[it].anchored }
         val minX = local.minOf { it.x }; val maxX = local.maxOf { it.x }
         val minY = local.minOf { it.y }; val maxY = local.maxOf { it.y }
         fun clampAxis(v: Float, lo: Float, hi: Float) = if (lo <= hi) v.coerceIn(lo, hi) else (lo + hi) / 2f
@@ -1563,7 +1590,9 @@ class ApparatusEngine {
         val axis = Vec2.fromAngle(angle.target) * barDir(i)
         val desired = (d.startExt(i) + (p - d.startPointer).dot(axis)).coerceAtLeast(0f)
         val hit = b.rayHit(pivot.target, axis)
-        val maxExt = (hit.distance - kin.halfSep(unfold.target) - dims.barHalfWidth).coerceAtLeast(0f)
+        val wall = (hit.distance - kin.halfSep(unfold.target) - dims.barHalfWidth).coerceAtLeast(0f)
+        // a leg that reaches out of sight isn't on the wall it passes: pulled in under it first, it can go onto it
+        val maxExt = if (loose && bar.ext.target > wall + 0.5f) Float.MAX_VALUE else wall
         var ext = min(desired, maxExt)
         // near a line or a guide the red tip settles on it (at the wall, the wall wins)
         if (desired < maxExt) ext = settleLeg(i, ext, maxExt) else tipSnaps[i] = null
@@ -1648,6 +1677,7 @@ class ApparatusEngine {
             d.gesture = g
             evenClicks?.begin(triAngle.target); reachMatch?.clear()
         }
+        if (d.gesture != TriangleGesture.STYLUS && d.gesture != TriangleGesture.UNDECIDED && pullTip(d, p)) return
         when (d.gesture) {
             TriangleGesture.STYLUS -> if (mode == Mode.B || mode == Mode.D) rotateTriangleStylus(p)
             TriangleGesture.ASSEMBLY -> rotateAssembly(d, p)
@@ -1670,6 +1700,20 @@ class ApparatusEngine {
             TriangleGesture.ROTATIONAL -> rotateTriangleDetented(d, p)
             null -> {}
         }
+    }
+
+    /** The tip goes with the finger, any way at all, where there is something for it ([tipPull]); the legs turn with it. */
+    private fun pullTip(d: DragSession, p: Vec2): Boolean {
+        val pull = tipPull ?: return false
+        if (mode != Mode.B && mode != Mode.B1) return false
+        val stem = kin.triBase(1f) + dims.triHeight
+        val want = d.startPivot + Vec2.fromAngle(d.startTriAngle) * (stem + d.startTriExt) + (p - d.startPointer)
+        if (!pull(want)) return false
+        val v = want - pivot.target
+        if (v.length() < dims.triHeight) return true
+        val by = angleDelta(triAngle.target, v.angle())
+        triAngle.target = normalizeAngle(triAngle.target + by); angle.target = normalizeAngle(angle.target + by); triExt.target = v.length() - stem
+        return true
     }
 
     /** The arrow clicks where its circle is as large as another, half of it or double. */
@@ -1736,7 +1780,7 @@ class ApparatusEngine {
     /** §2: maximum extension comes from the real border along the triangle's direction. */
     fun maxTriangleExt(from: Vec2, direction: Float, axisAngle: Float = angle.target): Float {
         val b = bounds ?: return 0f
-        val ray = b.rayHit(from, Vec2.fromAngle(direction)).distance
+        val ray = if (loose) b.width + b.height else b.rayHit(from, Vec2.fromAngle(direction)).distance
         val border = (ray - kin.triBase(1f) - dims.triHeight - Cfg.TRIANGLE_TIP_MARGIN).coerceAtLeast(0f)
         return limitByBars(targetPose().copy(pivot = from, angle = axisAngle, triAngle = direction), border)
     }
@@ -1776,6 +1820,7 @@ class ApparatusEngine {
     fun fits(pose: Pose): Boolean {
         if (!clearsBars(pose)) return false
         val b = bounds ?: return true
+        if (loose) return true
         return b.allows(kin.extentPoints(pose) { !bars[it].anchored }, margin = -0.5f)
     }
 
@@ -1812,7 +1857,9 @@ class ApparatusEngine {
                 if (staysOpen && drag == null) pivot.target = homePosition(b)
                 return
             }
-        } else if (b.storageContains(pivot.target, -Cfg.STORAGE_HYSTERESIS)) {
+        } else if (b.storageContains(pivot.target, -Cfg.STORAGE_HYSTERESIS) &&
+            // slid under storage with the page, it isn't put away: it is carried there, or sent
+            (!roams || drag?.target == DragTarget.PIVOT || pivot.target.distanceTo(homePosition(b)) < 0.5f)) {
             fold()
             return
         }
@@ -1927,7 +1974,7 @@ class ApparatusEngine {
             if (pivot.value.distanceTo(pivot.target) < 0.1f && pivot.velocity.length() < 1f) { inkTrail = false; return null }
             return InkSource.PIVOT
         }
-        if (d.device != InputDevice.STYLUS) return null
+        if (d.device != InputDevice.STYLUS || quiet && (mode == Mode.B || mode == Mode.B1)) return null
         return when {
             d.target == DragTarget.PIVOT && (mode == Mode.C || mode == Mode.D) -> InkSource.PIVOT
             d.target == DragTarget.PIVOT && mode == Mode.B1 && Cfg.B1_STYLUS_DRAWS -> InkSource.PIVOT

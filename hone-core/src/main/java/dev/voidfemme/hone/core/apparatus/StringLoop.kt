@@ -17,7 +17,16 @@ import kotlin.math.sqrt
  * Every point of the curve is found along a ray from the pins' middle: the loop's length only
  * grows outward along it, so each direction has exactly one point.
  */
-class StringLoop(val pins: List<Vec2>, val length: Double) {
+class StringLoop private constructor(val pins: List<Vec2>, val length: Double, base: StringLoop?) {
+    constructor(pins: List<Vec2>, length: Double) : this(pins, length, null)
+    /** The same string where its outline was worked out, and how far this one is from there. */
+    val base: StringLoop = base ?: this
+    val shift: Vec2 = if (base == null) Vec2.Zero else pins[0] - base.pins[0]
+    /** This string round [to], when they are the same pins carried along together; null: they are not. */
+    internal fun carried(to: List<Vec2>): StringLoop? {
+        val d = to[0] - base.pins[0]
+        return StringLoop(to, length, base).takeIf { to.size == pins.size && to.indices.all { i -> to[i].distanceTo(base.pins[i] + d) < 2e-3f } }
+    }
     private val cx = pins.sumOf { it.x.toDouble() } / pins.size
     private val cy = pins.sumOf { it.y.toDouble() } / pins.size
     val middle = Vec2(cx.toFloat(), cy.toFloat())
@@ -39,7 +48,40 @@ class StringLoop(val pins: List<Vec2>, val length: Double) {
         return 1.0 / sqrt((x / a) * (x / a) + (y / b) * (y / b))
     }
 
+    private val round: List<Vec2> by lazy { hull(pins) }
+    private val sides: List<Double> by lazy { round.indices.map { round[it].distanceTo(round[(it + 1) % round.size]).toDouble() } }
+
+    /**
+     * Three pins or more, not in one line. Along the ray the string's length bends only upward, so stepping
+     * along its slope (Newton) from far out comes down on the point and never past it, in a few steps.
+     */
     private fun search(ux: Double, uy: Double): Double {
+        val h = round; val n = h.size
+        if (n < 3) return halving(ux, uy)
+        var r = length
+        repeat(30) {
+            val x = cx + ux * r; val y = cy + uy * r
+            // the sides of the pins' outline seen from there are left out; the string goes to where they begin and end
+            var kept = 0.0; var a = -1; var b = -1
+            for (k in 0 until n) {
+                val p = h[k]; val q = h[(k + 1) % n]; val o = h[(k + n - 1) % n]
+                val sees = seen(p, q, x, y); val before = seen(o, p, x, y)
+                if (!sees) kept += sides[k]
+                if (sees && !before) a = k else if (!sees && before) b = k
+            }
+            if (a < 0 || b < 0) return halving(ux, uy)
+            val ax = x - h[a].x; val ay = y - h[a].y; val bx = x - h[b].x; val by = y - h[b].y
+            val da = hypot(ax, ay); val db = hypot(bx, by)
+            val step = (kept + da + db - length) / ((ux * ax + uy * ay) / da + (ux * bx + uy * by) / db)
+            if (!step.isFinite()) return halving(ux, uy)
+            r -= step
+            if (abs(step) < 1e-7) return r
+        }
+        return halving(ux, uy)
+    }
+    private fun seen(p: Vec2, q: Vec2, x: Double, y: Double) = (q.x - p.x).toDouble() * (y - p.y) - (q.y - p.y).toDouble() * (x - p.x) < 0
+
+    private fun halving(ux: Double, uy: Double): Double {
         var lo = 0.0; var hi = length
         repeat(40) {
             val m = (lo + hi) / 2
@@ -77,7 +119,7 @@ class StringLoop(val pins: List<Vec2>, val length: Double) {
     }
 
     /** The whole curve, closed (its first point again at the end). */
-    val outline: List<Vec2> by lazy { arc(0.0, 2 * Math.PI, 4f, arrayListOf(at(0.0))) }
+    val outline: List<Vec2> by lazy { if (this.base !== this) this.base.outline.map { it + shift } else arc(0.0, 2 * Math.PI, 4f, arrayListOf(at(0.0))) }
 
     fun distance(p: Vec2): Float = outline.zipWithNext().minOf { (a, b) -> distanceToSegment(p, a, b) }
 
