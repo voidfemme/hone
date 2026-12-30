@@ -43,6 +43,7 @@ enum class Trial(val key: String, val label: String, val does: String, val start
     LEVEL("arrow-level", "the arrow lines up with the red tips", "at rest the arrow's tip is on the line between the legs' red tips, and pulled or pushed it clicks as it comes back there; the pen on it rules that line between open legs. The red tips settle on pivots too, also while the arrow is out"),
     MARKS("pricked-marks", "mark the page with a red tip", "tap a red tip of the calipers with the pen: a small cross stays where it points, over everything, for pivots and the apparatus to settle on. It never joins what it lies on. Tap there again, or rub it out, and it is gone"),
     TWO("two-apparatuses", "a second apparatus", "another one, with its own place on the rail"),
+    MAP("own-gestures", "your own gesture map", "what you changed on the gesture map, in settings, holds; off, every gesture does what it came with"),
     ONE("one-joint", "move one joint at a time", "a joint of a chain moves by itself and every other stays pinned where it is; drag an arm to carry the whole chain"),
     PULL("pull-apart", "pull a joint apart", "an arrow's tip pulled off a dot, another tip or a curve comes off it; a tap on the red mark does the same. To move a dot, drag the dot"),
     BACK("tap-sets-back", "tap a pivot to set it back", "a tap on the red dot of a pivot that is joined to nothing sets its arrow back as it came out, as the apparatus slides everything in"),
@@ -90,9 +91,9 @@ class Trials(private val page: HonePage) {
         page.pivots.tapSetsBack = on(Trial.BACK); page.pivots.penDraws = on(Trial.PEN)
         chain.spirals = on(Trial.SPIRAL); page.pivots.tipping = if (on(Trial.SPIRAL)) page.pivots.tipping ?: Tipping(page.pivots) { page.snapping } else null
         chain.racks = on(Trial.RACK); chain.branches = on(Trial.BRANCH); chain.linkages = on(Trial.LINK)
-        page.guests.turn(on(Trial.GUEST))
+        page.guests.turn(on(Trial.GUEST)); page.hands.turn(if (on(Trial.MAP)) prefs.gestures else null)
         val folds = on(Trial.FOLD) || on(Trial.INK)
-        page.pivots.over = if (match != null || folds || on(Trial.LINK)) { c -> drawBraces(c); if (match != null) drawMatch(c); if (folds) machines.draw(c) } else null
+        page.pivots.over = if (match != null || folds || on(Trial.LINK) || page.hands.shows) { c -> page.hands.draw(c); drawBraces(c); if (match != null) drawMatch(c); if (folds) machines.draw(c) } else null
         page.pivots.hand = if (on(Trial.FOLD)) machines else null
         page.pivots.tapOn = if (folds) { at -> machines.named(at)?.let { p -> { page.host.machineTapped(p) } } } else null
         page.pivots.shelf = if (on(Trial.FOLD)) { x, y, at -> if (page.shelfRect()?.contains(x, y) == true) machines.shelf.firstOrNull()?.let { dev.voidfemme.hone.core.apparatus.Folding.place(chain, it, at) } else null } else null
@@ -162,8 +163,8 @@ class Trials(private val page: HonePage) {
         if (strong && prefs.haptics) page.apparatus.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
-    /** The pivots' dots, and the tips that nothing holds. */
-    private fun pivotPlaces(): List<Vec2> = chain.pivots.filter { it.guest == null }.flatMap { p -> if (p.folded || chain.linked(p) || p.parent != null) listOf(p.centre.value) else listOf(p.centre.value, chain.tip(p)) }
+    /** The pivots' dots, and their arrows' tips, a chain's last one too. */
+    private fun pivotPlaces(): List<Vec2> = chain.pivots.filter { it.guest == null }.flatMap { p -> if (p.folded) listOf(p.centre.value) else listOf(p.centre.value, chain.tip(p)) }
 
     /** Every circle a reach can match: the pivots' own, and the apparatus's while it shows one. */
     private fun circles(): List<ReachMatch.Circle> {

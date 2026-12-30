@@ -30,10 +30,12 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
 
     private fun lessons(): List<View> {
         val out = arrayListOf(head("Euclid"), Parts.note(c, "Constructions from the Elements, done with the apparatus on this page. His words come as you draw."))
-        for (l in Construction.all) {
+        fun rows(all: List<dev.voidfemme.hone.core.apparatus.tutorial.Lesson>) { for (l in all) {
             val was = page.settings.chapter(l.id)?.split('|')?.takeIf { it.size == 3 && it[0] == page.document.id }
             out.add(LessonRow(c, l, was?.get(1)?.split(',')?.count { it.isNotEmpty() } ?: 0) { if (page.startChapter(l.id) != null) drawer().close() else page.host.end("The page is still opening.") })
-        }
+        } }
+        rows(Construction.all)
+        out.add(head("draw your own calculator")); out.add(Parts.note(c, "Crosses and a line on this page, and the instruments reckon on them.")); rows(Construction.reckoning)
         out.add(head("the instruments")); out.add(Parts.note(c, "Short lessons with the apparatus and the pivots."))
         for (l in LessonRun.all) out.add(LessonRow(c, l, LessonRun.done(page.settings, l)) { page.startPractice(l.id); drawer().close() })
         return out

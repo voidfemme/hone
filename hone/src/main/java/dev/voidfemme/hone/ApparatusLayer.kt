@@ -937,7 +937,11 @@ class ApparatusLayer(context: Context) : View(context) {
 
     private var pointerId = -1
     /** A finger (or the pen) has hold of the apparatus or the cursor right now: the page under it holds still. */
-    val inHand: Boolean get() = pointerId >= 0 || stretching
+    val inHand: Boolean get() = pointerId >= 0 || stretching || pressed()
+    /** A changed press is down ([changed]). */
+    var pressed: () -> Boolean = { false }
+    /** A press whose gestures do something else than they came with (an experiment, see [Hands]); null from it: it goes on here. */
+    var changed: ((MotionEvent) -> Boolean?)? = null
     private var downAt = PointF()
     private var heldCursor = false
     private var nearMiss = false
@@ -988,7 +992,7 @@ class ApparatusLayer(context: Context) : View(context) {
      * A press on the calipers' reading (this view's px). Only where no part of the apparatus is
      * under the press: the reading must never get in the way of handling it.
      */
-    private fun onReadout(x: Float, y: Float): Boolean {
+    internal fun onReadout(x: Float, y: Float): Boolean {
         val r = readout ?: return false
         val p = dp(x, y)
         // (the measuring line under it is a handle too, but the reading's own box wins over the line)
@@ -1072,6 +1076,7 @@ class ApparatusLayer(context: Context) : View(context) {
         if (share?.invoke(e) == true) return true
         if (e.actionMasked == MotionEvent.ACTION_DOWN) velocity?.clear()
         (velocity ?: android.view.VelocityTracker.obtain().also { velocity = it }).addMovement(e)
+        if (e.actionMasked != MotionEvent.ACTION_DOWN) changed?.invoke(e)?.let { return it }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (engine.bounds == null) refreshBounds()
@@ -1089,6 +1094,7 @@ class ApparatusLayer(context: Context) : View(context) {
                 if (slid?.invoke()?.let { it != Vec2.Zero } == true) return false
                 if (device == InputDevice.STYLUS && penIsPivots(PointF(e.x, e.y))) return false
                 if (device != InputDevice.STYLUS && fingerIsPivots(PointF(e.x, e.y))) return false
+                changed?.invoke(e)?.let { return it }
                 // only a tap on the cursor itself turns it back; a near miss is a tap in the text beside it
                 nearMiss = besideCursor(e.x, e.y)
                 // the red dot's tap is cursor mode, and only that: it needs somewhere to put the cursor

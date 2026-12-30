@@ -324,6 +324,10 @@ class Prefs(context: Context) {
         get() = sp.getFloat("wallPullDp", dev.voidfemme.hone.core.apparatus.ApparatusConfig.ANCHOR_RELEASE_PULL)
         set(v) = sp.edit().putFloat("wallPullDp", v.coerceIn(4f, 60f)).apply()
 
+    /** The gesture map as it was changed ([GestureMap][dev.voidfemme.hone.core.apparatus.GestureMap]). */
+    var gestures: dev.voidfemme.hone.core.apparatus.GestureMap
+        get() = dev.voidfemme.hone.core.apparatus.GestureMap.decode(sp.getString("gesture-map", "").orEmpty())
+        set(v) { sp.edit().putString("gesture-map", v.encode()).apply() }
     /** The apparatus and the pivots settling on what is drawn and turning in steps: all on or all off. */
     var snapping: Boolean
         get() = sp.getBoolean("snapping", true)

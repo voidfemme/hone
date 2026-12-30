@@ -7,12 +7,13 @@ import dev.voidfemme.hone.core.apparatus.tutorial.Drawing
 import dev.voidfemme.hone.core.apparatus.tutorial.Lesson
 import dev.voidfemme.hone.core.apparatus.tutorial.Passage
 import dev.voidfemme.hone.core.apparatus.tutorial.Passages
+import dev.voidfemme.hone.core.apparatus.tutorial.Reckoning
 import dev.voidfemme.hone.core.apparatus.tutorial.Sketch
 import dev.voidfemme.hone.core.apparatus.tutorial.Step
 import dev.voidfemme.hone.core.apparatus.tutorial.Tracker
 
 /**
- * One construction out of Euclid's Elements, followed on the open document: which step it is at,
+ * One construction out of Euclid's Elements, or a part of the calculator you draw yourself ([Reckoning]), followed on the open document: which step it is at,
  * what to say about the last try, and the figure it makes. It has no interface. Begin one with
  * [HonePage.startChapter]; [HonePage.Host.chapterChanged] says when to read it again.
  *
@@ -20,7 +21,13 @@ import dev.voidfemme.hone.core.apparatus.tutorial.Tracker
  * and undoing works. How far it got is kept, with the document it was done on.
  */
 class Construction internal constructor(private val page: HonePage, private val prefs: Prefs, val lesson: Lesson, private val docId: String) {
-    private val tracker = Tracker(Chapters.all)
+    /** It is part of the calculator, whose steps are done with marks and pivots too. */
+    private val reckons = lesson in Reckoning.all
+    private val tracker = Tracker(if (reckons) Reckoning.all else Chapters.all)
+    /** The experiments its steps count on that are off now. */
+    val missing: List<Trial> get() = if (!reckons) emptyList() else NEEDS.filter { !page.settings.tries(it) }
+    /** What is on the page now, by id: lines, and marks where they count. */
+    private fun there(): Set<Long>? = page.drawnIds()?.let { ids -> if (reckons) ids + page.document.marks.map { it.id } else ids }
 
     /** The lines that were on the page before the chapter was begun; null until they have been read. */
     private var aside: Set<Long>? = null
@@ -71,17 +78,19 @@ class Construction internal constructor(private val page: HonePage, private val 
     /** From the first step again. The drawing so far stays on the page but no longer counts. */
     fun startOver() {
         tracker.startOver()
-        aside = page.drawnIds()
+        aside = there()
         save()
         page.host.chapterChanged()
     }
 
     /** Looks at the apparatus and the page as they are now. True when something here changed. */
     internal fun poll(engine: ApparatusEngine, chain: PivotChain): Boolean {
-        val without = aside ?: page.drawnIds()?.also { aside = it; save() } ?: return false
+        val without = aside ?: there()?.also { aside = it; save() } ?: return false
         val shapes = page.drawnShapes(without) ?: return false
         val saidBefore = tracker.missed
-        val met = tracker.frame(engine, chain, page.mmPerPx() * page.activity.resources.displayMetrics.density, shapes)
+        // a pivot is let go before it counts
+        if (reckons && page.pivots.inHand) return false
+        val met = tracker.frame(engine, chain, page.mmPerPx() * page.activity.resources.displayMetrics.density, if (reckons) shapes.marked(page.marks.places(without)) else shapes)
         if (met != null) save()
         var words = false
         if (shapes !== passagesFor) {
@@ -100,5 +109,8 @@ class Construction internal constructor(private val page: HonePage, private val 
     companion object {
         /** Every construction there is, in order. */
         val all: List<Lesson> get() = Chapters.all
+        /** The calculator you draw yourself, in order. */
+        val reckoning: List<Lesson> get() = Reckoning.all
+        private val NEEDS = listOf(Trial.MARKS, Trial.RULER, Trial.LEVEL, Trial.PIN, Trial.ONE)
     }
 }

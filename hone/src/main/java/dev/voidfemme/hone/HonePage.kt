@@ -986,6 +986,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     internal fun hosts(t: ApparatusLayer) = tools.size < 2 || hosting === t
     /** An apparatus as one of the pivots (an experiment: [Trial.GUEST]). */
     internal val guests by lazy { Guests(this) }
+    /** Gestures that do something else than they came with. */
+    internal val hands by lazy { Hands(this) }
 
     /** [second] comes, or is put away and goes, with its switch; and what is one hand's of a two-handed touch. */
     internal fun secondApplied() {
@@ -1427,13 +1429,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         private set
 
     /**
-     * Begins construction [id] (one of [Construction.all]) on the document that is open, or picks
+     * Begins construction [id] (one of [Construction.all] or [Construction.reckoning]) on the document that is open, or picks
      * it up where it was left if it was last done on this document. Begun fresh, what is already
      * drawn here is set aside: only new lines count. Ends when another document opens.
      */
     fun startChapter(id: String): Construction? {
         if (loading != null) return null
-        val lesson = Construction.all.firstOrNull { it.id == id } ?: return null
+        val lesson = (Construction.all + Construction.reckoning).firstOrNull { it.id == id } ?: return null
         practice = null
         chapter = Construction(this, prefs, lesson, doc.id)
         followChapter()

@@ -99,6 +99,8 @@ class Bloom(val x: Float, val y: Float, val colour: Int) {
         /** The time, ms. Tests stop it, to see how far the ink is. */
         internal var clock: () -> Long = { android.os.SystemClock.uptimeMillis() }
         private fun now() = clock()
+        /** Which piece of paper a fill spreads on: each on its own. Tests hold it still, since an id comes from the time. */
+        internal var paper: (InkStroke) -> Long = { it.id }
         /** The drop, dp. */
         private const val DROP = 3.5f
         /** How much of the way the wet edge is. */
@@ -114,7 +116,7 @@ class Bloom(val x: Float, val y: Float, val colour: Int) {
             val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             Canvas(b).apply { scale(w / box.width(), h / box.height()); drawPath(FillInk.path(st, box.left, box.top), Paint().apply { isAntiAlias = false; color = Color.BLACK }) }
             val px = IntArray(w * h); b.getPixels(px, 0, w, 0, 0, w, h)
-            val t = Seep.times(BooleanArray(px.size) { px[it] != 0 }, w, h, ((x - box.left) * k).toInt(), ((y - box.top) * k).toInt(), DROP * dp * k, st.id)
+            val t = Seep.times(BooleanArray(px.size) { px[it] != 0 }, w, h, ((x - box.left) * k).toInt(), ((y - box.top) * k).toInt(), DROP * dp * k, paper(st))
             for (i in t.indices) {
                 // the cells round it are as those beside them, or the shape's rim would come early
                 val v = if (t[i] >= 0) t[i] else (-1..1).maxOf { dy -> (-1..1).maxOf { dx -> val a = i % w + dx; val e = i / w + dy; if (a in 0 until w && e in 0 until h) t[a + e * w] else -1f } }

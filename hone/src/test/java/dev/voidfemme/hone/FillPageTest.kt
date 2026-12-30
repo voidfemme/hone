@@ -62,9 +62,10 @@ class FillPageTest : Drawers() {
 
     /** The ink's own time, stopped and moved on by hand. */
     private var t = 1_000_000L
-    @org.junit.Before fun stopTheInk() { inkClock = Bloom.clock }
+    @org.junit.Before fun stopTheInk() { inkClock = Bloom.clock; paper = Bloom.paper; Bloom.paper = { 1L } }
+    private lateinit var paper: (dev.voidfemme.ink.InkStroke) -> Long
     private lateinit var inkClock: () -> Long
-    @org.junit.After fun letTheInkRun() { Bloom.clock = inkClock }
+    @org.junit.After fun letTheInkRun() { Bloom.clock = inkClock; Bloom.paper = paper }
     /** The pen taps, and the page is painted with the fill in it, the ink about to spread. */
     private fun touch(x: Double, y: Double, done: () -> Boolean) { ink(p(x, y)); wait("the fill", done); picture("fill-seen"); idle(100); Thread.sleep(100); idle(100) }
 

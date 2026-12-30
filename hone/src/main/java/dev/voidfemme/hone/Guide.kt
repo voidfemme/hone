@@ -58,7 +58,7 @@ class Guide(context: Context, private val page: HonePage, private val changed: (
     /** Reads the lesson again, and shows it as it is now. */
     fun update() {
         val c = page.chapter; val l = page.practice
-        val now = listOf(c, c?.at, c?.said, l, l?.at, l?.said, l?.reading, atTop, small, page.snapping, Ui.theme)
+        val now = listOf(c, c?.at, c?.said, c?.missing, l, l?.at, l?.said, l?.reading, atTop, small, page.snapping, Ui.theme)
         if (now == shown) return
         shown = now
         card.visibility = if (c == null && l == null) GONE else VISIBLE
@@ -90,7 +90,9 @@ class Guide(context: Context, private val page: HonePage, private val changed: (
         line(c.title, c.at, c.steps.size)
         if (s != null) say(s.title, s.hint, c.said) else say("Done", c.finish, null)
         if (s != null && !page.snapping) words.addView(Told(context, "Settling is off, and these steps count on it."))
-        keys(if (s != null && !page.snapping) listOf(key("turn settling on") { page.snapping = true }) else emptyList(),
+        val off = if (s != null) c.missing else emptyList()
+        if (off.isNotEmpty()) words.addView(Told(context, "These steps count on something that is off: ${off.joinToString(", ") { it.label }}."))
+        keys(if (off.isNotEmpty()) listOf(key("turn it on") { off.forEach { page.set(it.key, "on") } }) else emptyList(), if (s != null && !page.snapping) listOf(key("turn settling on") { page.snapping = true }) else emptyList(),
             listOfNotNull(if (s == null) c.next?.let { n -> key("next: ${n.title}", "next: ${n.title}") { page.startChapter(n.id) } } else null,
                 key(if (s == null) "do it again" else "start over", "start over") { c.startOver() }),
             places())

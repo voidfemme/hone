@@ -26,6 +26,7 @@ import dev.voidfemme.hone.core.apparatus.meetingUnderTip
 import dev.voidfemme.hone.core.apparatus.part
 import dev.voidfemme.hone.core.apparatus.canSetBack
 import dev.voidfemme.hone.core.apparatus.setBack
+import dev.voidfemme.hone.core.apparatus.take
 import dev.voidfemme.hone.core.apparatus.StringLoop
 import dev.voidfemme.hone.core.apparatus.Vec2
 
@@ -172,6 +173,40 @@ class PivotLayer(context: Context) : View(context) {
     /** Where the last of them is now, dp, or null. */
     val flyingAt: Vec2? get() = flying.lastOrNull()?.centre?.value
     private var velocity: android.view.VelocityTracker? = null
+    /** A flick does something else now. */
+    var flicksOff = false
+
+    /** A press whose gestures do something else than they came with (an experiment, see [Hands]); null from it: it goes on here. */
+    var changed: ((MotionEvent) -> Boolean?)? = null
+    /** What [grab] takes hold of. */
+    enum class Grip { DOT, ARROW, RING, ALL, LINE }
+    /** The pen is on a line, but not where it was taken: how far off. */
+    private var rideOff = Vec2.Zero
+    /** Takes hold of [p] by its [how] for the pointer [e] came with, which came down at [from]: from here on it is as if that part had been under it. */
+    internal fun grab(p: ChainPivot, how: Grip, e: MotionEvent, i: Int, from: Vec2): Boolean {
+        readHost(); edge?.down()
+        drag = null; ride = null; fresh = null; parting = null; numbered = null; unlinking = null; loosening = null; tapped = null; shelved = false; carrying = null; rideOff = Vec2.Zero
+        when (how) {
+            Grip.DOT -> { drag = chain.take(p, PivotChain.Part.DOT, from); dotAt = p.centre.target }
+            Grip.ARROW -> drag = chain.take(p, PivotChain.Part.TRIANGLE, from)
+            Grip.RING -> drag = chain.take(p, PivotChain.Part.RING, from)
+            Grip.ALL -> carrying = chain.carryWhole(p, from)
+            Grip.LINE -> {
+                val free = !chain.linked(p); val at = if (chain.railAt(from) == p.id || !free && (chain.gripAt(from) != null || chain.stringAt(from) != null)) from else chain.tip(p)
+                ride = (if (free) null else chain.startLinkedRide(at) ?: chain.startLinkedRide(at, anywhere = true)) ?: chain.startRide(at); rideOff = at - from
+            }
+        }
+        if (drag == null && ride == null && carrying == null) return false
+        dotSeen = true
+        hand?.began(drag)
+        pointerId = e.getPointerId(i); downAt = PointF(from.x * density, from.y * density); lastAt = from; movedFar = true
+        ride?.let { slide?.began(it, from + rideOff) }
+        joinsAtDown = chain.joints().size; linkedAtDown = chain.links().size; foldedAtDown = drag?.piece?.folded ?: false
+        wake()
+        return true
+    }
+    /** Where the pen on a line is for it. */
+    private fun onLine(at: Vec2) = at + rideOff
 
     /** Whether [d], let go now, was a flick home: fast enough, and near enough straight at the supply, as the apparatus has it. */
     private fun flicksHome(d: PivotChain.Drag, pointer: Int): Boolean {
@@ -180,13 +215,14 @@ class PivotLayer(context: Context) : View(context) {
         val way = (supplyDot() ?: return false) - d.piece.centre.value
         val speed = v.length()
         if (speed < flickHomeSpeed || way.length() < 1f) return false
+        if (flicksOff) return false
         return v.dot(way) / (speed * way.length()) >= kotlin.math.cos(Math.toRadians(ApparatusConfig.FLICK_HOME_CONE_DEGREES.toDouble())).toFloat()
     }
 
     /** Off the page at once (what it was linked to stays where it stood), and seen flying to the supply. */
-    private fun flyHome(p: ChainPivot) {
+    internal fun flyHome(p: ChainPivot, from: Vec2 = dotAt) {
         val at = p.centre.value; val arrow = p.arm.shown.value
-        if (p !== fresh && chain.linked(p)) chain.moveDot(p, dotAt)
+        if (p !== fresh && chain.linked(p)) chain.moveDot(p, from)
         chain.remove(p.id)
         p.centre.value = at; p.arm.shown.value = arrow
         flying += p
@@ -235,7 +271,9 @@ class PivotLayer(context: Context) : View(context) {
     private val dashes = DashPathEffect(floatArrayOf(3f, 4f), 0f)
 
     /** A piece or the pen in hand: the page under it holds still. */
-    val inHand: Boolean get() = pointerId >= 0
+    val inHand: Boolean get() = pointerId >= 0 || pressed()
+    /** A changed press is down ([changed]). */
+    var pressed: () -> Boolean = { false }
 
     // ---------- frames ----------
 
@@ -247,7 +285,7 @@ class PivotLayer(context: Context) : View(context) {
             val dt = if (lastNs == 0L) ApparatusConfig.STEP_SECONDS else ((now - lastNs) / 1e9f).coerceAtMost(0.1f)
             lastNs = now
             carry += dt
-            if (slide?.frame(dt) == true) ride?.move(lastAt + gone)
+            if (slide?.frame(dt) == true) ride?.move(onLine(lastAt) + gone)
             while (carry >= ApparatusConfig.STEP_SECONDS) { chain.step(); stepFlying(); carry -= ApparatusConfig.STEP_SECONDS }
             together?.invoke()
             invalidate()
@@ -288,8 +326,9 @@ class PivotLayer(context: Context) : View(context) {
     private fun dp(x: Float, y: Float) = Vec2(x / density, y / density)
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) velocity?.clear()
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { velocity?.clear(); rideOff = Vec2.Zero }
         (velocity ?: android.view.VelocityTracker.obtain().also { velocity = it }).addMovement(e)
+        changed?.invoke(e)?.let { return it }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val tool = e.getToolType(0)
@@ -399,7 +438,7 @@ class PivotLayer(context: Context) : View(context) {
             hand?.moved(d, at)
             if (d.part == PivotChain.Part.RING && movedFar && d.piece.speed != was) onRing?.invoke(d.piece.speed.value)
         }
-        ride?.let { slide?.pen(at); it.move(at + gone) }
+        ride?.let { slide?.pen(onLine(at)); it.move(onLine(at) + gone) }
         together?.invoke()
         if (!movedFar) return
         // a red mark dragged, not tapped: the whole chain comes along
@@ -530,6 +569,9 @@ class PivotLayer(context: Context) : View(context) {
     }
 
     /** The linked pivot whose number is under [at], or null. */
+    internal fun numberAt(at: Vec2) = numberUnder(at)
+    /** From [at] to the supply, or null. */
+    internal fun homeFrom(at: Vec2): Vec2? = supplyDot()?.let { it - at }
     private fun numberUnder(at: Vec2): ChainPivot? = chain.pivots.lastOrNull { p ->
         chain.isGear(p) && chain.numberAt(p).let { n -> kotlin.math.abs(at.x - n.x) <= NUMBER_HIT_X && kotlin.math.abs(at.y - n.y) <= NUMBER_HIT_Y }
     }

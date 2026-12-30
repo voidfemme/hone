@@ -32,6 +32,12 @@ class Tipping(private val pivots: PivotLayer, private val neat: () -> Boolean) {
         piece = d.piece; from = at; pivots.postDelayed(click, HOLD)
     }
 
+    /** The arrow of [p] is tipped from now on by the finger at [at], held or not. */
+    fun seize(p: ChainPivot, at: Vec2): Boolean {
+        drop(); if (!chain.canTip(p)) return false
+        piece = p; from = at; click.run(); return true
+    }
+
     /** The finger is at [at], [far] from where it came down. Whether it is tipping. */
     fun moved(at: Vec2, far: Boolean): Boolean {
         val p = piece ?: return false

@@ -91,5 +91,10 @@ object Changes {
         "Circles as small as you like: let go of an arrow close to its dot, and its triangle turns to the outside.",
         "At rest the arrow is level with the red tips. Pull it out or push it in, and it clicks when it is back in line. The pen on it there rules that line.",
         "Tap a red tip with the pen to leave a cross on the page. Dots, arrows and red tips settle on it, and it never becomes part of a drawing. Tap it again to take it away.",
+    ), listOf(
+        "The gesture map, in settings under gestures: what every gesture does on a pivot and on the apparatus. Move a block to another gesture, and that is what it does from then on. The apparatus follows the pivot, unless you give it its own.",
+        "New things a gesture can do: lock a pivot in place, copy it, show how long its arrow is, or make a whole chain larger or smaller.",
+        "Draw your own calculator: three new lessons under tools. Crosses and one line on the page, and the calipers add and multiply on them; then the pivots add arrows.",
+        "The calipers' red tips settle on the last arrow of a chain, too.",
     ))
 }
