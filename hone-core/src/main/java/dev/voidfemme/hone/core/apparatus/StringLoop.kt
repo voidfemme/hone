@@ -48,7 +48,40 @@ class StringLoop private constructor(val pins: List<Vec2>, val length: Double, b
         return 1.0 / sqrt((x / a) * (x / a) + (y / b) * (y / b))
     }
 
+    private val round: List<Vec2> by lazy { hull(pins) }
+    private val sides: List<Double> by lazy { round.indices.map { round[it].distanceTo(round[(it + 1) % round.size]).toDouble() } }
+
+    /**
+     * Three pins or more, not in one line. Along the ray the string's length bends only upward, so stepping
+     * along its slope (Newton) from far out comes down on the point and never past it, in a few steps.
+     */
     private fun search(ux: Double, uy: Double): Double {
+        val h = round; val n = h.size
+        if (n < 3) return halving(ux, uy)
+        var r = length
+        repeat(30) {
+            val x = cx + ux * r; val y = cy + uy * r
+            // the sides of the pins' outline seen from there are left out; the string goes to where they begin and end
+            var kept = 0.0; var a = -1; var b = -1
+            for (k in 0 until n) {
+                val p = h[k]; val q = h[(k + 1) % n]; val o = h[(k + n - 1) % n]
+                val sees = seen(p, q, x, y); val before = seen(o, p, x, y)
+                if (!sees) kept += sides[k]
+                if (sees && !before) a = k else if (!sees && before) b = k
+            }
+            if (a < 0 || b < 0) return halving(ux, uy)
+            val ax = x - h[a].x; val ay = y - h[a].y; val bx = x - h[b].x; val by = y - h[b].y
+            val da = hypot(ax, ay); val db = hypot(bx, by)
+            val step = (kept + da + db - length) / ((ux * ax + uy * ay) / da + (ux * bx + uy * by) / db)
+            if (!step.isFinite()) return halving(ux, uy)
+            r -= step
+            if (abs(step) < 1e-7) return r
+        }
+        return halving(ux, uy)
+    }
+    private fun seen(p: Vec2, q: Vec2, x: Double, y: Double) = (q.x - p.x).toDouble() * (y - p.y) - (q.y - p.y).toDouble() * (x - p.x) < 0
+
+    private fun halving(ux: Double, uy: Double): Double {
         var lo = 0.0; var hi = length
         repeat(40) {
             val m = (lo + hi) / 2

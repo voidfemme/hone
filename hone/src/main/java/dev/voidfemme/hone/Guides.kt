@@ -62,6 +62,8 @@ class Guides(private val page: HonePage) {
     private var last: Seen? = null
     /** How often in a row it was put off. */
     private var put = 0
+    private var failed = 0
+    private var wrong: Throwable? = null
     private val look = ViewTreeObserver.OnPreDrawListener { if (wanted() && now() != seen) plan(); true }
     private val take = Runnable { due = false; page.penFirst.run(this) { shoot() } }
 
@@ -76,7 +78,7 @@ class Guides(private val page: HonePage) {
     /** There are guides to paint. */
     private fun wanted() = page.pivots.chain.pivots.isNotEmpty() || page.tools.any { it.engine.compass }
     private fun now() = Seen(page.inkView.shownGen, page.inkCorner(), page.zoomNow, page.inkView.width, page.inkView.height, Ui.theme)
-    private fun plan() { if (due || working) return; due = true; last = now(); page.inkView.postDelayed(take, REST) }
+    private fun plan() { if (due || working || failed >= PATIENCE) return; due = true; last = now(); page.inkView.postDelayed(take, REST) }
 
     private fun shoot() {
         val v = page.inkView; val at = now()
@@ -92,16 +94,19 @@ class Guides(private val page: HonePage) {
         b.eraseColor(HexColor.withAlpha(at.theme.page, 0xff))
         val c = Canvas(b)
         c.scale(2f / CELL, 2f / CELL); c.translate(mw * CELL.toFloat(), mh * CELL.toFloat())
-        v.draw(c)
+        // the page's own ink is in there already painted: this takes as long for any drawing
+        Perf.span("guides", cause = null) { v.draw(c) }
         val g = if (bare.first == at.theme.page) colour else GuideColour(at.theme.page)
         val o = Vec2(room.left - mw * CELL, room.top - mh * CELL) / density - at.corner
         working = true
         worker.execute {
-            val p = IntArray(4 * w * h); b.getPixels(p, 0, 2 * w, 0, 0, 2 * w, 2 * h)
-            val done = runCatching { Bitmap.createBitmap(g.over(GuideColour.half(p, 2 * w, 2 * h), w, h), w, h, Bitmap.Config.ARGB_8888) }.getOrNull()
+            val made = runCatching { val p = IntArray(4 * w * h); b.getPixels(p, 0, 2 * w, 0, 0, 2 * w, 2 * h); Bitmap.createBitmap(g.over(GuideColour.half(p, 2 * w, 2 * h), w, h), w, h, Bitmap.Config.ARGB_8888) }; val done = made.getOrNull()
             v.post {
                 working = false
-                if (watching == null || done == null) return@post
+                if (watching == null) return@post
+                // no room for it, say: another try with the next frame, but not for ever
+                if (done == null) { wrong = made.exceptionOrNull(); android.util.Log.w("Hone", "no colours for the guides", wrong); if (++failed < PATIENCE) page.pivots.invalidate(); return@post }
+                failed = 0
                 seen = at; off = o
                 shader = BitmapShader(done, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                 page.pivots.invalidate(); for (t in page.tools) t.invalidate()
@@ -111,7 +116,7 @@ class Guides(private val page: HonePage) {
 
     internal val ready get() = !due && !working && shader != null && seen == now()
     /** What it is waiting for, for the tests. */
-    internal fun state() = "due $due, working $working, seen ${seen?.gen} ${seen?.corner}, now ${now().gen} ${now().corner}, moving ${page.inkView.moving}, pen ${page.penFirst.busy} ${page.penFirst.waiting}, wanted ${wanted()}, watching ${watching?.isAlive}"
+    internal fun state() = "due $due, working $working, seen ${seen?.gen} ${seen?.corner}, now ${now().gen} ${now().corner}, moving ${page.inkView.moving}, pen ${page.penFirst.busy} ${page.penFirst.waiting}, wanted ${wanted()}, watching ${watching?.isAlive}, wrong $wrong"
     /** The colour a guide has at [at], dp, for the tests. */
     internal fun colourAt(at: Vec2): Int {
         val b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); val p = Paint(); dress(p, 255)

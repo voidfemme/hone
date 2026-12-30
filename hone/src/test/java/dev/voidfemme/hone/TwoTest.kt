@@ -31,6 +31,14 @@ class TwoTest : WithInstruments() {
         touch(other.pivot.value); idle(800); drag(other.pivot.value, mid("second apparatus")); assertEquals(Shape.A, other.mode); near(homes.second, other.pivot.value, 1f)
     }
 
+    @Test fun anArrowFarOutDoesNotKeepItFromItsPlace() {
+        turnOn(Trial.TWO, Trial.PIN); val homes = engine.pivot.value to other.pivot.value
+        for ((e, name, home) in listOf(Triple(engine, "apparatus", homes.first), Triple(other, "second apparatus", homes.second))) {
+            drag(e.pivot.value, Vec2(500f, 700f)); pull(e, 250f); assertTrue(tipOf(e).distanceTo(e.pivot.value) > 250f)
+            drag(e.pivot.value, mid(name)); assertEquals(name, Shape.A, e.mode); near(home, e.pivot.value, 1f)
+        }
+    }
+
     @Test fun aFlickSendsEachToItsOwn() {
         turnOn(Trial.TWO); val homes = engine.pivot.value to other.pivot.value
         drag(engine.pivot.value, Vec2(450f, 900f)); drag(other.pivot.value, Vec2(600f, 500f))

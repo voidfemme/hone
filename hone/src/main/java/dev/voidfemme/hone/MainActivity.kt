@@ -204,11 +204,11 @@ class MainActivity : ComponentActivity() {
         val d = resources.displayMetrics.density; val out = ArrayList<android.graphics.RectF>()
         guide.covers.takeIf { !it.isEmpty }?.let { out.add(it.apply { offset(guide.left.toFloat(), guide.top.toFloat()) }) }
         fun round(v: List<dev.voidfemme.hone.core.apparatus.Vec2>) = android.graphics.RectF(v.minOf { it.x } * d, v.minOf { it.y } * d, v.maxOf { it.x } * d, v.maxOf { it.y } * d)
-        for (e in page.tools.map { it.engine }) {
+        for (e in page.tools.map { it.engine }) if (page.pins.sees(e.pivot.value) || page.pins.sees(e.kin.tip(e.currentPose()))) {
             for (i in 0..1) out.add(round(e.barPolygon(i)))
             out.add(round(listOf(e.pivot.value, e.kin.tip(e.currentPose()))).apply { inset(-12 * d, -12 * d) })
         }
-        for (p in page.pivots.chain.pivots) out.add(round(listOf(p.centre.value, page.pivots.chain.tip(p))).apply { inset(-12 * d, -12 * d) })
+        for (p in page.pivots.chain.pivots) if (page.pins.sees(p.centre.value) || page.pins.sees(page.pivots.chain.tip(p))) out.add(round(listOf(p.centre.value, page.pivots.chain.tip(p))).apply { inset(-12 * d, -12 * d) })
         return out
     }
 

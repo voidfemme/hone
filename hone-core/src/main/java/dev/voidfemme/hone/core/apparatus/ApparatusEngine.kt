@@ -157,6 +157,14 @@ class ApparatusEngine {
     var changeOfMind: ChangeOfMind? = null
     /** A pulled arrow clicks at other circles' reaches. */
     var reachMatch: ReachMatch? = null
+    /** It is a piece of a chain, joined to others ([Guest]): the pen that carries it doesn't draw. */
+    var quiet = false
+    /** After every move of the hand on it. */
+    var moved: (() -> Unit)? = null
+    /** A tap on the red dot, out on the page: true when that did something else than slide everything in. */
+    var tapped: (() -> Boolean)? = null
+    /** A finger wants the arrow's tip there: whether it goes right there, out of its steps. */
+    var tipPull: ((want: Vec2) -> Boolean)? = null
     /** With no foot on a wall it lies on the page, which can be moved under it, also out of sight ([ApparatusPin]). */
     var roams = false
     /** Part of it was out of sight when it was last taken hold of: the page's edge doesn't hold it back then. */
@@ -1153,6 +1161,7 @@ class ApparatusEngine {
         }
         evaluateState()
         if (d.mode != mode) rebaseline(d, p)
+        moved?.invoke()
     }
 
     fun pointerUp(velocity: Vec2? = null): Boolean {
@@ -1174,6 +1183,7 @@ class ApparatusEngine {
             // [staysOpen], only its legs and arrow go in);
             // closed or in storage, a tap makes it the cursor; a tap on the cursor brings it back.
             when {
+                mode != Mode.CURSOR && mode != Mode.A && tapped?.invoke() == true -> {}
                 mode == Mode.CURSOR -> toggleCursorMode()
                 deployed -> putAway()
                 cursorEnabled -> toggleCursorMode()
@@ -1470,6 +1480,8 @@ class ApparatusEngine {
         val b = bounds ?: return desired
         // partly out of sight already: only the red dot stays in, or, out itself, it is free
         if (loose && !b.contains(pivot.target, -1f) && !b.corridor.contains(pivot.target, -1f)) return desired
+        // carried off the page toward storage, however far its arrow and legs reach, it goes where the hand goes
+        if (roams && drag?.target == DragTarget.PIVOT && bars.none { it.anchored } && !b.storageInside && !b.contains(desired) && b.corridor.contains(desired)) return desired
         val local = if (loose) listOf(Vec2.Zero) else kin.extentPoints(pose.copy(pivot = Vec2.Zero)) { !bars[it].anchored }
         val minX = local.minOf { it.x }; val maxX = local.maxOf { it.x }
         val minY = local.minOf { it.y }; val maxY = local.maxOf { it.y }
@@ -1665,6 +1677,7 @@ class ApparatusEngine {
             d.gesture = g
             evenClicks?.begin(triAngle.target); reachMatch?.clear()
         }
+        if (d.gesture != TriangleGesture.STYLUS && d.gesture != TriangleGesture.UNDECIDED && pullTip(d, p)) return
         when (d.gesture) {
             TriangleGesture.STYLUS -> if (mode == Mode.B || mode == Mode.D) rotateTriangleStylus(p)
             TriangleGesture.ASSEMBLY -> rotateAssembly(d, p)
@@ -1687,6 +1700,20 @@ class ApparatusEngine {
             TriangleGesture.ROTATIONAL -> rotateTriangleDetented(d, p)
             null -> {}
         }
+    }
+
+    /** The tip goes with the finger, any way at all, where there is something for it ([tipPull]); the legs turn with it. */
+    private fun pullTip(d: DragSession, p: Vec2): Boolean {
+        val pull = tipPull ?: return false
+        if (mode != Mode.B && mode != Mode.B1) return false
+        val stem = kin.triBase(1f) + dims.triHeight
+        val want = d.startPivot + Vec2.fromAngle(d.startTriAngle) * (stem + d.startTriExt) + (p - d.startPointer)
+        if (!pull(want)) return false
+        val v = want - pivot.target
+        if (v.length() < dims.triHeight) return true
+        val by = angleDelta(triAngle.target, v.angle())
+        triAngle.target = normalizeAngle(triAngle.target + by); angle.target = normalizeAngle(angle.target + by); triExt.target = v.length() - stem
+        return true
     }
 
     /** The arrow clicks where its circle is as large as another, half of it or double. */
@@ -1947,7 +1974,7 @@ class ApparatusEngine {
             if (pivot.value.distanceTo(pivot.target) < 0.1f && pivot.velocity.length() < 1f) { inkTrail = false; return null }
             return InkSource.PIVOT
         }
-        if (d.device != InputDevice.STYLUS) return null
+        if (d.device != InputDevice.STYLUS || quiet && (mode == Mode.B || mode == Mode.B1)) return null
         return when {
             d.target == DragTarget.PIVOT && (mode == Mode.C || mode == Mode.D) -> InkSource.PIVOT
             d.target == DragTarget.PIVOT && mode == Mode.B1 && Cfg.B1_STYLUS_DRAWS -> InkSource.PIVOT

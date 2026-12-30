@@ -58,5 +58,14 @@ object Changes {
         "Back up everything into one file: settings, machine, back up. Bring in, just under it, puts it all back, here or in another Hone.",
     ), listOf(
         "The eraser keeps up on a drawing with hundreds of lines, where Hone used to stop answering. The rest of a drawing also stays where it is when you rub out its lower left corner.",
+    ), listOf(
+        "Pivots are pins in the page. They move with it, out of sight too, and a red triangle at the edge points to each one out there: larger the nearer it is. Tap it to bring the pivot back.",
+        "The apparatus lies on the page too. Put a foot on a wall and it stays where it is while the page moves.",
+        "The apparatus can go anywhere a pivot can in a chain: a tip, a dot, a gear or a pin of a string.",
+        "A second apparatus has its own place on the rail, just under the first.",
+        "Move one joint of a chain and every other stays pinned, so an ellipse is easy to turn the way you want. Drag an arm to carry the whole chain.",
+        "Ellipses join the chain: a pivot's tip clicks onto one, and the pen goes on from it to the circle and back.",
+        "Draw along pivots that are partly out of sight and the page slides gently with the pen.",
+        "The pivots' thin lines take their colour from what is behind them, so they show on any colour. Each of these has a switch in tools, width.",
     ))
 }
