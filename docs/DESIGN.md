@@ -252,7 +252,8 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Tidy toward this page, your history, or a blend, and how fast old writing fades from it | hand, tidying |
 | Learn letters as you write (on or off) | hand, letters |
 | Browse every letter form collected from your writing, with the samples behind it | hand, quick: letters |
-| Browse every word form collected from your writing, with the samples behind it | hand, quick: words |
+| Browse every word form collected from your writing, with the samples behind it | hand, quick: words. In both, the names scroll by themselves and the chosen one's examples stand beside them; one search goes through all; the settings about them are under **more** |
+| Look up examples of selected words and their letters | blade, forms |
 | Compare letter samples by where they disagree (heat map) | hand, letters |
 | List which letters are written alike | hand, letters |
 | Delete, move, merge or restore letter and word samples | hand, letters and words, a sample's own keys |

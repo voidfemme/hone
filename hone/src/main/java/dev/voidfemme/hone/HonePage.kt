@@ -6811,6 +6811,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun restoreDoc(id: String, done: () -> Unit = {}) = DocIo.restore(engine.store, id) { gathering.again(doc); done() }
     fun forgetDoc(id: String, done: () -> Unit = {}) = DocIo.run({ engine.store.forgetDoc(id) }) { done() }
 
+    /** What every page is called, by its id. */
+    fun pageTitles(done: (Map<String, String>) -> Unit) {
+        val cache = activity.cacheDir; val store = engine.store
+        DocIo.run({ DocBriefs.all(store, cache, DocIo.ids(store)).associate { (id, b) -> id to b.title } }) { r -> r.getOrNull()?.let(done) }
+    }
+
     /** Every document, its links, and where each lies on the map. New ones are given a place and keep it. */
     fun graph(done: (Graph) -> Unit) {
         save()

@@ -211,7 +211,7 @@ class Drawer(context: Context, private val tick: () -> Unit, private val changed
         findFocus()?.clearFocus()
         section = i
         body.removeAllViews()
-        shows?.quick?.getOrNull(i)?.section?.invoke()?.forEach { body.addView(it, if (wide && it is MapView) LinearLayout.LayoutParams(-1, 0, 1f) else LinearLayout.LayoutParams(-1, -2)) }
+        shows?.quick?.getOrNull(i)?.section?.invoke()?.forEach { body.addView(it, if (wide && (it is MapView || it is Browser<*>)) LinearLayout.LayoutParams(-1, 0, 1f) else LinearLayout.LayoutParams(-1, -2)) }
         scroll.scrollTo(0, 0)
         shows?.quick?.getOrNull(i)?.at?.let { tag -> scroll.post { body.findViewWithTag<View>(tag)?.let { if (it !== body.getChildAt(0)) scroll.scrollTo(0, it.top) } } }
         follow()

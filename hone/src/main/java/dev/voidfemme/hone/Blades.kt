@@ -7,6 +7,7 @@ import android.widget.LinearLayout
 import dev.voidfemme.hone.core.apparatus.Calipers
 import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.DocWord
+import dev.voidfemme.hone.core.Examples
 import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.frameOf
 import dev.voidfemme.hone.core.apparatus.LengthUnit
@@ -17,7 +18,7 @@ import dev.voidfemme.hone.core.layers
 
 /** Which blade is out, where, and what is on it. */
 class Blades(private val page: HonePage, private val blade: Blade, private val fingers: PageFingers, private val covered: () -> Boolean,
-             private val type: () -> Unit, private val tick: () -> Unit, private val changed: () -> Unit) {
+             private val type: () -> Unit, private val tick: () -> Unit, private val look: (Boolean, String) -> Unit, private val changed: () -> Unit) {
     private val c = page.activity
     private val text = TextKeys(page, changed)
     private val tables = TableKeys(page, changed)
@@ -151,7 +152,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
 
     private fun wordKeys(): List<BladeKey> = (if (page.gatherOffers().isNotEmpty()) listOf(BladeKey("gather", part = gather::make)) else emptyList()) + listOf(copy(), cut(), delete()) + text.shortMarks().map { v -> BladeKey("", view = { v }) } + listOf(
         BladeKey("ink", part = { listOf(keysOf(text.inks())) }), BladeKey("mark", part = { listOf(keysOf(text.highlights())) }),
-        BladeKey("link", part = ::link), BladeKey("word", part = ::word), BladeKey("more", part = ::more))
+        BladeKey("link", part = ::link), BladeKey("word", part = ::word), BladeKey("forms", part = ::forms), BladeKey("more", part = ::more))
 
     private fun said(ws: List<DocWord>) = ws.joinToString(" ") { it.text?.text ?: "" }.trim()
 
@@ -199,6 +200,29 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             out.add(Parts.note(c, "Set in")); out.add(keysOf(text.fonts("set in", { f -> typed.all { w -> (w.main.firstOrNull()?.tags?.get(dev.voidfemme.hone.core.Tags.FONT) ?: "hand") == f } }) { page.refont(typed, it) }))
         }
         return out
+    }
+
+    /** Your other writings of the words, and of their letters: a few to see here, and keys to all of them. */
+    private fun forms(): List<View> {
+        val said = words.mapNotNull { it.text?.text?.trim()?.takeIf { t -> t.isNotEmpty() } }.distinct()
+        if (said.isEmpty()) return listOf(Parts.note(c, "It hasn't been read yet. Say what it is under word.").apply { setPadding(0, Parts.px(c, 8f), 0, 0) })
+        val into = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }; val e = page.library
+        e.run({
+            val names = e.wordList().map { it.first }
+            val found = said.take(MOST).map { w -> w to Examples.wordsLike(names, w).map { it to e.wordSamplesOf(it) } }
+            val stats = e.libraryStats(); found to Examples.lettersIn(stats.keys, said.joinToString("")).map { it to stats.getValue(it) }
+        }, urgent = true) { r ->
+            val (found, letters) = r.getOrNull() ?: return@run page.host.failed("Couldn't read the examples collected.")
+            fun head(t: String) = into.addView(Parts.words(c, t, 15f, heavy = true).apply { setPadding(0, Parts.px(c, 8f), 0, 0) })
+            head("word-forms")
+            val have = found.flatMap { it.second }.distinctBy { it.first }
+            if (said.size == 1) have.firstOrNull()?.let { (w, ss) -> into.addView(keysOf(ss.takeLast(6).reversed().mapIndexed { i, s -> ShapeCard(c, "example ${i + 1} of $w", s.strokes, null, Ui.dp(c, 64f), { false }, { look(false, w) }) })) }
+            if (have.isNotEmpty()) into.addView(keysOf(have.map { (w, ss) -> WordKey(c, "$w ${ss.size}", "word-forms: $w, ${ss.size}") { look(false, w) }.exactly() }))
+            found.filter { it.second.isEmpty() }.takeIf { it.isNotEmpty() }?.let { l -> into.addView(Parts.note(c, "None yet of " + l.joinToString(", ") { "“${it.first}”" } + ".")) }
+            head("letter-forms")
+            into.addView(if (letters.isEmpty()) Parts.note(c, "None yet.") else keysOf(letters.map { (l, n) -> WordKey(c, "$l $n", "letter-forms: $l, $n") { look(true, l) }.exactly() }))
+        }
+        return listOf(into)
     }
 
     private fun size() = listOf(text.key("larger", "make it larger") { page.resize(page.selectedItems(), 1.15); changed() }, text.key("smaller", "make it smaller") { page.resize(page.selectedItems(), 1 / 1.15); changed() })
@@ -321,4 +345,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     // ---------------------------------------------------------------- writing it again
 
     private fun rewriteKeys() = listOf(key("done", "done writing it again") { page.finishRewrite() }, key("leave it as it was") { page.cancelRewrite() })
+
+    /** So many different words are looked up at once, at most. */
+    private companion object { const val MOST = 12 }
 }
