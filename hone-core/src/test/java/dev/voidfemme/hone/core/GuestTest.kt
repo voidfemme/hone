@@ -103,9 +103,9 @@ class GuestTest {
     }
 
     @Test fun ontoAWallAndOff() {
-        val s = Stage(); s.out(Vec2(700f, 600f), 50f); val b = s.pivot(s.tip + Vec2(0f, 40f), 0f, 50f); s.drag(s.tip, b.centre.value); assertEquals(b.id, s.p.next)
+        val s = Stage(); s.out(Vec2(700f, 600f), 50f); val b = s.pivot(s.tip + Vec2(0f, 40f), 0f, 50f); s.drag(s.tip, b.centre.value); assertEquals(b.id, s.p.next); val at = b.centre.value
         val i = if (s.e.barPolygon(0).sumOf { it.x.toDouble() } > s.e.barPolygon(1).sumOf { it.x.toDouble() }) 0 else 1; val leg = s.e.barPolygon(i).reduce { x, y -> x + y } / 4f
-        s.drag(leg, leg + Vec2(900f, 0f)); assertEquals(Mode.C, s.e.mode); assertNull(s.g.piece); assertEquals("led from the wall, as ever", b.id, s.chain.hostNext); near(b.centre.value, s.tip, 0.5f)
+        s.drag(leg, leg + Vec2(900f, 0f)); assertEquals(Mode.C, s.e.mode); assertEquals("still joined", b.id, s.p.next); near(at, b.centre.value); near(b.centre.value, s.tip, 0.1f)
         s.e.pointerDown(s.e.pivot.value, InputDevice.TOUCH); s.e.pointerUp(); s.rest(); assertEquals(Mode.B, s.e.mode); assertNull(s.chain.hostNext); assertEquals(b.id, s.p.next); near(b.centre.value, s.tip, 0.1f)
     }
 

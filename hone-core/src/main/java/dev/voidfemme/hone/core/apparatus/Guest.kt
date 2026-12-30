@@ -10,7 +10,11 @@ import kotlin.math.max
  * Out on the page with no foot on a wall, an apparatus is a piece of the chain like any other: its
  * red dot is the piece's dot, its arrow the piece's arrow, an arrow that is in is one folded into
  * its dot. Every rule of the chain then holds for it by itself. The legs are its own, and turn with the arrow.
- * On a wall it stays on the glass, and is the chain's host as it always was ([PivotChain.host]).
+ *
+ * With a foot on a wall its dot is held to the glass, and nothing that is joined to it comes apart for that
+ * (voidfemme, 12/30: "do fix the wall"): the pivots stay where they are on the page, and the arrows between
+ * them and the dot give ([walled]). What a wall can lead by itself it still leads: joined there, or between
+ * two walls by one end only, it is the chain's host as it always was ([PivotChain.host]).
  *
  * There are two of everything then, the engine's parts and the piece's, and [sync] keeps them one: what a
  * hand did to the engine since the last time is done to the piece, as a finger on a pivot would do it;
@@ -20,10 +24,13 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
     /** What the piece needs to know of its body: the red dot's radius, the shortest its arrow can be, which way the legs lie. */
     internal val dot get() = engine.kin.pivotRadius(engine.targetPose())
     internal val least get() = engine.kin.dims.triHeight + STUB
+    private val shortest get() = if (engine.small) PivotChain.SHORTEST else least
     internal val axis get() = engine.angle.value
 
     /** It can be a piece: out on the page, open, no foot on a wall. */
     val free get() = (engine.mode == Mode.B || engine.mode == Mode.B1) && engine.unfold.target >= 0.5f && engine.bars.none { it.anchored }
+    /** A foot of it is on a wall: its dot is held to the glass, and only a hand on it moves it. */
+    val walled get() = (engine.mode == Mode.C || engine.mode == Mode.D) && engine.unfold.target >= 0.5f && engine.bars.any { it.anchored }
     val piece: ChainPivot? get() = chain.byId(id)
     /** Something else is joined to it. */
     val joined get() = piece?.let { chain.linked(it) || chain.meets(it) } == true
@@ -32,7 +39,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
     val showsCircle get() = engine.visualMode == Mode.B && engine.compass
 
     private data class Stand(val dot: Vec2, val angle: Float, val reach: Float, val out: Boolean)
-    private fun now() = Stand(engine.pivot.target, engine.triAngle.target, stem + engine.triExt.target, engine.triExt.target >= ApparatusConfig.TRIANGLE_OUT)
+    private fun now() = Stand(engine.pivot.target, engine.triAngle.target, stem + engine.triExt.target, engine.arrowOut)
     private val stem get() = engine.kin.let { it.triBase(1f) + it.dims.triHeight }
     /** How the engine stood when the two were last one. */
     private var seen: Stand? = null
@@ -49,7 +56,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
     var toldChain = false; private set
 
     /** The chain is right about where it stands (undo, the page moved): what the engine did meanwhile was no hand's doing. */
-    fun trust() { seen = now(); hand = null }
+    fun trust() { seen = now(); hand = null; holding = false }
 
     /** Makes the two one again. [wanted]: it is to be a piece at all. [hosting]: up to now the pieces were joined to it as their host. [riding]: the pen is on the pieces. */
     fun sync(wanted: Boolean, hosting: Boolean, riding: Boolean) {
@@ -58,7 +65,10 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
         try {
             var p = piece
             if (p != null && p.guest !== this) { p.guest = this; trust() }
-            if (!wanted || !free) {
+            if (p != null && wanted && walled && joined) chain.seatFirst(p)
+            if (!wanted || !free && !(walled && if (p != null) joined && (holding || !leads(p)) else hosting && (holding || chain.crowded))) {
+                // where it stands now, before it lets go of the piece
+                if (p != null && wanted && walled && joined) { hear(p); tell(p, riding) }
                 if (p != null) { leave(p); toldChain = true }
                 hand = null; seen = null; engine.quiet = false
                 return
@@ -71,13 +81,25 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
         } finally { busy = false }
     }
 
+    /** The page is about to move under it, and what is joined to it goes along: as a piece its arrow can follow. */
+    fun hold() { holding = walled }
+    private var holding = false
+
+    init {
+        engine.arrowJoined = { piece?.let { it.guest === this && (chain.linked(it) || chain.meets(it)) } == true }
+        engine.tipOn = { piece?.next != null }
+    }
+
+    /** Between two walls the dot runs on a track, and that turns or draws out what is joined to one end of it, as [PivotChain.host]. */
+    private fun leads(p: ChainPivot) = engine.mode == Mode.D && chain.hostable(p)
+
     private fun enter(hosting: Boolean): ChainPivot {
         val n = now()
-        val p = ChainPivot(id, n.dot, n.angle, max(least, n.reach))
+        val p = ChainPivot(id, n.dot, n.angle, max(shortest, n.reach))
         p.guest = this; p.folded = !n.out; p.centre.value = engine.pivot.value
         chain.enter(p, hosting)
         // just off a wall with its tip on a dot: the arrow stays there, and the legs as they are to it
-        if (p.next != null) engine.run { angle.target = normalizeAngle(triAngle.target + angleDelta(triAngle.value, angle.value)) }
+        if (p.next != null && !walled) engine.run { angle.target = normalizeAngle(triAngle.target + angleDelta(triAngle.value, angle.value)) }
         seen = n; led = false
         return p
     }
@@ -85,7 +107,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
     private fun leave(p: ChainPivot) {
         // put away: it goes alone, and what it was joined to stands as it stood before the hand took it
         if (engine.mode == Mode.A || engine.mode == Mode.CURSOR) { if (joined) chain.moveDot(p, stood); chain.remove(id) }
-        else chain.leaveToHost(p)
+        else { chain.leaveToHost(p); engine.arrowLeft() }
     }
 
     // ---------- a hand on it ----------
@@ -101,7 +123,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
         val n = now(); val was = seen ?: n; val h = grip(p)
         if (engine.isHeld) led = false
         if (n.dot.distanceTo(was.dot) > TINY && n.dot.distanceTo(p.centre.target) > TINY) {
-            if (h != null && h.part == PivotChain.Part.DOT) h.move(n.dot) else chain.moveDot(p, n.dot)
+            if (walled) chain.placeHeld(p, n.dot) else if (h != null && h.part == PivotChain.Part.DOT) h.move(n.dot) else chain.moveDot(p, n.dot)
             led = false; toldChain = true
         }
         val turned = abs(angleDelta(n.angle, was.angle)) > 1e-4f; val pulled = abs(n.reach - was.reach) > TINY
@@ -110,7 +132,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
             when {
                 h != null && h.part == PivotChain.Part.TRIANGLE && (held || n.out) -> { fold(p, false); h.move(p.centre.target + Vec2.fromAngle(n.angle) * n.reach) }
                 p.next != null -> {}
-                else -> { p.arm.angle = n.angle; p.stays = null; if (p.parent == null) p.freeLength = max(least, n.reach); fold(p, !n.out && !held); chain.turnThrough() }
+                else -> { p.arm.angle = n.angle; p.stays = null; if (p.parent == null) p.freeLength = max(shortest, n.reach); fold(p, !n.out && !held); chain.turnThrough() }
             }
             toldChain = true
         }
@@ -122,22 +144,24 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
 
     // ---------- where the chain has it ----------
 
-    private fun ext(reach: Float) = max(STUB - engine.kin.triBase(1f), reach - stem)
+    /** How far the arrow is out for its tip to be [reach] from the dot. On something it is there exactly, also nearer than an arrow alone goes: the foot or the page may bring the two together. */
+    private fun ext(reach: Float) = if (piece?.next != null) reach - stem else max(if (engine.small) engine.shortestExt else STUB - engine.kin.triBase(1f), reach - stem)
 
     private fun tell(p: ChainPivot, riding: Boolean) {
         val e = engine
         val before = listOf(e.pivot.value, e.triAngle.value, e.triExt.value, e.pivot.target, e.triAngle.target, e.triExt.target)
         var moved = false
-        if (e.pivot.target.distanceTo(p.centre.target) > 1e-3f) { e.pivot.target = p.centre.target; moved = true }
+        if (walled) { if (e.pivot.target.distanceTo(p.centre.target) > 1e-3f) { chain.placeHeld(p, e.pivot.target); toldChain = true } }
+        else if (e.pivot.target.distanceTo(p.centre.target) > 1e-3f) { e.pivot.target = p.centre.target; moved = true }
         if (!p.folded) {
             val by = angleDelta(e.triAngle.target, chain.angle(p, true))
-            if (abs(by) > 1e-4f) { e.triAngle.target = normalizeAngle(e.triAngle.target + by); e.angle.target = normalizeAngle(e.angle.target + by); moved = true }
+            if (abs(by) > 1e-4f) { e.triAngle.target = normalizeAngle(e.triAngle.target + by); if (!walled) e.angle.target = normalizeAngle(e.angle.target + by); moved = true }
             val x = ext(chain.radius(p, true))
             if (abs(x - e.triExt.target) > TINY) { e.triExt.target = x; moved = true }
-        } else if (e.triExt.target >= ApparatusConfig.TRIANGLE_OUT) { e.triExt.target = 0f; moved = true }
+        } else if (e.arrowOut) { e.triExt.target = 0f; moved = true }
         if (moved && !e.isHeld) led = true
         // on the way there
-        if (led || riding) { e.pivot.value = p.centre.value; e.pivot.velocity = p.centre.velocity }
+        if (!walled && (led || riding)) { e.pivot.value = p.centre.value; e.pivot.velocity = p.centre.velocity }
         else { p.centre.value = e.pivot.value; p.centre.velocity = e.pivot.velocity }
         if (!p.folded) {
             val turning = hand?.part == PivotChain.Part.TRIANGLE && p.next == null
@@ -149,7 +173,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
             if (at != null) {
                 val v = at - p.centre.value
                 if (v.length() > 1f) {
-                    val by = angleDelta(e.triAngle.value, v.angle()); e.triAngle.value += by; e.angle.value += by; e.triAngle.velocity = 0f; e.angle.velocity = 0f
+                    val by = angleDelta(e.triAngle.value, v.angle()); e.triAngle.value += by; e.triAngle.velocity = 0f; if (!walled) { e.angle.value += by; e.angle.velocity = 0f }
                     e.triExt.value = ext(v.length()); e.triExt.velocity = 0f
                 }
                 if (chain.linked(p)) p.arm.shown.snap(at)
@@ -172,7 +196,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
             chain.isGear(p) -> { chain.flip(p); toldChain = true; if (p.reverse) "Turns against the first pivot" else "Turns with the first pivot" }
             chain.inRods(p) -> chain.turnHold(p) + "."
             // its arrow holds on to something: only the legs slide in
-            p.next != null || chain.meets(p) || chain.linked(p) && !p.folded -> { for (b in engine.bars) b.ext.target = 0f; engine.evaluateState(); "" }
+            p.next != null || chain.meets(p) || chain.linked(p) && !p.folded || walled -> { engine.legsIn(); "" }
             else -> null
         }
     }
@@ -222,20 +246,33 @@ internal fun PivotChain.enter(p: ChainPivot, hosting: Boolean) {
     turnThrough()
 }
 
-/** [p]'s apparatus stands on a wall (or is no piece any more): what can be joined to a host stays joined to it, and the rest stands free. */
+/** More is joined to the apparatus on its wall than a host can hold together: a chain on both sides of it. */
+internal val PivotChain.crowded: Boolean get() = hostNext != null && pivots.any { it.next == PivotChain.HOST || it.parent == PivotChain.HOST } || hostJoined && pivots.any { it.next == PivotChain.HOST }
+
+/** Whether everything joined to [p] can be joined to a host as well, the way it is: one link, or circles that meet it. */
+internal fun PivotChain.hostable(p: ChainPivot): Boolean {
+    if (pivots.any { it.stem == p.id || it.rim == p.id || it.touch == p.id } || p.stem != null || p.touch != null || p.rim != null || inRods(p)) return false
+    val kids = pivots.count { it.parent == p.id }; val last = before(p)
+    return when {
+        meets(p) -> p.next == null && last == null && (p.parent == null || kids == 0 && byId(p.parent)?.parent.let { byId(p.parent) != null && it == null })
+        last != null -> p.next == null && (p.folded || racks && before(last) == null && last.stem == null)
+        else -> p.next != null
+    }
+}
+
+/** [p]'s apparatus is no piece any more: what can be joined to a host stays joined to it ([hostable]: all of it), and the rest stands free. */
 internal fun PivotChain.leaveToHost(p: ChainPivot) {
     val after = byId(p.next); val kids = pivots.filter { it.parent == p.id }; val up = byId(p.parent); val at = joints(true)
-    val lead = leadOf(p); val loop = lead.loop; val string = isString(lead) && p.next == null && lead !== p; val last = before(p)
+    val lead = leadOf(p); val loop = lead.loop; val last = before(p); val string = p.next == null && last != null && (isString(lead) || hostable(p))
     remove(p.id)
     if (hostTaken) return
-    val met = kids.firstOrNull() ?: up?.takeIf { it.parent == null }
     when {
         after != null -> leadFrom(after.id)
         string && last != null -> { last.next = PivotChain.HOST; lead.loop = loop }
-        met != null -> {
-            val j = at.firstOrNull { it.from == met.id && it.to == p.id } ?: at.firstOrNull { it.from == p.id }
-            if (met === up && j != null) met.side = if ((met.centre.target - p.centre.target).dot(j.at - p.centre.target) >= 0f) 1 else -1
-            met.parent = PivotChain.HOST; met.beyond = null
+        kids.isNotEmpty() -> for (q in kids) { q.parent = PivotChain.HOST; q.beyond = null }
+        up != null && up.parent == null -> at.firstOrNull { it.from == p.id }?.let { j ->
+            up.side = if ((up.centre.target - p.centre.target).dot(j.at - p.centre.target) >= 0f) 1 else -1
+            up.parent = PivotChain.HOST; up.beyond = null
         }
     }
 }

@@ -21,14 +21,21 @@ data class PageLie(val at: Vec2, val k: Float = 1f) {
     val back: PageLie get() = PageLie(-at / k, 1f / k)
 }
 
-/** Every piece carried along by [m], the ones on their way somewhere too: nothing glides, meets or parts. */
+/** Every piece carried along by [m], the ones on their way somewhere too: nothing glides, meets or parts. A dot that is held to the glass stays, and the arrows to it and from it give. */
 fun PivotChain.slide(m: PageLie) {
     for (p in pivots) {
+        if (held(p)) { if (p.next != null) p.freeLength *= m.k; p.spot *= m.k; continue }
         carry(p.centre, m); carry(p.arm.shown, m)
         p.freeLength *= m.k; p.spot = if (p.touch == null) p.spot * m.k else m.out(p.spot); p.pole = m.out(p.pole)
         p.loop = p.loop?.times(m.k)
     }
+    if (!holding) return
+    turnThrough()
+    // an arrow that a held dot has the other end of is there at once
+    for (p in pivots) if (p.next != null) p.arm.shown.snap(tip(p))
 }
+/** Some dot is held to the glass by an apparatus on a wall. */
+val PivotChain.holding: Boolean get() = pivots.any { it.guest?.walled == true }
 
 internal fun carry(f: Vec2Follower, m: PageLie) { f.value = m.out(f.value); f.target = m.out(f.target); f.velocity = f.velocity * m.k }
 
@@ -75,7 +82,7 @@ class ApparatusPin(val engine: ApparatusEngine) {
         val now = now()
         stand?.takeIf { told == now }?.let { return it }
         val p = engine.targetPose()
-        return Stand(lie.into(p.pivot), p.triExt.takeIf { it >= ApparatusConfig.TRIANGLE_OUT }?.let { (it + stem(engine.kin)) / lie.k },
+        return Stand(lie.into(p.pivot), p.triExt.takeIf { engine.arrowOut }?.let { (it + stem(engine.kin)) / lie.k },
             List(2) { i -> p.ext(i).takeIf { it >= ApparatusConfig.RETRACTED_THRESHOLD }?.let { (it + engine.kin.halfSep(1f)) / lie.k } }).also { stand = it; told = now }
     }
 
@@ -86,7 +93,7 @@ class ApparatusPin(val engine: ApparatusEngine) {
         carry(e.pivot, from.to(to)); e.pivot.target = to.out(s.dot)
         fun set(f: Follower, v: Float) { val by = v - f.target; f.target = v; f.value = max(0f, f.value + by) }
         if (from.k != to.k) {
-            s.reach?.let { set(e.triExt, max(ApparatusConfig.TRIANGLE_OUT, it * to.k - stem(e.kin))) }
+            s.reach?.let { r -> e.triExt.let { f -> val v = out(r * to.k - stem(e.kin), e.small); val by = v - f.target; f.target = v; f.value = if (v < 0f) f.value + by else max(0f, f.value + by) } }
             for (i in 0..1) s.legs[i]?.let { set(e.bars[i].ext, max(ApparatusConfig.RETRACTED_THRESHOLD, it * to.k - e.kin.halfSep(1f))) }
         }
         told = now()
@@ -102,15 +109,17 @@ class ApparatusPin(val engine: ApparatusEngine) {
     }
 
     companion object {
+        /** An arrow that is out stays out, one way or, for a [small] circle, the other. */
+        private fun out(ext: Float, small: Boolean) = if (small && ext < 0f) minOf(-ApparatusConfig.TRIANGLE_OUT, ext) else max(ApparatusConfig.TRIANGLE_OUT, ext)
         private fun stem(kin: ApparatusKinematics) = kin.triBase(1f) + kin.dims.triHeight
         private fun ApparatusEngine.Place.on(pose: Pose, out: List<Boolean>?) = ApparatusEngine.Place(kind, mode, pose, anchors, scale, dimsScale, bounds, out)
 
         /** A place taken with [place], on the glass again as the page lies now. */
-        fun seen(p: ApparatusEngine.Place, lie: PageLie): ApparatusEngine.Place {
+        fun seen(p: ApparatusEngine.Place, lie: PageLie, small: Boolean = false): ApparatusEngine.Place {
             val out = p.outOnPage ?: return p
             val kin = ApparatusKinematics(ApparatusDims(p.dimsScale)); val q = p.pose
             fun leg(i: Int) = if (out[i + 1]) max(ApparatusConfig.RETRACTED_THRESHOLD, (q.ext(i) + kin.halfSep(1f)) * lie.k - kin.halfSep(1f)) else q.ext(i)
-            return p.on(q.copy(pivot = lie.out(q.pivot), triExt = if (out[0]) max(ApparatusConfig.TRIANGLE_OUT, (q.triExt + stem(kin)) * lie.k - stem(kin)) else q.triExt, ext0 = leg(0), ext1 = leg(1)), null)
+            return p.on(q.copy(pivot = lie.out(q.pivot), triExt = if (out[0]) out((q.triExt + stem(kin)) * lie.k - stem(kin), small) else q.triExt, ext0 = leg(0), ext1 = leg(1)), null)
         }
     }
 }

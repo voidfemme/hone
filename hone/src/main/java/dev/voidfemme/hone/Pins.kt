@@ -14,6 +14,7 @@ import dev.voidfemme.hone.core.apparatus.PageLie
 import dev.voidfemme.hone.core.apparatus.Vec2
 import dev.voidfemme.hone.core.apparatus.alone
 import dev.voidfemme.hone.core.apparatus.empty
+import dev.voidfemme.hone.core.apparatus.holding
 import dev.voidfemme.hone.core.apparatus.partFromHost
 import dev.voidfemme.hone.core.apparatus.restore
 import dev.voidfemme.hone.core.apparatus.slide
@@ -76,13 +77,16 @@ class Pins(private val page: HonePage) : PivotLayer.Edge {
         }
         if (to == lie) return
         val m = lie.to(to)
-        // on a wall it doesn't go along: what hangs on it can't be in both places
+        // on a wall it doesn't go along: the arrows between it and the pivots give; where it isn't one of them, what hangs on it can't be in both places
+        if (!pin(page.hostTool).free) page.guests.hold(page.hostTool)
         val parted = !pin(page.hostTool).free && chain.partFromHost()
         for (t in page.tools) pin(t).slide(lie, to)
         chain.slide(m); lie = to
         page.guests.trust()
         page.pivots.apparatusMoved(); page.pivots.tracksMoved(); page.pivots.invalidate()
         for (t in page.tools) t.invalidate()
+        // the arrows to a held dot gave: no hand did that, so there is nothing to undo
+        if (chain.holding) { page.pivots.wake(); page.trials.settled() }
         if (parted) { page.host.say("The pivots went with the page. The apparatus stays on its wall."); page.trials.settled() }
     }
 
@@ -97,7 +101,7 @@ class Pins(private val page: HonePage) : PivotLayer.Edge {
     // ---------- undo keeps places on the page, so moving the page is no move of theirs ----------
 
     fun place(t: ApparatusLayer): ApparatusEngine.Place = if (on) pin(t).place(lie) else t.engine.place()
-    fun seen(p: ApparatusEngine.Place): ApparatusEngine.Place = if (on) ApparatusPin.seen(p, lie) else p
+    fun seen(p: ApparatusEngine.Place): ApparatusEngine.Place = if (on) ApparatusPin.seen(p, lie, page.apparatus.engine.small) else p
     fun pieces(): ChainState = chain.state().let { if (on) it.through(lie.back) else it }
     fun seen(s: ChainState): ChainState = if (on) s.through(lie) else s
 

@@ -1,5 +1,7 @@
 package dev.voidfemme.hone.core.apparatus
 
+import kotlin.math.abs
+
 
 /**
  * A snapshot of everything that positions the apparatus. The engine builds one from its
@@ -32,6 +34,8 @@ data class Pose(
      * comes up first, then the bars and circle close round it (the folded emblem's timing).
      */
     val opening: Boolean = true,
+    /** 1 = the triangle lies on the far side of its tip and points back at the red dot (a circle smaller than the triangle). */
+    val inside: Float = 0f,
 ) {
     /** How far the bars have parted, 0..1. */
     val barUnfold: Float get() = stagger(unfold, opening, Stagger.BARS)
@@ -130,12 +134,14 @@ class ApparatusKinematics(val dims: ApparatusDims) {
         val u = Vec2.fromAngle(pose.triAngle)
         val n = u.perpendicular()
         // (in the cursor's thin form the triangle points straight down, so sliding it down is along its own axis)
-        val base = triBase(pose.triUnfold) + pose.triExt + slimDrop(pose)
-        val halfBase = dims.triHalfBase * widthFactor(pose) * pose.size
+        val tip = triBase(pose.triUnfold) + pose.triExt + slimDrop(pose) + dims.triHeight
+        val turned = 1f - 2f * pose.inside
+        val base = if (pose.inside == 0f) triBase(pose.triUnfold) + pose.triExt + slimDrop(pose) else tip - dims.triHeight * turned
+        val halfBase = dims.triHalfBase * widthFactor(pose) * pose.size * if (pose.inside == 0f) 1f else abs(turned)
         return listOf(
             pose.pivot + u * (base * pose.size) + n * halfBase,
             pose.pivot + u * (base * pose.size) - n * halfBase,
-            pose.pivot + u * ((base + dims.triHeight) * pose.size),
+            pose.pivot + u * ((if (pose.inside == 0f) base + dims.triHeight else tip) * pose.size),
         )
     }
 

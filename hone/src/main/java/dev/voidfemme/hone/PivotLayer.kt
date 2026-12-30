@@ -205,7 +205,7 @@ class PivotLayer(context: Context) : View(context) {
     }
 
     /** Lets go of the piece in hand, where it is, without the finger lifting. */
-    fun letGo() { if (pointerId >= 0) { drag = null; movedFar = true; finish(cancel = true) } }
+    fun letGo() { if (pointerId >= 0) { drag = null; chain.inHand = null; movedFar = true; finish(cancel = true) } }
 
     /** A finished stroke, this view's px. */
     var onInk: ((points: List<PointF>) -> Unit)? = null
@@ -316,6 +316,8 @@ class PivotLayer(context: Context) : View(context) {
                     }
                     // the pen near the circle, an arrow's tip or the string of linked pieces draws, even on top of a dot
                     pen && onPage && chain.startLinkedRide(at).also { ride = it } != null -> {}
+                    // the pen on an arrow that is inside out turns it from there
+                    pen && onPage && chain.rideInside(at).also { ride = it } != null -> {}
                     // the dot first: the pen carries a piece too, unless it came down on a circle passing close by
                     hit?.part == PivotChain.Part.DOT && !(pen && onPage && (penDraws || chain.railBeats(hit.piece, at))) -> { drag = chain.beginDrag(at); dotAt = hit.piece.centre.target }
                     // the pen on a rail (over the page) draws along it
@@ -483,7 +485,7 @@ class PivotLayer(context: Context) : View(context) {
             if (!cancel && r.points.size >= 2) onInk?.invoke(there(r.points).map { PointF(it.x * density, it.y * density) })
             if (!cancel && r.points.size >= 2) onRide?.invoke(r.path.toList())
         }
-        drag = null; ride = null; fresh = null; parting = null
+        drag = null; ride = null; fresh = null; parting = null; chain.inHand = null
         shelved = false
         chain.reachMatch?.clear()
         wet.clear(); for (w in wets) w.clear()
@@ -791,6 +793,8 @@ class PivotLayer(context: Context) : View(context) {
     private val wet = WetInk()
     private val wets = ArrayList<WetInk>()
 
+    private val ringed = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.75f }
+
     private fun drawPiece(canvas: Canvas, p: ChainPivot) {
         val c = p.centre.value
         // an apparatus shows itself
@@ -807,7 +811,9 @@ class PivotLayer(context: Context) : View(context) {
             path.moveTo(tri[0].x, tri[0].y); path.lineTo(tri[1].x, tri[1].y); path.lineTo(tri[2].x, tri[2].y); path.close()
             canvas.drawPath(path, body)
         }
-        canvas.drawCircle(c.x, c.y, PivotChain.DOT_RADIUS, red)
+        // a circle as small as the dot: a ring, to see it through
+        if (p.inside && chain.radius(p) < PivotChain.DOT_RADIUS + 1f) { ringed.color = red.color; canvas.drawCircle(c.x, c.y, PivotChain.DOT_RADIUS + 1f, ringed); canvas.drawCircle(c.x, c.y, 0.75f, red) }
+        else canvas.drawCircle(c.x, c.y, PivotChain.DOT_RADIUS, red)
         if (chain.isGear(p)) drawSpin(canvas, p)
     }
 

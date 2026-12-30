@@ -1640,7 +1640,7 @@ class ApparatusLayer(context: Context) : View(context) {
         val barsOut = engine.bars.any { it.anchored || it.ext.value > 2f }
         val barAmount = engine.bars.maxOf { if (it.anchored) 20f else it.ext.value }
         val barOpacity = if (barsOut) (barAmount / 18f).coerceIn(0f, 1f) * fade else 0f
-        val triOpacity = (engine.triExt.value / 18f).coerceIn(0f, 1f) * fade
+        val triOpacity = ((if (engine.inside) -engine.triExt.value else engine.triExt.value) / 18f).coerceIn(0f, 1f) * fade
         line.strokeWidth = 0.75f
 
         if (barOpacity > 0.01f) {
@@ -1665,7 +1665,7 @@ class ApparatusLayer(context: Context) : View(context) {
             ring.alpha = 0xff
         }
         // compass ring with its detents, while the triangle is out in State B
-        if (shown == Mode.B && engine.triExt.value > 4f && sweeps()) {
+        if (shown == Mode.B && (engine.triExt.value > 4f || engine.inside) && sweeps()) {
             val r = kin.tipDistance(pose)
             val count = engine.detentCount
             line.strokeWidth = 0.6f
