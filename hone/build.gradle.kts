@@ -22,6 +22,8 @@ android {
             // each class of tests as in a new process: fonts and colours set by one don't reach the next
             it.setForkEvery(1)
             it.maxParallelForks = 3
+            // what a failed test had to say, also where only the log can be read
+            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
             // where Robolectric gets Android itself from, when Maven Central can't be reached
             System.getenv("ROBOLECTRIC_REPO")?.let { url -> it.systemProperty("robolectric.dependency.repo.url", url) }
         }

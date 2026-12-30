@@ -116,7 +116,7 @@ class Guides(private val page: HonePage) {
 
     internal val ready get() = !due && !working && shader != null && seen == now()
     /** What it is waiting for, for the tests. */
-    internal fun state() = "due $due, working $working, seen ${seen?.gen} ${seen?.corner}, now ${now().gen} ${now().corner}, moving ${page.inkView.moving}, pen ${page.penFirst.busy} ${page.penFirst.waiting}, wanted ${wanted()}, watching ${watching?.isAlive}, wrong $wrong"
+    internal fun state() = "due $due, working $working, seen ${seen?.gen} ${seen?.corner}, now ${now().gen} ${now().corner}, moving ${page.inkView.moving}, pen ${page.penFirst.busy} ${page.penFirst.waiting}, wanted ${wanted()}, watching ${watching?.isAlive}, put $put, failed $failed, room ${page.pivots.pageRect()}, wrong ${wrong?.stackTraceToString()?.take(1500)}"
     /** The colour a guide has at [at], dp, for the tests. */
     internal fun colourAt(at: Vec2): Int {
         val b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); val p = Paint(); dress(p, 255)
