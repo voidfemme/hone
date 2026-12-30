@@ -6443,6 +6443,17 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
     }
 
+    /** Keeps the ink of [ws], which say emoji, as how you draw them ([Engine.keepEmoji]). */
+    fun keepEmoji(ws: List<DocWord>, done: () -> Unit = {}) {
+        val usual = dev.voidfemme.hone.core.median(doc.words.map { it.metrics.xHeight })
+        busy.run(engine, "Saving…", { engine.keepEmoji(doc.id, ws, usual) }, name = "engine.keep_emoji") { res ->
+            val kept = res.getOrNull() ?: return@run host.failed("Couldn't keep that.")
+            if (kept.isEmpty()) host.wrong("That drawing is kept already, or isn't your own ink.")
+            else { refreshLibrary(); say("Kept ${kept.joinToString(" ")}. You'll find ${if (kept.size == 1) "it" else "them"} among your words.") }
+            done()
+        }
+    }
+
     fun undoRepair() {
         val ids = selectedItems().filterIsInstance<DocWord>().filter { it.repaired != null }.map { it.id }
         if (ids.isEmpty()) return host.needs(Spot.SELECT, "No repaired words selected")

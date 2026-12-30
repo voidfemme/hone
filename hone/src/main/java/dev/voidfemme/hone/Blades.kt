@@ -171,7 +171,20 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             text.key("repair", "repair its letters") { page.repairSelection(false) },
             text.key("rebuild", "rebuild it from your letters") { page.repairSelection(true) },
             if (ws.any { it.repaired != null }) text.key("undo repair") { page.undoRepair(); changed() } else null)))
-        val one = ws.singleOrNull()?.text?.text
+        // an emoji is only ever yours to define: its drawing is kept when you say so here
+        val signs = ws.filter { it.text?.text?.trim()?.let(dev.voidfemme.hone.core.Emoji::isEmoji) == true }
+        if (signs.isNotEmpty() && signs.size == ws.size) {
+            val holder = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }; out.add(holder)
+            val names = signs.map { it.text!!.text!!.trim() }.distinct()
+            page.library.run({ names.map { it to page.library.emojiKept(it) } }) { r ->
+                val had = r.getOrNull().orEmpty()
+                holder.removeAllViews()
+                holder.addView(Parts.note(c, if (had.any { it.second > 0 }) "Yours so far: " + had.joinToString(", ") { (t, n) -> "$t $n" } + "."
+                    else "Keep it, and Hone knows this drawing as ${names.joinToString(" ")} from now on."))
+                holder.addView(keysOf(listOf(text.key("keep as emoji", "keep this drawing as ${names.joinToString(" ")}") { page.keepEmoji(signs) { changed(); if (blade.openPart == "word") blade.fill() } })))
+            }
+        }
+        val one = ws.singleOrNull()?.text?.text?.takeIf { signs.isEmpty() }
         if (one != null) {
             val holder = keysOf(emptyList()); out.add(holder)
             fun tell() = page.library.run({ page.library.dictionaryState().first }) { r ->

@@ -1805,7 +1805,11 @@ private fun Doc.svgInk(sb: StringBuilder, laid: FlowResult, xHeight: Double, col
  * baseline comes from the word just before it when it sits right beside that one (a mark
  * written after a word, a word written in the same go); otherwise it goes where a band one
  * letter tall holds the most of its ink. Words within the range, so headings written
- * larger throughout, are left as they are. Returns this same document when nothing changes.
+ * larger throughout, are left as they are.
+ *
+ * A word on a line steeper than anyone writes ([Metrics.STEEPEST]) was measured by its tail:
+ * it is measured again, so documents from before that was put right mend themselves.
+ * Returns this same document when nothing changes.
  */
 fun Doc.steadyMetrics(): Doc {
     val all = words
@@ -1815,15 +1819,17 @@ fun Doc.steadyMetrics(): Doc {
     fun steady(items: List<DocItem>): List<DocItem> {
         val ws = items.filterIsInstance<DocWord>()
         val usual = if (ws.size >= 3) median(ws.map { it.metrics.xHeight }) else docUsual
-        if (usual <= 0.0) return items
+        if (usual <= 0.0 || ws.isEmpty()) return items
+        val tilt = median(ws.map { it.metrics.baseline.slope }).coerceIn(-Metrics.STEEPEST, Metrics.STEEPEST)
         var prev: DocWord? = null
         var any = false
         val out = items.map { item ->
             if (item !is DocWord) return@map item
             val ratio = item.metrics.xHeight / usual
-            val w = if (ratio in 0.8..1.6 || TypedText.isTypeface(item.main)) item else {
-                any = true
-                item.copy(metrics = Steady.fit(item, usual, prev))
+            val steep = Steady.steep(item, tilt)
+            val w = if (!steep && ratio in 0.8..1.6 || TypedText.isTypeface(item.main)) item else {
+                val m = if (steep) Steady.level(item, usual, tilt, prev) else Steady.fit(item, usual, prev)
+                if (m == item.metrics) item else { any = true; item.copy(metrics = m) }
             }
             prev = w
             w
@@ -1837,6 +1843,18 @@ fun Doc.steadyMetrics(): Doc {
 }
 
 object Steady {
+    /** Whether [w] is said to stand on a line nobody writes on, beside words that lean [tilt]. */
+    fun steep(w: DocWord, tilt: Double): Boolean = w.metrics.baseline.slope.let {
+        kotlin.math.abs(it) > Metrics.STEEPEST && kotlin.math.abs(it - tilt) > 0.3
+    }
+
+    /** [w]'s line measured again, as one people write on; as [fit] has it when its ink alone can't tell. */
+    fun level(w: DocWord, usual: Double, tilt: Double, prev: DocWord?): LineMetrics {
+        val m = Metrics.estimate(w.main.map { it.points.vecs() }, usual * 2, fallback = w.metrics.copy(baseline = Line(tilt, 0.0), xHeight = usual))
+        if (m.confident && m.xHeight / usual in 0.8..1.6) return m
+        return fit(w.copy(metrics = m.copy(baseline = Line(tilt, w.main.flatMap { it.points.vecs() }.maxOfOrNull { it.y - tilt * it.x } ?: 0.0))), usual, prev)
+    }
+
     /** [w]'s line, at letter height [usual]: beside [prev] (its line), or where its ink is densest. */
     fun fit(w: DocWord, usual: Double, prev: DocWord?): LineMetrics {
         val pts = (w.main + w.minor).flatMap { s -> s.points.map { Vec(it.x.toDouble(), it.y.toDouble()) } }

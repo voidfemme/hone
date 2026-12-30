@@ -59,6 +59,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Rewrite selected words by hand | the blade, word: write again | `TextTest.writtenAgainByHand` |
 | Accept or correct what a word was read as | the blade, word: right, another reading, or typed | `TextTest.whatAWordSays` |
 | Add a word to the word list, or remove one | the blade, word | `TextTest.whatAWordSays` |
+| Keep a drawing of yours as an emoji, so it is read and typed as one (asked for on 30 December) | the blade, word: type the emoji, then **keep as emoji** | `EmojiPageTest` |
 | Choose how typed words are set: your own hand, serif, sans, mono, cursive | text, typed words; the blade, word | `TextTest.howTypedWordsAreSet` |
 | Typed letters that vary each time, and the weight of typed words | text, typed words | `TextTest.howTypedWordsAreSet` |
 | Lines stay as written (not in the list: asked for on 29 December): a dot, dash, number or box starts a line, three short lines under one another stay lines, a drawn ↵ starts a paragraph; on or off | the pen; text, list, **lines stay as written** | `WrittenLinesTest` |
@@ -293,3 +294,23 @@ It used to be only a line of text under the page. Now what refused reacts where 
 - **settings, fit to you**: **show what went wrong** turns it off, and **sound** sets how loud it is. The sounds are `stop`, `wrong`, `not-yet`, `here` and `failed` in `tools/make_sounds.py`, and can be replaced like the others.
 
 Tested by touch in `RefusalTest`, `RefusalSidewaysTest` and `RefusalPivotTest`. Not tried on a tablet, and the sounds have not been heard on one.
+
+## Words that came out stretched
+Tidying bent some words out of shape, most of all short ones with a tail ("left", "up", "of").
+
+- The line a word stands on is found from the bottoms of its letters. With one or two feet and a tail, the tail's end was taken for a foot, so the line came out as steep as a cliff and the letters four times too tall. Tidying then straightened a word that was straight.
+- No line steeper than `Metrics.STEEPEST` is believed: the one that most feet stand on is looked for instead. A word that still doesn't agree with the words beside it is tidied by theirs, and none is made more than 1.35 times larger or smaller.
+- Pages written before are measured again when they are opened. The ink itself was never changed.
+- Your usual shape of a word is worked out from samples at one size, each counting the same. One kept at the wrong size used to widen it.
+
+Tested in core `StretchTest` and by pen in `StretchPageTest`.
+
+## Your own emoji
+Nothing is an emoji until you say so. Select a drawing, open **word**, type the emoji as what it says, and press **keep as emoji** (voidfemme, 12/30).
+
+- It is kept among your whole words, under hand, words, where it can be looked at and removed.
+- From then on the same drawing is read as that emoji, at any size, and typing the emoji draws yours. One is enough; two or three are read more surely.
+- Naming a drawing keeps nothing by itself. Once an emoji is yours, correcting a word to it adds that drawing as another example.
+- A drawing has to be close to one of yours, made of as many strokes, and clearly closer to it than to any other emoji of yours. Otherwise it is read as letters, as before.
+
+Tested by pen in `EmojiPageTest`, the shapes in core `EmojiTest`. Not tried on a tablet.

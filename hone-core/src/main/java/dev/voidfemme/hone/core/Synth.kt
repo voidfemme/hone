@@ -45,7 +45,7 @@ object Synth {
         for (token in text.split(' ', '\t', '\n').filter { it.isNotEmpty() }) {
             if (paths.isNotEmpty()) cursor += 0.9
             // with variation on, one of your real writings of the word, not their average
-            val whole = if (vary != null) words?.randomSample(token, vary, minSamples = 2)?.strokes else words?.template(token)?.strokes
+            val whole = words?.let { Emoji.drawn(token, it, vary) } ?: if (vary != null) words?.randomSample(token, vary, minSamples = 2)?.strokes else words?.template(token)?.strokes
             val made = whole ?: lettersOf(token, library, variant, vary) ?: return null
             val minX = made.flatten().minOf { it.x }
             val shifted = made.map { p -> p.map { Vec(it.x - minX + cursor, it.y) } }
@@ -206,7 +206,8 @@ object Synth {
     fun typed(token: String, library: LetterLibrary, words: WordLibrary? = null, vary: kotlin.random.Random? = null, glyphs: GlyphSource? = null): Typed {
         // a whole word of yours only when it's been averaged from enough writings to be steady
         // (with [vary], one real writing of it, chosen at random, rather than their average)
-        val whole = if (vary != null) words?.randomSample(token, vary, minSamples = WHOLE_WORD_MIN)?.strokes else words?.template(token, minSamples = WHOLE_WORD_MIN)?.strokes
+        // (an emoji is never put together from letters: one drawing of yours is enough)
+        val whole = words?.let { Emoji.drawn(token, it, vary) } ?: if (vary != null) words?.randomSample(token, vary, minSamples = WHOLE_WORD_MIN)?.strokes else words?.template(token, minSamples = WHOLE_WORD_MIN)?.strokes
         whole?.let { return Typed(it, emptySet()) }
         val paths = ArrayList<MutableList<Vec>>()
         val marks = ArrayList<List<Vec>>()

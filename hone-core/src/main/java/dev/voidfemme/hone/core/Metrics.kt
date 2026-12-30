@@ -94,9 +94,46 @@ object Metrics {
         }
         if (bottoms.size < 2 && fallback != null) line = fallback.baseline
 
+        // A tail that hangs below the line (f, g, p, y) can be taken for a place where letters
+        // sit: "left" came out standing on a line that climbs steeper than 70 degrees. Nobody
+        // writes on such a line, so the letters are found another way.
+        if (abs(line.slope) > STEEPEST) {
+            val low = ext.filter { it.isBottom }.map { it.p }
+            line = levelLine(low, allPts, unit, fallback?.baseline?.slope?.takeIf { abs(it) <= STEEPEST } ?: 0.0)
+            xh = estimateXHeight(tops, line) ?: fallback?.xHeight ?: (unit * 0.5)
+            repeat(2) { xh = estimateXHeight(tops.filter { t -> line.y(t.x) - t.y > 0.2 * xh }, line) ?: xh }
+            bottoms = low.filter { b -> (b.y - line.y(b.x)).let { it < 0.35 * xh && it > -0.45 * xh } }
+        }
+
         val slant = estimateSlant(paths, xh) ?: fallback?.slant ?: 0.0
         val confident = bottoms.size >= 3 && tops.size >= 2
         return LineMetrics(line, xh, slant, confident)
+    }
+
+    /** The steepest line anyone writes on, as rise over run (35 degrees). Long words in real notes stay under 0.6. */
+    const val STEEPEST = 0.7
+
+    /**
+     * The line, well under [STEEPEST], that most of [bottoms] sit on. When several hold as
+     * many, the one with the most ink just above it: letters stand there, and only a tail
+     * reaches down to the others. [lean] is the slope to try through a single bottom.
+     */
+    private fun levelLine(bottoms: List<Vec>, ink: List<Vec>, unit: Double, lean: Double): Line {
+        val tries = ArrayList<Line>()
+        for (i in bottoms.indices) {
+            tries.add(Line(lean, bottoms[i].y - lean * bottoms[i].x))
+            for (j in i + 1 until bottoms.size) {
+                val dx = bottoms[j].x - bottoms[i].x
+                if (abs(dx) < 0.3 * unit) continue
+                val slope = (bottoms[j].y - bottoms[i].y) / dx
+                if (abs(slope) <= 0.8 * STEEPEST) tries.add(Line(slope, bottoms[i].y - slope * bottoms[i].x))
+            }
+        }
+        if (tries.isEmpty()) return Line(0.0, ink.maxOf { it.y })
+        fun held(l: Line) = bottoms.count { abs(it.y - l.y(it.x)) < 0.12 * unit }
+        fun above(l: Line) = ink.count { (l.y(it.x) - it.y).let { h -> h > -0.05 * unit && h < 0.5 * unit } }
+        val most = tries.maxOf { held(it) }
+        return tries.filter { held(it) == most }.maxBy { above(it) }
     }
 
     /** Heights of tops above the baseline cluster at the x-height; ascenders sit higher. */
