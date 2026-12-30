@@ -117,6 +117,14 @@ private fun Doc.strokeRanks(): Map<Long, Int> {
  * with the ink beside them in the list. The same list when it's in that order already.
  */
 fun Doc.inDrawOrder(strokes: List<InkStroke>): List<InkStroke> {
+    val order = byLayer(strokes)
+    if (order.none { Fills.isFill(it) }) return order
+    // writing on what is filled goes over it, whatever layer that is on
+    val top = Fills.written(order, allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } })
+    return if (top.isEmpty()) order else order.filter { it.id !in top } + order.filter { it.id in top }
+}
+
+private fun Doc.byLayer(strokes: List<InkStroke>): List<InkStroke> {
     if (strokes.size < 2 || boxes.isEmpty() && frames.size < 2) return strokes
     val ranks = strokeRanks()
     val r = IntArray(strokes.size) { ranks[strokes[it].id] ?: Int.MIN_VALUE }

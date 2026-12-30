@@ -59,6 +59,9 @@ object Changes {
     ), listOf(
         "The eraser keeps up on a drawing with hundreds of lines, where Hone used to stop answering. The rest of a drawing also stays where it is when you rub out its lower left corner.",
     ), listOf(
+        "Fill, a new key on the rail: tap inside a shape with the pen and it fills with your drawing colour, under the lines round it. Outlines needn't quite meet; tools, colour says how wide a gap it closes. Tap what is filled to give it another colour.",
+        "What is filled is one shape and part of its drawing, so it moves and grows with it, and the eraser takes away just what it goes over.",
+    ), listOf(
         "Pivots are pins in the page. They move with it, out of sight too, and a red triangle at the edge points to each one out there: larger the nearer it is. Tap it to bring the pivot back.",
         "The apparatus lies on the page too. Put a foot on a wall and it stays where it is while the page moves.",
         "The apparatus can go anywhere a pivot can in a chain: a tip, a dot, a gear or a pin of a string.",

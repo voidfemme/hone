@@ -108,9 +108,9 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         put(places, pageL, insetT, pageR, pageT)
         put(page.surface, pageL + rule, pageT + rule, pageR - rule, bottom - rule)
         put(strip, pageL, bottom, pageR, h)
-        val sup = minOf(side, px(72f)); val kh = px(56f); val two = page.tools.size > 1
+        val sup = minOf(side, px(72f)); val two = page.tools.size > 1
         // two of them share what the keys and names leave, and are never too small to take hold of
-        val s = if (!two) side else ((bottom - insetT - 2 * px(8f) - sup - (slots.size + 1) / 2 * kh - rule - 7 * px(48f)) / 2).coerceIn(minOf(side, px(64f)), side)
+        val s = if (!two) side else ((bottom - insetT - 2 * px(8f) - sup - (slots.size + 1) / 2 * px(56f) - rule - 7 * px(48f)) / 2).coerceIn(minOf(side, px(64f)), side)
         val cx = railL + col / 2
         var y = insetT + px(8f)
         put(home, cx - s / 2, y, cx + s / 2, y + s); y += s
@@ -118,13 +118,15 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         if (made) { put(supply, railL, y, cx, y + sup); put(shelf, cx, y, railL + col, y + sup) }
         else put(supply, cx - sup / 2, y, cx + sup / 2, y + sup)
         y += sup + px(8f)
-        val half = col / 2
+        val half = col / 2; val rows = (slots.size + 1) / 2
+        // on its side the tablet is short: the keys give a little, so all seven names stay
+        val kh = ((bottom - y - rule - 7 * px(48f)) / maxOf(1, rows)).coerceIn(px(48f), px(56f))
         slots.forEachIndexed { i, k ->
             if (k == null) return@forEachIndexed
             val c = i % 2; val top = y + i / 2 * kh
             put(k, railL + c * half, top, railL + (c + 1) * half, top + kh)
         }
-        y += (slots.size + 1) / 2 * kh + rule
+        y += rows * kh + rule
         val row = ((bottom - y) / 7).coerceIn(px(48f), px(56f))
         nameSlots.forEachIndexed { i, n -> if (n != null) put(n, railL, y + i * row, railL + col, y + (i + 1) * row) }
         val top = pageT + rule; val low = bottom - rule

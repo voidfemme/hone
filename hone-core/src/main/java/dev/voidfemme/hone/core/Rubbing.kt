@@ -147,10 +147,11 @@ object Rubbing {
  *
  * A drawing lies by its ink's lower left corner. With that corner rubbed out, the rest would slide into its
  * place, so its block moves as far the other way. [xh]: a letter's height on the page now, px; 0: blocks stay.
+ * [cut]: what is left of the filled shapes it went over, by their ids; null when that is nothing.
  */
-fun Doc.rubbed(gone: Map<Long, List<ClosedRange<Double>>>, xh: Double = 0.0): Doc {
-    if (gone.isEmpty()) return this
-    fun cut(l: List<InkStroke>): List<InkStroke> = if (l.none { it.id in gone }) l else l.flatMap { s -> gone[s.id]?.let { Rubbing.left(s, it) } ?: listOf(s) }
+fun Doc.rubbed(gone: Map<Long, List<ClosedRange<Double>>>, xh: Double = 0.0, cut: Map<Long, InkStroke?> = emptyMap()): Doc {
+    if (gone.isEmpty() && cut.isEmpty()) return this
+    fun cut(l: List<InkStroke>): List<InkStroke> = if (l.none { it.id in gone || it.id in cut }) l else l.flatMap { s -> if (s.id in cut) listOfNotNull(cut[s.id]) else gone[s.id]?.let { Rubbing.left(s, it) } ?: listOf(s) }
     val empty = HashSet<Long>()
     val now = HashMap<Long, DocItem>()
     for (item in items) when (item) {
@@ -164,7 +165,7 @@ fun Doc.rubbed(gone: Map<Long, List<ClosedRange<Double>>>, xh: Double = 0.0): Do
             if (main.isEmpty()) { main = minor; minor = emptyList() }
             now[item.id] = item.copy(main = main, minor = minor, repaired = fixed?.takeIf { it.isNotEmpty() }, text = null, firstRead = null)
         }
-        is DocFigure -> if (item.imageFile == null && item.strokes.any { it.id in gone }) {
+        is DocFigure -> if (item.imageFile == null && item.strokes.any { it.id in gone || it.id in cut }) {
             val left = cut(item.strokes)
             if (left.isEmpty()) empty.add(item.id) else now[item.id] = item.copy(strokes = left)
         }
