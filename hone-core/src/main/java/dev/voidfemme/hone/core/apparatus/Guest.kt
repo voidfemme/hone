@@ -198,7 +198,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
         val p = piece ?: return false; val own = at.distanceTo(p.centre.value)
         if (own <= PivotChain.DOT_RADIUS + PivotChain.HIT_SLOP && chain.pivots.any { it.stem == id && it.guest == null }) return true
         val q = chain.byId(p.next) ?: return false; val off = at.distanceTo(q.centre.value)
-        return off < own && off <= (q.guest?.dot ?: PivotChain.DOT_RADIUS) + PivotChain.HIT_SLOP
+        return off < own && off <= (q.guest?.dot ?: PivotChain.DOT_RADIUS) + if (chain.pulls) 2f else PivotChain.HIT_SLOP
     }
 
     companion object {

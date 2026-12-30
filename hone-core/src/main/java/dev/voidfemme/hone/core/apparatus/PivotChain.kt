@@ -182,6 +182,8 @@ class PivotChain {
     /** A triangle can be tipped, and its circle is then a spiral ([Coil]). */
     var spirals = false
         set(value) { if (!value) for (p in list) if (p.tilt != 0f) tip(p, 0f); field = value }
+    /** A tip pulled off a joint takes it apart, whichever kind it is ([PullOff]). */
+    var pulls = false
     /** The page moved under the pieces, or a line on it changed. */
     fun tracksMoved() { if (tracks != null) turnThrough() }
     /** Several tips may sit on one dot, and the arms round it are then rods ([Linkage]). */
@@ -712,6 +714,9 @@ class PivotChain {
         // a folded arrow's tip shows at its dot's edge: pressed there, past the dot, it's the arrow
         for (p in list.asReversed()) if (p.folded && p.guest == null && at.distanceTo(p.centre.value) > DOT_RADIUS + 2f &&
             distanceToPolygon(triangle(p), at) <= slop * 0.6f) return Hit(p, Part.TRIANGLE)
+        // so is an arrow whose tip is on a dot, where it can be pulled off
+        if (pulls) for (p in list.asReversed()) if (p.next != null && p.guest == null && list.none { at.distanceTo(it.centre.value) <= DOT_RADIUS + 2f } &&
+            distanceToPolygon(triangle(p), at) <= 2f) return Hit(p, Part.TRIANGLE)
         // (an apparatus is taken hold of by its own dot and arrow)
         for (p in list.asReversed()) if (p.guest == null && at.distanceTo(p.centre.value) <= DOT_RADIUS + slop) return Hit(p, Part.DOT)
         for (p in list.asReversed()) if (p.guest == null && distanceToPolygon(triangle(p), at) <= slop * 0.6f) return Hit(p, Part.TRIANGLE)
@@ -781,6 +786,8 @@ class PivotChain {
         }
         /** A link this drag made: pulled well off it again, it lets go. */
         private var made = false
+        /** The meeting the tip sat on when this drag began, until it is clear what the hand does with it. */
+        private var pulling = if (pulls && part == Part.TRIANGLE) meetingUnderTip(piece)?.let { PullOff(this@PivotChain, piece, it) } else null
 
         fun move(at: Vec2) {
             val want = at + offset
@@ -816,17 +823,25 @@ class PivotChain {
                 .minByOrNull { it.second }
         }
         /** Whether the tip has something to do at [want]: it is on a dot, or could click onto something there. */
-        internal fun catches(want: Vec2): Boolean = piece.next != null || dotNear(want) != null || !linked(piece) && bestMeeting(piece, want) != null || catchNear(piece, want) != null
+        internal fun catches(want: Vec2): Boolean = pulling != null || piece.next != null || dotNear(want) != null || !linked(piece) && bestMeeting(piece, want) != null || catchNear(piece, want) != null
 
         private fun arrow(want: Vec2) {
             val p = piece
             // on a dot already: the tip carries that dot, unless this same drag only just put it there (or it's the apparatus's)
             p.next?.let { n ->
                 val dot = linkedTip(p, true) ?: return
-                if (!made && n != HOST) { byId(n)?.let { moveDot(it, want) }; return }
+                if (!made && n != HOST && !pulls) { byId(n)?.let { moveDot(it, want) }; return }
                 if (want.distanceTo(dot) <= JOIN_REACH * LET_GO) return
                 unlink(p); made = false; close += n
                 cue(CueKind.PART)
+            }
+            pulling?.let { o ->
+                when (o.way(want)) {
+                    PullOff.Way.HOLDS -> { aim(p, o.along(want)); return }
+                    PullOff.Way.OFF -> o.off()
+                    PullOff.Way.ROUND -> {}
+                }
+                pulling = null
             }
             val out = want.distanceTo(p.centre.target)
             if (p.folded) {

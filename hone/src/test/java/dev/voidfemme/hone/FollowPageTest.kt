@@ -215,7 +215,9 @@ class FollowPageTest : Drawers() {
         tap(page.shownWords.first { (spots[it.key] as? Gathering.Spot.Box)?.box == two.id }.box.let { onPage(it.centerX(), it.centerY()) }); idle(600); assertTrue(page.document.everyTodo().first { it.box.id == two.id }.checked)
         assertEquals(0.5, pose(jam).fill, 1e-9); assertEquals("2 of 4", said()); picture("jar")
         // asked for something else, it is still the same list
-        page.openGather = page.document.gathers().single().id; page.setGather(page.gatherList()!!.spec.copy(what = dev.voidfemme.hone.core.GatherSpec.What.ALL)); idle(1500); page.openGather = null; wait("the new list counted") { said() != null }; idle(300)
+        val old = page.document.gathers().single().id; page.openGather = old; page.setGather(page.gatherList()!!.spec.copy(what = dev.voidfemme.hone.core.GatherSpec.What.ALL))
+        // its sentence is set beside the screen thread: until it is in, the old list is still there, and still counted
+        wait("the new list") { page.document.gathers().singleOrNull()?.id.let { it != null && it != old } }; page.openGather = null; wait("the new list counted") { said() != null }; idle(300)
         assertEquals(0.5, pose(jam).fill, 1e-9); assertEquals("2 of 4", said())
         page.openGather = page.document.gathers().single().id; page.removeGather(); idle(500); assertTrue("the list gone, it is as it was drawn", pose(jam).still); assertNull(said())
     }
