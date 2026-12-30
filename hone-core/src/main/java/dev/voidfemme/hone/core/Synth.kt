@@ -194,14 +194,29 @@ object Synth {
     /** Writings of a word needed before typing uses your whole word rather than its letters (fewer averaged badly). */
     const val WHOLE_WORD_MIN = 5
 
+    /** Examples of a capital needed before typing draws it: with fewer, its form isn't steady yet. */
+    const val CAPITAL_MIN = 3
+
+    /**
+     * The letter [c] is drawn as: a capital you have fewer than [CAPITAL_MIN] examples of
+     * is drawn as its lowercase, since capitals are rare in writing. Anything else, or a
+     * capital whose lowercase you haven't written either, as itself.
+     */
+    fun drawnAs(c: Char, library: LetterLibrary): Char {
+        val low = c.lowercaseChar()
+        if (low == c || library.shapes(low.toString()).isEmpty()) return c
+        val examples = (library.lookAlikes(c.toString()) + c.toString()).sumOf { library.samples(it).size }
+        return if (examples >= CAPITAL_MIN) c else low
+    }
+
     /** A typed word in your hand: its pen-down paths (normalized), or the letters your library doesn't have. */
     class Typed(val paths: List<List<Vec>>?, val missing: Set<Char>)
 
     /**
      * [token] (one word, no spaces) in your handwriting: a whole word you've written often
      * enough, else letter by letter from your forms (and look-alikes'); digits and
-     * punctuation you haven't written in Samples come out plain. Letters you've never
-     * written are listed in [Typed.missing] instead.
+     * punctuation you haven't written in Samples come out plain, and a capital with too few
+     * examples is drawn in lowercase ([drawnAs]). Letters you've never written are listed in [Typed.missing] instead.
      */
     fun typed(token: String, library: LetterLibrary, words: WordLibrary? = null, vary: kotlin.random.Random? = null, glyphs: GlyphSource? = null): Typed {
         // a whole word of yours only when it's been averaged from enough writings to be steady
@@ -215,7 +230,8 @@ object Synth {
         var cursor = 0.0
         var prev: Char? = null
         var prevTemplate: Template? = null
-        for (c in token) {
+        for (ch in token) {
+            val c = drawnAs(ch, library)
             val vs = library.shapes(c.toString())
             if (vs.isEmpty()) {
                 // a letter you haven't written: a font's, if there is one, else it's missing
