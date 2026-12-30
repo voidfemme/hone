@@ -22,6 +22,7 @@ import dev.voidfemme.hone.core.apparatus.armAt
 import dev.voidfemme.hone.core.apparatus.carryWhole
 import dev.voidfemme.hone.core.apparatus.jointAt
 import dev.voidfemme.hone.core.apparatus.leans
+import dev.voidfemme.hone.core.apparatus.meetingUnderTip
 import dev.voidfemme.hone.core.apparatus.part
 import dev.voidfemme.hone.core.apparatus.StringLoop
 import dev.voidfemme.hone.core.apparatus.Vec2
@@ -429,8 +430,8 @@ class PivotLayer(context: Context) : View(context) {
             chain.moveDot(d0.piece, dotAt)
             onSay?.invoke(chain.turnHold(d0.piece) + ".")
         }
-        else if (d0 != null && d0.part == PivotChain.Part.TRIANGLE && !cancel && !movedFar) chain.joints().firstOrNull { it.pole != null && d0.piece.touch == it.to && it.at.distanceTo(chain.tip(d0.piece)) < 1f }?.let {
-            // an ellipse's second arrow never leaves the red line it is joined at, so a tap there is a tap on that
+        else if (d0 != null && d0.part == PivotChain.Part.TRIANGLE && !cancel && !movedFar) chain.joints().firstOrNull { it.pole != null && d0.piece.touch == it.to && it.at.distanceTo(chain.tip(d0.piece)) < 1f }.let { it ?: if (chain.pulls) chain.meetingUnderTip(d0.piece) else null }?.let {
+            // an ellipse's second arrow never leaves the red line it is joined at, so a tap there is a tap on that; so is one on a tip that sits on a meeting
             chain.part(it); onSay?.invoke("Meeting undone")
         }
         onRing?.invoke(null)
@@ -458,7 +459,7 @@ class PivotLayer(context: Context) : View(context) {
                 }
             }
             if (d.part == PivotChain.Part.TRIANGLE && chain.joints().size > joinsAtDown) onSay?.invoke("Joined: the pen carries on from one arc to the next here")
-            if (d.part == PivotChain.Part.TRIANGLE && !cancel) sayLink(d.piece)
+            if (d.part == PivotChain.Part.TRIANGLE && !cancel) { if (movedFar && chain.joints().size < joinsAtDown && chain.links().size == linkedAtDown) onSay?.invoke("Pulled apart") else sayLink(d.piece) }
         }
         ride?.takeIf { it !is PivotChain.Ride }?.let { r ->
             if (!cancel && movedFar) (linesOnPage(there(r.points)) + r.more.flatMap { linesOnPage(there(it)) }).takeIf { it.isNotEmpty() }?.let { onLines?.invoke(it) }
@@ -510,7 +511,7 @@ class PivotLayer(context: Context) : View(context) {
                 else if (chain.winds(p)) "Linked: slide the red dot between its walls with the pen, and it winds a spiral"
                 else if (string) "A string round the dots: touch the page with the pen to set its length"
                 else "Linked: go round the first circle with the pen, or pull any arrow's tip, and the last arrow draws")
-            else -> chain.refusal(p)?.let { onSay?.invoke(it) }
+            else -> chain.refusal(p)?.let { onSay?.invoke(it) } ?: if (chain.pulls && chain.links().size < linkedAtDown) onSay?.invoke("Pulled apart") else {}
         }
     }
 

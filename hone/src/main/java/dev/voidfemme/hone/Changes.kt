@@ -79,5 +79,7 @@ object Changes {
         "A new lesson, a straight line from two circles: two arrows of the same length, turning against each other, draw a line. Circles and ellipses click onto it.",
         "Spirals. Hold a pivot's arrow until it clicks, then slide away: the triangle points at your finger, and the further off you are the finer it turns. Lift without sliding for right, left, outward.",
         "The lessons after the first minute notice again when a step is done.",
+    ), listOf(
+        "Every joint comes apart the same way: pull the arrow's tip off it, or tap its red mark. To move a dot, drag the dot.",
     ))
 }
