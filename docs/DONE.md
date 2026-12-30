@@ -141,18 +141,20 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Choose whether to use Google's handwriting reader | hand, tidying, reading | `HandTest.everySettingForReadingAndTidying` |
 | Whether spelling helps guess misread words | hand, tidying, reading | `HandTest.everySettingForReadingAndTidying` |
 | Update or download the recognition models | hand, tidying, reading: update the models | `HandTest.everySettingForReadingAndTidying` |
-| Browse every letter form collected from your writing, with the samples behind it | hand, **letters** | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| Browse every word form collected from your writing, with the samples behind it | hand, **words** | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| Compare letter samples by where they disagree (heat map) | hand, letters: where they disagree | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Browse every letter form collected from your writing, with the samples behind it | hand, **letters**: the list on one side, the chosen one's examples beside it | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Browse every word form collected from your writing, with the samples behind it | hand, **words**: the list on one side, the chosen one's examples beside it | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter`, `theChosenWordStaysInSightHoweverLongTheList` |
+| Search every example, by the letter or word, the word a letter was cut from, or the page it was written on | hand, letters or words: search | `HandTest.theChosenWordStaysInSightHoweverLongTheList`, core `ExamplesTest` |
+| Look up your other writings of the selected words, and of their letters | the blade, **forms** | `HandTest.aHighlightedWordLeadsToItsExamples` |
+| Compare letter samples by where they disagree (heat map) | hand, letters, more: where they disagree | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
 | Delete, move, merge or restore letter and word samples | hand, letters or words: press samples, then the keys under them (merging is for letters) | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
 | Correct where one letter ends and the next begins in a sample | practice, or a letter's own word: drag the round handles | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
 | Take a letter sample back to the word it came from, or open that word in its document | hand, letters: pick one, its word; open its page | `HandTest.lettersFromAPageLeadBackToItAndMendIt` |
-| Rebuild averages of letters and words | hand, letters: work out the averages again | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| List which letters are written alike | hand, letters, written alike | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| Learn letters as you write (on or off) | hand, letters, learning | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| Only keep whole-word forms that are in the word list (on or off) | hand, words, the word list | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| Export your letters | hand, letters, learning | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| Forget all collected letters, or all style history | hand, letters, learning; asks first | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Rebuild averages of letters and words | hand, letters, more: work out the averages again | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| List which letters are written alike | hand, letters, more, written alike | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Learn letters as you write (on or off) | hand, letters, more, learning | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Only keep whole-word forms that are in the word list (on or off) | hand, words, more, the word list | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Export your letters | hand, letters, more, learning | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Forget all collected letters, or all style history | hand, letters, more, learning; asks first | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
 | Collect handwriting samples by copying words, sentences, numbers and punctuation | hand, **practice**; also your own return mark | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter`, `yourOwnReturnMark` |
 | Repair a word's letters from your samples, rebuild it, or undo that | the blade, word | `HandTest.lettersFromAPageLeadBackToItAndMendIt` |
 | Analyse the rhythm, speed, position and Fourier makeup of ink, with the number of harmonics and seconds shown | hand, practice: open the graphs | `HandTest.graphsOfTheWriting` |

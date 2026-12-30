@@ -96,5 +96,9 @@ object Changes {
         "New things a gesture can do: lock a pivot in place, copy it, show how long its arrow is, or make a whole chain larger or smaller.",
         "Draw your own calculator: three new lessons under tools. Crosses and one line on the page, and the calipers add and multiply on them; then the pivots add arrows.",
         "The calipers' red tips settle on the last arrow of a chain, too.",
+    ), listOf(
+        "Letters and words, under hand, have a list that scrolls by itself. The examples of the one you choose stay beside it. The settings that stood below are under more.",
+        "One search looks through every example: by the letter or word, by the word a letter came from, or by the page it was written on.",
+        "Select a word and press forms: how else you have written it, and each of its letters. Press one to see them all.",
     ))
 }
