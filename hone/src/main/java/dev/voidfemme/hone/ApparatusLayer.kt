@@ -1060,7 +1060,7 @@ class ApparatusLayer(context: Context) : View(context) {
     }
     /** Whether the circle its arrow sweeps shows: not while a chain turns it. */
     var sweeps: () -> Boolean = { true }
-    /** Whether a finger there takes a pivot that sits on its red dot. */
+    /** Whether a finger there takes another's dot: one that sits on its red dot, or is under its arrow's tip. */
     var fingerIsPivots: (at: PointF) -> Boolean = { false }
     /** Whether something else that a hand takes hold of is under ([x], [y]), for a mouse's pointer. */
     var beneath: ((x: Float, y: Float) -> Boolean)? = null

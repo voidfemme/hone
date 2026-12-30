@@ -18,22 +18,22 @@ internal fun PivotChain.moveJoint(p: ChainPivot, to: Vec2) {
     val here = mates(p)
     // the arrow that ends nowhere keeps its tip where it is
     val held = if (linked(p)) here.filter { it.next == null && !it.folded && it.machine == null }.map { it to tip(it, true) } else emptyList()
-    val ends = (reaching(p).map { it.centre.target } + here.mapNotNull { linkedTip(it, true) } + held.map { it.second }).distinct()
+    val ends = (reaching(p).map { it.centre.target to it.least } + here.mapNotNull { q -> linkedTip(q, true)?.let { it to q.least } } + held.map { it.second to it.first.least }).distinct()
     val lead = leadOf(p)
     // a string that rests on a circle has no length of its own to keep to
     val length = lead.loop?.takeIf { lead.rim == null && isString(lead) }
     val moving = from(lead).map { it in here }
     val pins = if (length == null) emptyList() else pins(lead, true)
     fun fits(x: Vec2) = length == null || StringLoop.fits(pins.mapIndexed { i, q -> if (moving.getOrNull(i) == true) x else q }, length)
-    fun ok(x: Vec2) = fits(x) && ends.all { e -> x.distanceTo(e).let { it >= PivotChain.MIN_RADIUS - 0.01f || it >= was.distanceTo(e) } }
+    fun ok(x: Vec2) = fits(x) && ends.all { (e, least) -> x.distanceTo(e).let { it >= least - 0.01f || it >= was.distanceTo(e) } }
     // past what they allow it slides along the edge of it, as a pin held by a real string would
     var x = to
     val rest = pins.filterIndexed { i, _ -> moving.getOrNull(i) != true }
     repeat(6) {
         if (ok(x)) return@repeat
-        for (e in ends) if (x.distanceTo(e) < PivotChain.MIN_RADIUS) {
+        for ((e, least) in ends) if (x.distanceTo(e) < least) {
             val out = (x - e).takeIf { it.length() > 1e-3f } ?: (was - e)
-            x = e + out.normalized() * PivotChain.MIN_RADIUS
+            x = e + out.normalized() * least
         }
         if (!fits(x) && rest.isNotEmpty()) {
             val m = rest.reduce(Vec2::plus) * (1f / rest.size)
@@ -43,7 +43,7 @@ internal fun PivotChain.moveJoint(p: ChainPivot, to: Vec2) {
     if (!ok(x)) x = furthest(was, to, ::ok)
     carry(here, x - was)
     for ((q, t) in held) (t - q.centre.target).let { v ->
-        q.arm.angle = v.angle(); q.freeLength = maxOf(PivotChain.MIN_RADIUS, v.length()); q.stays = t
+        q.arm.angle = v.angle(); q.freeLength = maxOf(q.least, v.length()); q.stays = t
     }
     turnThrough()
 }

@@ -36,7 +36,13 @@ internal fun carry(f: Vec2Follower, m: PageLie) { f.value = m.out(f.value); f.ta
 fun ChainState.through(m: PageLie) = ChainState(pieces.map { it.copy(at = m.out(it.at), length = it.length * m.k, loop = it.loop?.times(m.k)) }, hostNext)
 
 /** Without the apparatus: what was joined to it stands free. */
-fun ChainState.alone() = ChainState(pieces.map { p -> p.copy(parent = p.parent.takeIf { it != PivotChain.HOST }, next = p.next.takeIf { it != PivotChain.HOST }) }, null)
+fun ChainState.alone(): ChainState {
+    val here = pieces.filter { it.id < Guest.FIRST }; val ids = here.mapTo(HashSet()) { it.id }
+    fun Int?.stays() = takeIf { it != null && (it < PivotChain.HOST || it in ids) }
+    // a string that went round an apparatus's dot is loose
+    fun whole(p: ChainState.Piece): Boolean { var at = p; repeat(pieces.size) { val n = at.next ?: return true; at = here.firstOrNull { it.id == n } ?: return false }; return true }
+    return ChainState(here.map { p -> p.copy(parent = p.parent.stays(), next = p.next.stays(), stem = p.stem.stays(), hold = p.hold.stays(), rim = p.rim.stays(), loop = p.loop.takeIf { whole(p) }) }, null)
+}
 
 val ChainState.empty get() = pieces.isEmpty()
 
