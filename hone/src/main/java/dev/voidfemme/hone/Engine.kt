@@ -36,6 +36,7 @@ import dev.voidfemme.hone.core.Letters
 import dev.voidfemme.hone.core.LetterSample
 import dev.voidfemme.hone.core.WordDictionary
 import dev.voidfemme.hone.core.WordMatch
+import dev.voidfemme.hone.core.Emoji
 import dev.voidfemme.hone.core.WordRecognizer
 import dev.voidfemme.hone.core.WordRecognizers
 import dev.voidfemme.hone.core.Misreads
@@ -128,6 +129,15 @@ class Engine private constructor(context: Context) {
         val name = wordRecognizerName
         wordIndex?.let { if (wordIndexOf === w && it.name == name) return it }
         return WordRecognizers.create(name, w).also { wordIndex = it; wordIndexOf = w }
+    }
+
+    // worker-thread only: the emoji you've defined, ready to be recognized
+    private var emojiIndex: dev.voidfemme.hone.core.Emoji.Index? = null
+    private var emojiIndexOf: WordLibrary? = null
+    private fun emojiIndex(): dev.voidfemme.hone.core.Emoji.Index {
+        val w = words()
+        emojiIndex?.let { if (emojiIndexOf === w) return it }
+        return dev.voidfemme.hone.core.Emoji.Index(w).also { emojiIndex = it; emojiIndexOf = w }
     }
 
     /** Which whole-word recognizer reads your words (the `word-recognizer` setting); see [WordRecognizers.names]. */
@@ -538,6 +548,8 @@ class Engine private constructor(context: Context) {
             val read0 = known ?: run {
                 read++
                 val g = w.group
+                // a drawing you defined as an emoji is that emoji; letters are never weighed against it
+                Perf.part("emoji") { emojiIndex().read(g.strokes) }?.let { (t, d) -> return@run WordText(t, null, d, alts = w.text?.alts.orEmpty()) }
                 // also read without the lead-in your cursive starts words with ("ammon" was "common")
                 val trimmed = LeadIn.trim(g.strokes, w.metrics.xHeight)
                 val readings = if (useMlKit) reader.read(g.strokes, pre, area, trimmed) else emptyList()
@@ -549,7 +561,7 @@ class Engine private constructor(context: Context) {
                 // what you corrected these readings to before ("d" was your "I"), and your own
                 // words this ink looks most like as a whole (your "the", "to", "and")
                 val words = wordIndex()
-                val near = Perf.part("wordmatch") { words.nearest(ink) }.map { (t, _) -> Reading(t, languageOf(t) ?: "en-US", 1) }
+                val near = Perf.part("wordmatch") { words.nearest(ink) }.filterNot { (t, _) -> Emoji.isEmoji(t) }.map { (t, _) -> Reading(t, languageOf(t) ?: "en-US", 1) }
                 val short = (short0 + misreads().readings(short0) + near).distinctBy { it.text }
                 // words of yours it may have meant, when it read none it knows ("ammon" for "common")
                 val guesses = Perf.part("spelling") { Spelling.guesses(short, vocab, dictionary = if (spellGuess) dictionary() else null) }
@@ -694,6 +706,32 @@ class Engine private constructor(context: Context) {
     /** What saving a word's text did: the text of each word (by id), and any split. */
     class CorrectResult(val texts: Map<Long, WordText>, val splits: Map<Long, List<DocWord>> = emptyMap(), val problem: String? = null)
 
+    /**
+     * Worker side. Keeps the ink of [ws], each of which says an emoji, among your whole words as
+     * how you draw it: this is what defines an emoji. [xHeight] is the usual letter height on the
+     * page. Returns the emoji kept, one for each word that taught something.
+     */
+    fun keepEmoji(docId: String, ws: List<DocWord>, xHeight: Double): List<String> {
+        val kept = ws.mapNotNull { w -> w.text?.text?.trim()?.takeIf { t -> keepEmoji(docId, w, t, xHeight) } }
+        if (kept.isNotEmpty()) libraryChanged()
+        return kept
+    }
+
+    private fun keepEmoji(docId: String, w: DocWord, text: String, xHeight: Double): Boolean {
+        if (!Emoji.isEmoji(text)) return false
+        // your own ink, whole: not made by the app, not partly rubbed out
+        val g = w.written
+        if (g.strokes.any { it.isSyntheticStroke() || it.tags[dev.voidfemme.hone.core.Rubbing.CUT] == "1" }) return false
+        val name = Emoji.known(text, words()) ?: text
+        val s = Emoji.sample(g.strokes, name, xHeight, docId) ?: return false
+        // the same drawing again teaches nothing new
+        val had = words().samples(name).any { o -> o.source == docId && o.strokes.size == s.strokes.size && dev.voidfemme.hone.core.Emoji.same(o, s) }
+        return !had && words().add(s)
+    }
+
+    /** Worker side. How many drawings you've kept of the emoji [text]. */
+    fun emojiKept(text: String): Int = Emoji.known(text, words())?.let { words().samples(it).size } ?: 0
+
     private fun languageOf(text: String) = when (Script.of(text)) { Script.CYRILLIC -> "ru"; Script.LATIN -> "en-US"; else -> null }
 
     /**
@@ -725,6 +763,8 @@ class Engine private constructor(context: Context) {
                 val a = Perf.part("align") { Aligner.align(ink, t, library()) }
                 if (Perf.part("learn") { learnFrom(ink, a, doc.id, confirmed = true, minor = ink.marks ?: w.minor) } > 0) libraryChanged()
             }
+            // an emoji you've defined before: this drawing of it is another example
+            if (learn && Emoji.known(t, words()) != null && keepEmoji(doc.id, w, t, dev.voidfemme.hone.core.median(doc.words.map { it.metrics.xHeight }))) libraryChanged()
             logCorrection(doc.id, w, listOf(t))
             return CorrectResult(mapOf(wordId to WordText(t, languageOf(t), 0.0, confirmed = true, alts = w.text?.alts.orEmpty())))
         }

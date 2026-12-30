@@ -13,7 +13,10 @@ data class WordSample(val text: String, val strokes: List<List<Vec>>, val source
 data class WordTemplate(val text: String, val strokes: List<List<Vec>>, val count: Int)
 
 /** Bumped whenever how word averages are worked out changes, so older kept ones aren't used. */
-private const val AVERAGE_FORMAT = 1
+private const val AVERAGE_FORMAT = 2
+
+/** How far a sample's height may be from the usual one before it was surely measured wrong. */
+private const val ODD_SIZE = 1.5
 
 class WordLibrary {
     private val samples = ArrayList<WordSample>()
@@ -78,7 +81,7 @@ class WordLibrary {
             // kept in the bounded cache only (not [cache]), so memory stays within its cap
             val group = group(text) ?: return null
             val key = keys[text]?.takeIf { it.first == version(text) }?.second
-                ?: AnalysisCache.Hasher("wordavg", AVERAGE_FORMAT).str(text).also { h -> h.int(group.size); for (s in group) h.paths(s.strokes) }.key()
+                ?: AnalysisCache.Hasher("wordavg", AVERAGE_FORMAT).str(text).also { h -> h.int(group.size); h.int((usualHeight(text) * 1000).toInt()); for (s in group) h.paths(s.strokes) }.key()
                     .also { keys[text] = version(text) to it }
             st.get(key, TemplateCodec) { average(text)!! }
         }
@@ -89,7 +92,7 @@ class WordLibrary {
     private fun group(text: String): List<WordSample>? = samples(text).groupBy { it.strokes.size }.maxByOrNull { it.value.size }?.value
 
     private fun average(text: String): WordTemplate? {
-        val group = group(text) ?: return null
+        val group = group(text)?.let { evenSizes(it, usualHeight(text)) } ?: return null
         val leader = group.minBy { a -> group.sumOf { b -> distance(a, b) } }
         val strokes = leader.strokes.indices.map { k -> averageStroke(leader.strokes[k], group.map { it.strokes[k] }) }
         return WordTemplate(text, strokes, group.size)
@@ -136,11 +139,34 @@ class WordLibrary {
         return a.strokes.indices.map { Dtw.distance(a.strokes[it], b.strokes[it]) }.average()
     }
 
+    /**
+     * [group] with samples far larger or smaller than the rest brought to the usual height. A
+     * word measured wrong when it was kept (one "should" stood four times as tall as the
+     * others) otherwise pulled the average, and every word rebuilt from it, out of shape.
+     */
+    private fun evenSizes(group: List<WordSample>, usual: Double): List<WordSample> {
+        if (usual <= 0.0) return group
+        return group.map { s ->
+            val k = usual / maxOf(tall(s), 1e-3)
+            if (k in 1 / ODD_SIZE..ODD_SIZE) s else s.copy(strokes = s.strokes.map { st -> st.map { it * k } })
+        }
+    }
+
+    private fun tall(s: WordSample) = Box.of(s.strokes.flatten())?.height ?: 0.0
+
+    /** How tall you usually write [text], however many pen lifts it took. */
+    private fun usualHeight(text: String): Double = median(samples(text).map { tall(it) })
+
     private fun averageStroke(leader: List<Vec>, members: List<List<Vec>>): List<Vec> {
         val sx = DoubleArray(leader.size)
         val sy = DoubleArray(leader.size)
         val n = IntArray(leader.size)
-        for (m in members) for ((i, j) in Dtw.path(leader, m)) { sx[i] += m[j].x; sy[i] += m[j].y; n[i]++ }
+        for (m in members) {
+            // each writing counts once at every point, however many of its own points fall there
+            val x = DoubleArray(leader.size); val y = DoubleArray(leader.size); val c = IntArray(leader.size)
+            for ((i, j) in Dtw.path(leader, m)) { x[i] += m[j].x; y[i] += m[j].y; c[i]++ }
+            for (i in leader.indices) if (c[i] > 0) { sx[i] += x[i] / c[i]; sy[i] += y[i] / c[i]; n[i]++ }
+        }
         return leader.indices.map { Vec(sx[it] / n[it], sy[it] / n[it]) }
     }
 

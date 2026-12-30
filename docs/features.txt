@@ -83,6 +83,7 @@ Italic
 Join drawings into one, or split them again
 Join two paragraphs, or start a new paragraph at a word
 Join words that were cut apart, or split words that ran together
+Keep a drawing of yours as an emoji, so it is read and typed as one
 Keep a picture or drawing where it was put, or in the line of text, with text around it or not
 Learn letters as you write (on or off)
 Letter size

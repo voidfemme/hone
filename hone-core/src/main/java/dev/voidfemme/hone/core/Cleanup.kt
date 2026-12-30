@@ -95,17 +95,17 @@ object Cleanup {
             for (word in line.words) {
                 val smoothed = word.strokes.map { smooth(it, settings.smoothing, L.xHeight) }
                     .map { pressure(it, settings.pressure, target.pressure) }
-                if (!L.confident || word.key in cautious) {
+                if (!L.confident || word.key in cautious || kotlin.math.abs(L.baseline.slope) > Metrics.STEEPEST) {
                     frames?.put(word.key, WordFrame(L.baseline.y(word.box.centerX), L.xHeight))
                     placed.add(word to smoothed)
                     continue
                 }
                 // the word's own measurements when it has enough ink, else the line's
                 val W = Metrics.estimate(word.main.map { it.points.vecs() }, L.xHeight * 2, fallback = L)
-                    .let { if (it.confident) it else L }
+                    .let { if (it.confident && agrees(it, L)) it else L }
                 val curTan = W.slantTan
                 val newTan = lerp(curTan, targetTan, settings.slant)
-                val k = lerp(1.0, target.xHeight / W.xHeight, settings.size)
+                val k = lerp(1.0, target.xHeight / W.xHeight, settings.size).coerceIn(1 / MOST_RESIZED, MOST_RESIZED)
                 val ax = word.box.minX
                 frames?.put(word.key, WordFrame(lerp(W.baseline.y(word.box.centerX), targetY, settings.baseline), W.xHeight * k))
 
@@ -146,6 +146,18 @@ object Cleanup {
         }
         return strokes.map { replaced[it.id] ?: it }
     }
+
+    /** The most a word is made larger or smaller: past this it was measured wrong, and would look stretched. */
+    const val MOST_RESIZED = 1.35
+
+    /**
+     * Whether [w], measured from one word's ink alone, can be believed beside its line [l]. A
+     * short word is easily measured at its ascenders ("still") or on its descenders ("up"),
+     * and pulling it toward your average from there bent it out of shape.
+     */
+    internal fun agrees(w: LineMetrics, l: LineMetrics): Boolean =
+        kotlin.math.abs(w.baseline.slope - l.baseline.slope) <= 0.35 && kotlin.math.abs(w.baseline.slope) <= Metrics.STEEPEST &&
+            w.xHeight / l.xHeight in 0.7..1.45
 
     private fun smooth(s: InkStroke, strength: Double, xh: Double): InkStroke {
         if (strength <= 0 || s.points.size < 3) return s
