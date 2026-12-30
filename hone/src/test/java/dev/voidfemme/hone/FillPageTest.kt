@@ -28,7 +28,7 @@ class FillPageTest : Drawers() {
     private fun around(cx: Double, cy: Double, r: Double, from: Double = 0.0, to: Double = 2 * PI, n: Int = 60) = (0..n).map { val a = from + (to - from) * it / n; cx + r * cos(a) to cy + r * sin(a) }.toTypedArray()
     private fun colour(c: Int?) { page.set("draw-ink", if (c == null) "theme" else "#%06x".format(c and 0xffffff)) }
     private fun fills() = figures.flatMap { it.strokes }.filter { Fills.isFill(it) }
-    private fun settled() { val f = HonePage::class.java.getDeclaredField("pouring").apply { isAccessible = true }; wait("the fill") { !f.getBoolean(page) }; idle(300) }
+    private fun settled() { val f = HonePage::class.java.getDeclaredField("pouring").apply { isAccessible = true }; wait("the fill") { !f.getBoolean(page) }; picture("fill-seen"); idle(2000) }
     private fun fill(x: Double, y: Double) { press("fill"); ink(p(x, y)); settled(); penAway() }
     private fun rub(vararg at: Pair<Double, Double>) { press("erase"); ink(*at.map { p(it.first, it.second) }.toTypedArray()); penAway(); idle(400) }
     /** The colours painted at spots of the page, dp. */
@@ -60,6 +60,38 @@ class FillPageTest : Drawers() {
         colour(null); fill(300.0, 400.0); assertFalse(Tags.INK in fills()[0].tags)
     }
 
+    /** The ink's own time, stopped and moved on by hand. */
+    private var t = 1_000_000L
+    @org.junit.Before fun stopTheInk() { inkClock = Bloom.clock }
+    private lateinit var inkClock: () -> Long
+    @org.junit.After fun letTheInkRun() { Bloom.clock = inkClock }
+    /** The pen taps, and the page is painted with the fill in it, the ink about to spread. */
+    private fun touch(x: Double, y: Double, done: () -> Boolean) { ink(p(x, y)); wait("the fill", done); picture("fill-seen"); idle(100); Thread.sleep(100); idle(100) }
+
+    @Test fun itSeepsInFromWhereThePenTouched() {
+        val paper = seen(300.0 to 400.0)[0]; page.set("stroke-width", "6"); draw(*around(300.0, 400.0, 130.0)); colour(red); press("fill"); Bloom.clock = { t }
+        val at = 220.0 to 400.0; val far = 424.0 to 400.0; val onLine = 300.0 to 270.0
+        // at once a drop, and nothing of the rest
+        touch(at.first, at.second) { fills().isNotEmpty() }
+        seen(at, 260.0 to 400.0, far, onLine, name = "bloom-0").let { (a, near, b, l) -> same("a drop", red, a); same("only that", paper, near); same("nor there", paper, b); same("the line", line, l) }
+        t += 400; seen(at, 235.0 to 400.0, far, onLine, name = "bloom-1").let { (a, near, b, l) -> same("there", red, a); same("round it", red, near); same("not yet", paper, b); same("over it, the line", line, l) }
+        t += 200; seen(at, far, name = "bloom-2").let { (a, b) -> same("there", red, a); same("still not", paper, b) }
+        t += 2000; same("everywhere", red, seen(far, name = "bloom-3")[0])
+        // in another colour it seeps over the first
+        colour(blue); touch(300.0, 480.0) { fills().single().tags[Tags.INK] == blue.toString() }
+        t += 400; seen(300.0 to 480.0, 300.0 to 290.0, name = "bloom-over").let { (new, old) -> same("new", blue, new); same("old", red, old) }
+        // undone on the way, it is gone at once
+        press("undo"); idle(300); same("undone", red, seen(300.0 to 480.0)[0])
+        Bloom.clock = inkClock; fill(600.0, 1000.0); same("nothing to fill: the drop goes", paper, seen(600.0 to 1000.0)[0])
+    }
+
+    private fun scale(by: Float) { android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).apply { isAccessible = true }.invoke(null, by) }
+    @Test fun withoutAnimationsItIsThereAtOnce() {
+        draw(*around(300.0, 400.0, 90.0)); colour(red); press("fill"); Bloom.clock = { t }
+        scale(0f)
+        try { touch(300.0, 400.0) { fills().isNotEmpty() }; same("everywhere", red, seen(370.0 to 400.0)[0]) } finally { scale(1f) }
+    }
+
     @Test fun whatIsOpenIsLeftAndSaysSo() {
         draw(*around(300.0, 400.0, 90.0, 0.3, 2 * PI - 0.3))
         fill(300.0, 400.0); assertEquals(0, fills().size); assertTrue(strip(), strip().contains("Nothing drawn closes that off"))
@@ -78,7 +110,10 @@ class FillPageTest : Drawers() {
         press("new frame"); idle(200); colour(red); fill(300.0, 300.0); assertTrue(strip(), strip().contains("Nothing is drawn in this frame"))
         press("draw"); ink(*around(400.0, 300.0, 60.0).map { p(it.first, it.second) }.toTypedArray()); wait("the frame") { !page.waiting }; penAway(); idle(300)
         val paper = seen(400.0 to 300.0)[0]; val first = figures.single().strokes
-        fill(400.0, 300.0)
+        // it seeps in here as on the page
+        press("fill"); Bloom.clock = { t }; touch(360.0, 300.0) { figures.single().live.single().frames.single().any { Fills.isFill(it) } }; t += 250
+        seen(360.0 to 300.0, 456.0 to 300.0, name = "bloom-frame").let { (near, far) -> same("near", red, near); same("far", paper, far) }
+        t += 3000; seen(456.0 to 300.0).let { (far) -> same("everywhere", red, far) }; Bloom.clock = inkClock; penAway()
         fun frame() = figures.single().live.single().frames.single()
         assertEquals("under its line", listOf(true, false), frame().map { Fills.isFill(it) }); assertEquals(first, figures.single().strokes)
         same("the frame", red, seen(400.0 to 300.0, name = "fill-frame")[0])

@@ -2109,6 +2109,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             laidOnLayer = l
             val moves = Perf.part("motion") { movesFor(before, l, anchor) }
             if (moves.isNotEmpty()) span?.put("gliding", moves.size)
+            liveLayer.bloom(docInk.waiting, l.live, zoom)
             val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged + l.liveInk, moves, zoom = zoom, across = l.extent(width.toFloat() * zoom), drawn = l.drawn)
             if (awaitingUntil == Int.MAX_VALUE) awaitingUntil = g
         } else {
@@ -5114,12 +5115,16 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Where the pen tapped to fill, on the sheet, waiting their turn: each is looked for on the page as the one before left it. */
     private val pours = ArrayDeque<android.graphics.PointF>()
+    /** The drops of ink there, by the same places. */
+    private val drops = java.util.IdentityHashMap<android.graphics.PointF, Bloom>()
     private var pouring = false
 
     /** Fills the shape drawn round ([x], [y]) (the page's px) in the colour drawings are made in; what is filled there already gets that colour. */
     fun fill(x: Float, y: Float) {
         if (loading != null || rewriting != null || tableEdit != null || tableAdding != null) return
-        pours.addLast(android.graphics.PointF(x + across, y + scroll))
+        val at = android.graphics.PointF(x + across, y + scroll)
+        docInk.drop(at.x, at.y, penColour(Mode.DOODLE))?.let { drops[at] = it }
+        pours.addLast(at)
         if (!pouring) pour()
     }
 
@@ -5129,7 +5134,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         commitPending()
         if (laid?.doc !== doc) displayNow(null)
         val l = laid
-        if (l == null || l.doc !== doc || loading != null) { pours.clear(); return }
+        if (l == null || l.doc !== doc || loading != null) { pours.clear(); drops.values.forEach(docInk::lift); drops.clear(); return }
         if (l.flow.tables.values.any { t -> t.cellAt(at.x.toDouble(), at.y.toDouble()) != null }) { host.wrong("Fill is for drawings: a table's cells can't be filled yet.", at = tapped(at)); return poured() }
         frames?.let { f -> return pourInto(l, FlipAt(f.id, f.part, f.at), at, tries, null) }
         turnedAt(l, at)?.let { (of, own) -> return pourInto(l, of, own, tries) { pourPage(l, at, tries) } }
@@ -5169,14 +5174,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 is FillInk.Got.Shape -> {
                     val s = Fills.stroke(got.rings, ink0, penColour(Mode.DOODLE))
                     Perf.input("filled", "pts" to s.points.size)
+                    spreads(s.id, ink0, at)
                     edit {
                         val into = got.into
                         if (into == null) inkBox(listOf(s))?.let { b -> standAlone(DocFigure(Doc.newId(), listOf(s)), b, pg, got.layer) }
                         else { val (box, lie) = lies[into]; redrawn(box, lie, Fills.into(lie, s, got.at), pg) }
                     }
                 }
-                is FillInk.Got.Again -> edit { doc = doc.update(got.figure) { f -> (f as DocFigure).copy(strokes = f.strokes.map { s ->
-                    if (s.id != got.stroke) s else s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }) } }
+                is FillInk.Got.Again -> { spreads(got.stroke, ink0, at); edit { doc = doc.update(got.figure) { f -> (f as DocFigure).copy(strokes = f.strokes.map { s ->
+                    if (s.id != got.stroke) s else s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }) } } }
                 is FillInk.Got.Nothing -> unfilled(got, at)
                 null -> host.wrong("That couldn't be filled.", at = tapped(at))
             }
@@ -5207,9 +5213,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                     Perf.input("filled", "pts" to s.points.size, "frame" to n)
                     val i = if (got.into == null) own.size else got.at
                     val mine = if (got.into == null) s.withPoints(s.points.map { p -> place.back(dev.voidfemme.hone.core.Vec(p.x.toDouble(), p.y.toDouble())).let { p.copy(x = it.x.toFloat(), y = it.y.toFloat()) } }) else Fills.into(lie, s, got.at).strokes[got.at]
+                    spreads(mine.id, ink0, at)
                     edit { doc = doc.redrawn(of.id, b.put(n, mine, own.getOrNull(i - 1)?.id), letterOnPage()) }
                 }
-                is FillInk.Got.Again -> edit { doc = doc.redrawn(of.id, b.repainted(n, got.stroke) { s -> s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }, letterOnPage()) }
+                is FillInk.Got.Again -> { spreads(got.stroke, ink0, at); edit { doc = doc.redrawn(of.id, b.repainted(n, got.stroke) { s -> s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }, letterOnPage()) } }
                 is FillInk.Got.Nothing -> if (got.why != null) { if (miss != null) return@run miss(); unfilled(got, at) }
                 null -> host.wrong("That couldn't be filled.", at = tapped(at))
             }
@@ -5241,7 +5248,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         host.wrong(why, at = tapped(at), cure = gap)
     }
 
-    private fun poured() { pours.removeFirstOrNull(); if (pours.isNotEmpty()) pour() }
+    /** What the first of [pours] filled, stroke [id], is about to be laid out in [ink]: it spreads from [from], its own ink's place on the sheet. */
+    private fun spreads(id: Long, ink: Int?, from: android.graphics.PointF) { pours.firstOrNull()?.let(drops::remove)?.fills(id, ink?.toString(), from.x, from.y) }
+
+    private fun poured() { pours.removeFirstOrNull()?.let(drops::remove)?.let(docInk::lift); if (pours.isNotEmpty()) pour() }
 
     // ---------- styles, for the words and paragraphs of [ids] ----------
 

@@ -84,6 +84,7 @@ object Changes {
         "Tap the red dot of a pivot by itself and it is as it came out again.",
         "The pen no longer carries a pivot's dot. It draws there, and a finger carries.",
     ), listOf(
+        "Fill blooms: the ink spreads from where the pen touched and seeps to the edges of the shape.",
         "A foot on a wall takes no joint apart any more: the pivots stay on the page and the arrows between them and the red dot give.",
         "Open calipers are a ruler. Slide the red dot between the legs with a finger, and rule a line with the pen on it, up to the red tips or the very edge of the paper.",
         "While the red dot is in the middle, one leg pulls the other along. Off the middle, each half of the line says how long it is.",
