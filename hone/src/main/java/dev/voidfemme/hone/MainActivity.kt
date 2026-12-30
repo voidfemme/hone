@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var finder: FindBar
     private lateinit var practice: PracticeCard
     private lateinit var graphs: AnalysisCard
+    private lateinit var hand: HandDrawer
     private lateinit var trying: TryCard
     private val lows get() = listOf(large, finder, practice, graphs, trying)
     private var wordsAt: dev.voidfemme.hone.core.apparatus.Vec2? = null
@@ -104,14 +105,14 @@ class MainActivity : ComponentActivity() {
         map = MapDrawer(page, { drawer }, ::refresh).pulls
         typist = Typist(this, page) { blades.cursorAsked = false; keepInView(); refresh() }
         blade = Blade(this, ::refresh) { blades.putAway() }
-        blades = Blades(page, blade, fingers, { drawer.shows != null }, ::type, ::tick, ::refresh)
+        blades = Blades(page, blade, fingers, { drawer.shows != null }, ::type, ::tick, { letter, name -> hand.look(letter, name) }, ::refresh)
         guide = Guide(this, page, ::refresh)
         words = FigureWords(this, page).apply { area = ::pageArea; covered = ::overPage }
         large = WriteLarge(this, page, ::refresh)
         finder = FindBar(this, page, ::refresh)
         val about = PageDrawer(page, { drawer }, ::find, ::refresh).pulls
         practice = PracticeCard(this, page, ::refresh); graphs = AnalysisCard(this, page, ::refresh); trying = TryCard(this, page, ::refresh)
-        val hand = HandDrawer(page, { drawer }, { k -> lows.forEach { it.close() }; practice.open(k) }, { alone(graphs) }, ::refresh).pulls
+        hand = HandDrawer(page, { drawer }, { k -> lows.forEach { it.close() }; practice.open(k) }, { alone(graphs) }, ::refresh)
         val insert = InsertDrawer(page, { drawer }, { use(Pen.DRAW) }, { alone(large) }, ::refresh).pulls
         val tools = ToolsDrawer(page, { drawer }, ::refresh).pulls
         fingers.settled = { blades.askedNoMore(); blades.update(); moved() }
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
         text = TextDrawer(page, ::type, ::refresh).pulls
         places = PlacesRow(this, page, { drawer.close() }, ::refresh)
         shell.strip.title.setOnClickListener { drawer.close(); places.rename() }
-        val names = listOf(tools, text, insert, about, map, hand, SettingsDrawer(page, { drawer.close(); alone(trying) }, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
+        val names = listOf(tools, text, insert, about, map, hand.pulls, SettingsDrawer(page, { drawer.close(); alone(trying) }, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
         shell.assemble(listOf(write, draw, select, erase, undo, redo, fill, null), names, drawer, blade, typist, guide, words, lows, LooseCursor(this, page.settings, FieldSpot(page.host::fieldTextSize)), places,
             Refusals(this, page, { r -> shell.strip.say(r.why, long = r.kind == Refusal.Kind.FAILED) }) { feel?.refused(it) })
         // Android's back: the drawer goes in, then the selection goes, then the page before this one comes, then the app goes

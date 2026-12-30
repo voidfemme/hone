@@ -69,7 +69,7 @@ class HandTest : Drawers() {
         val now = samples("m"); val two = names("sample").filter { " of m" in it }.take(2); assertEquals(2, two.size)
         pressIn(two[0]); val form = two[0].substringAfter("form ").take(1); names("sample").filter { " of m" in it && "form $form" in it }.drop(1).firstOrNull()?.let {
             pressIn(it); pressIn("merge what is picked into one"); wait("them merged") { samples("m") == now - 1 }; idle(300) }
-        pressIn("where they disagree"); wait("the heat") { names("sample").isNotEmpty() }; idle(300); assertEquals("on", page.get("letters-heat-map")); picture("hand-letters-heat")
+        press("more about letters"); idle(200); assertTrue("in the examples' place", names("sample").isEmpty()); picture("hand-letters-more"); pressIn("where they disagree"); idle(300); assertEquals("on", page.get("letters-heat-map")); press("more about letters"); wait("the heat") { names("sample").isNotEmpty() }; picture("hand-letters-heat"); press("more about letters"); idle(200)
         pressIn("size of the shapes: xl"); idle(300); assertEquals("xl", page.get("letters-size"))
         val pair = names("written alike: ")[0]; pressIn(pair); idle(300); val (a, b) = pair.removePrefix("written alike: ").split(" and "); assertTrue(b in work { page.library.lookAlikes(a) })
         put("two letters written alike", "qg"); idle(200); assertTrue("g" in work { page.library.lookAlikes("q") })
@@ -80,14 +80,60 @@ class HandTest : Drawers() {
         pressIn(names("sample 1 of minimum")[0]); pressIn("delete what is picked"); wait("one fewer") { work { page.library.wordSamplesOf("minimum").size } == nw - 1 }; idle(300)
         wait("the key to put it back") { find("put back what was deleted") != null }; press("put back what was deleted"); wait("it back") { work { page.library.wordSamplesOf("minimum").size } == nw }; idle(300)
         pressIn(names("sample 1 of minimum")[0]); pressIn("move what is picked"); put("really is", "minimal"); wait("it moved") { work { page.library.wordSamplesOf("minimal").size } == 1 }; idle(300)
-        put("a word for the list", "honing"); wait("it listed") { names("take out of the word list: honing").isNotEmpty() }; pressIn("take out of the word list: honing")
+        press("more about words"); wait("your own words") { find("a word for the list") != null }; put("a word for the list", "honing"); wait("it listed") { names("take out of the word list: honing").isNotEmpty() }; pressIn("take out of the word list: honing")
         wait("it taken out") { names("take out of the word list: honing").isEmpty() }
         val o = page.get("word-list-only"); pressIn("only words in the list"); assertNotEquals(o, page.get("word-list-only"))
 
-        press("letters"); idle(300)
+        press("letters"); idle(300); press("more about letters"); idle(200)
         pressIn("forget the style history"); idle(100); press("forget the style history")
         pressIn("forget all letters and words"); assertTrue("asked first", samples("m") > 0); pressIn("forget all letters and words"); wait("none left") { samples("m") == 0 }
     }
+    private val shape = listOf((0..12).map { dev.voidfemme.hone.core.Vec(it * 0.15, -kotlin.math.abs(kotlin.math.sin(it * 0.8))) })
+    /** Far more words and letters than fit in the list, some of them written on this page. */
+    private fun many() {
+        val here = page.document.id; page.library.dictionaryOnly = false
+        val said = listOf("the", "The", "then", "breathe", "rose", "garden") + (1..120).map { n -> "w" + "abcdefghij"[n / 10 % 10] + "abcdefghij"[n % 10] + if (n > 99) "x" else "" }
+        work {
+            page.library.addWordSamples(said.flatMapIndexed { i, w -> (0..if (w == "the") 20 else 1).map { k -> dev.voidfemme.hone.core.WordSample(w, shape.map { s -> s.map { v -> dev.voidfemme.hone.core.Vec(v.x * (1 + i % 3), v.y * (1 + k * 0.01)) } }, if (w == "rose" && k == 0) here else "prompt") } })
+            page.library.addSamples(("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ").flatMap { ch -> listOf("rose", "garden").filterIndexed { i, w -> i == 0 || ch in w }.mapIndexed { k, w -> dev.voidfemme.hone.core.LetterSample(ch.toString(), dev.voidfemme.hone.core.Form.CURSIVE, shape[0].map { v -> dev.voidfemme.hone.core.Vec(v.x, v.y * (1 + k * 0.05)) }, true, "prompt", word = w) } })
+        }
+    }
+    private fun search(what: String, q: String) { (key("search the $what") as EditText).setText(q); idle(300) }
+    private fun seen(name: String) = names(name).isNotEmpty()
+
+    @Test fun theChosenWordStaysInSightHoweverLongTheList() {
+        page.setDetails("Roses", ""); idle(300); many()
+        open("words"); wait("the words") { seen("words: the, 21") && seen("sample 1 of the") }; picture("hand-many-words")
+        val list = key("list of words") as android.widget.GridView; val (x, y) = at(list, 0.5f, 0.9f)
+        fun drag(from: Pair<Float, Float>, by: Float) { finger().down(from).to(from.first to from.second - by, 10).up(); idle(3000) }
+        val first = at(key(names("sample 1 of the")[0]))
+        repeat(3) { drag(x to y, 400 * d) }
+        assertFalse("the list went on", seen("words: the, 21")); assertEquals("its examples didn't", first, at(key(names("sample 1 of the")[0])))
+        val far = names("words: ")[2]; val word = far.removePrefix("words: ").substringBefore(","); val at = at(key(far)); press(far); wait("its examples") { seen("sample 1 of $word,") }
+        assertEquals("the list stays where it was", at, at(key(far))); assertTrue(at(key(names("sample 1 of $word,")[0])).second < at(list, 0f, 0.5f).second); picture("hand-many-words-far")
+        // what is typed looks through them all
+        search("words", "the"); wait("those found") { names("words: ").map { it.substringAfter(": ").substringBefore(",") } == listOf("the", "The", "then", "breathe") }; wait("the nearest") { seen("sample 1 of the") }; picture("hand-search-words")
+        search("words", "roses"); wait("by its page") { names("words: ") == listOf("words: rose, 1") && names("sample") == listOf("sample 1 of rose, form 1, in Roses") }; picture("hand-search-page")
+        search("words", "zzz"); wait("nothing") { !seen("words: ") && !seen("sample") }; picture("hand-search-nothing")
+        press("clear the search"); wait("all of them") { seen("words: the, 21") }
+        // and from the word to its letters
+        search("words", "garden"); wait("it") { seen("sample 1 of garden") && seen("letter-forms: g") }; pressIn(names("letter-forms: g")[0]); wait("the letter") { seen("sample 1 of g,") }; assertTrue(seen("letters: g, ")); picture("hand-many-letters")
+        search("letters", "gard"); wait("by the word") { names("letters: ").map { it.substringAfter(": ") }.toSet() == setOf("a, 1", "d, 1", "e, 1", "g, 1", "n, 1", "r, 1") }
+        wait("only from it") { names("sample").isNotEmpty() && names("sample").all { "from garden" in it } }; picture("hand-search-letters")
+        search("letters", "z"); wait("one letter") { names("letters: ").map { it.take(10) } == listOf("letters: Z", "letters: z") }
+    }
+
+    @Test fun aHighlightedWordLeadsToItsExamples() {
+        many(); given("The rose, qqq")
+        fun choose(w: String) { finger().down(onWord(w)).also { idle(500) }.up(); idle(300) }
+        choose("The"); press("forms"); wait("its forms") { seen("word-forms: The, 2") && seen("example 1 of The") }; assertTrue(seen("word-forms: the, 21")); assertTrue(seen("letter-forms: h, ")); idle(200); picture("blade-forms")
+        press("word-forms: the, 21"); wait("them all") { seen("sample 1 of the") && seen("words: the, 21") }; picture("hand-looked-up")
+        press("close"); idle(400); assertEquals("still chosen", 1, page.selection.size)
+        if (!seen("letter-forms: h")) { press("forms"); wait("its letters") { seen("letter-forms: h") } }; pressIn(names("letter-forms: h")[0]); wait("the letter") { seen("sample 1 of h,") && seen("letters: h, ") }
+        press("close"); idle(400); page.selection = emptySet(); idle(300)
+        choose("qqq"); if (!seen("letter-forms: q")) press("forms"); wait("only its letter") { seen("letter-forms: q") && !seen("word-forms: ") }; picture("blade-forms-none")
+    }
+
     private fun samplesNow() = page.library.libraryStats().values.sum()
     private fun InkBounds.dots(): List<Pair<Float, Float>> = handles()
 
@@ -161,7 +207,8 @@ class HandTest : Drawers() {
     @Test @Config(qualifiers = SIDEWAYS, fontScale = 1.5f) fun sidewaysLargeAtNight() {
         page.setNight(true); given("alpha beta")
         for (x in listOf("tidying", "letters", "words", "practice")) { open(x); picture("sideways-hand-$x") }
-        press("practice words"); idle(400); minimum(); picture("sideways-practice"); press("find the letters in it"); wait("the letters") { find("keep these letters") != null }; picture("sideways-practice-looked"); press("done practising")
+        many(); open("words"); wait("the words") { seen("sample 1 of ") }; picture("sideways-many-words"); press("letters"); wait("the letters") { seen("sample 1 of ") }; picture("sideways-many-letters")
+        open("practice"); press("practice words"); idle(400); minimum(); picture("sideways-practice"); press("find the letters in it"); wait("the letters") { find("keep these letters") != null }; picture("sideways-practice-looked"); press("done practising")
         open("practice"); press("open the graphs"); idle(300); picture("sideways-graphs"); assertNotNull(find("done with the graphs"))
     }
 }
