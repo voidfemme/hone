@@ -17,6 +17,7 @@ import dev.voidfemme.hone.core.ControlMath
 import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.PageSetup
 import dev.voidfemme.hone.core.PageSize
+import dev.voidfemme.hone.core.GatherSpec
 import dev.voidfemme.hone.core.PageSizes
 import dev.voidfemme.hone.core.ValueSpec
 import java.text.DateFormat
@@ -50,6 +51,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
             val from = g.into[page.document.id].orEmpty()
             if (from.isEmpty()) here.addView(Parts.note(c, "Nothing links here yet."))
             for (id in from) here.addView(PageRow(c, g.title(id), "", "links here: ${g.title(id)}") { page.openAt(id); shut() }, LinearLayout.LayoutParams(-1, -2))
+            if (from.isNotEmpty()) here.addView(Parts.keys(c, listOf(key("gather them here", "gather what links here") { page.gatherHere(GatherSpec(GatherSpec.What.LINKS)); shut() })))
         }
         out.add(Parts.heading(c, "links here")); out.add(here)
         return out
@@ -65,6 +67,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
             page.tags().map { t -> LinearLayout(c).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 addView(FieldRow(c, "tag: ${t.label}", { t.label }, { v -> if (v.isBlank()) page.removeTag(t) else page.renameTag(t, v); changed(); null }), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(key("gather", "gather the pages tagged: ${t.label}") { page.gatherHere(GatherSpec(GatherSpec.What.PAGES, GatherSpec.From.TAGGED, t.label)); shut() })
                 addView(key("remove", "remove tag: ${t.label}") { page.removeTag(t); changed() })
             } }
         }

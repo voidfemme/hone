@@ -266,6 +266,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoClean", true)
         set(v) = sp.edit().putBoolean("autoClean", v).apply()
 
+    /** How many earlier frames of a flip book show through while one is drawn. */
+    var framesThrough: Int
+        get() = sp.getInt("framesThrough", 1)
+        set(v) = sp.edit().putInt("framesThrough", v.coerceIn(0, 3)).apply()
+
     /** The widest gap in an outline that filling it closes. */
     var fillGapDp: Float
         get() = sp.getFloat("fillGapDp", 14f)

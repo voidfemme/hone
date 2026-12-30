@@ -61,5 +61,9 @@ object Changes {
     ), listOf(
         "Fill, a new key on the rail: tap inside a shape with the pen and it fills with your drawing colour, under the lines round it. Outlines needn't quite meet; tools, colour says how wide a gap it closes. Tap what is filled to give it another colour.",
         "What is filled is one shape and part of its drawing, so it moves and grows with it, and the eraser takes away just what it goes over.",
+    ), listOf(
+        "Hold a heading and press gather for a contents list that stays right, or every page's headings. Hold a linked word for everything that links to the same page, or gather a tag's pages from page, title and tags.",
+        "Draw a clock and let it tell the time: hold a hand, press motion, and say whether it is the hour, the minute or the second. A drawing can also follow a slider, or fill up as a list's boxes are ticked, and a readout can show the time or the date.",
+        "A drawing can be a flip book. Select it, press motion, then frames, and draw each one right on the page; then flick the drawing to set it going. Copied drawings can be pasted now, too.",
     ))
 }

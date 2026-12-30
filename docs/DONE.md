@@ -68,6 +68,9 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Words go round a drawing on the side where they fit from the left, whichever way the tablet is turned; only when too little room is left there do they go past it (asked for on 29 December) | draw beside words | `GoRoundPageTest`, core `GoRoundTest` |
 | Backspace in an empty text field leaves the page and the field alone (asked for on 29 December) | any text field | `TextTest.backspaceInAnEmptyFieldLeavesThePageAlone` |
 | Gathered lists (not in the list: asked for on 28 December): every open or ticked box in the pages you choose, kept up to date, ticked there and here | hold a to-do, **gather**; tap the list's sentence to change it | `GatherListTest`, core `GatherTest` |
+| Gathered lists of headings (a contents list too), of what links to a page, and of a tag's pages | hold a heading or a linked word, **gather**; **gather them here** under links here in page and map; **gather** beside a tag | `GatherMoreTest`, core `GatherTest` |
+| Drawings that follow the time, a value on the page or a list's ticks; readouts of the time, the date and the ticks | hold a drawing, **motion**; hold a readout, **sets** | `FollowPageTest`, core `FollowTest`, `LiveTest` |
+| Flip books: the pen draws in the frame that shows, earlier ones faint beneath; a flick plays it and it rests on the first | select a drawing, **motion**, **frames** | `FlipBookPageTest`, core `FlipBookTest` |
 | The cursor's blade comes only when asked for: tap or hold the cursor. A tap on the page only places it; tap it again, tap elsewhere, write, or go back, and the blade goes | the cursor | `CursorTest.itsKeysComeOnlyWhenItIsTapped` |
 | Return: a new line or paragraph | the cursor's blade: return; Enter | `TextTest.theBladeForTheCursor` |
 | Delete behind or ahead of the cursor | the cursor's blade (hold to go on); Backspace, Delete | `TextTest.deletesAndHoldingThem` |

@@ -26,7 +26,8 @@ object FigureRotate {
             val dx = p.x - cx; val dy = p.y - cy
             InkPoint((cx + dx * c - dy * s).toFloat(), (cy + dx * s + dy * c).toFloat(), p.pressure, p.tilt, p.orientation, p.timeMs)
         })
-        return fig.copy(strokes = fig.strokes.map(::turn))
+        return fig.copy(strokes = fig.strokes.map(::turn), live = fig.live.map { l ->
+            l.moved(::turn) { p -> Vec(cx + (p.x - cx) * c - (p.y - cy) * s, cy + (p.x - cx) * s + (p.y - cy) * c) } })
     }
 
     /** How a picture's frame sits: its middle, size and turn (radians, clockwise). Null if [frame] isn't a picture frame. */

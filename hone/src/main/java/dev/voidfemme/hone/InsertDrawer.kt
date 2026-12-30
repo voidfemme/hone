@@ -170,7 +170,7 @@ class ControlKeys(private val page: HonePage, private val changed: () -> Unit) {
             override fun afterTextChanged(s: Editable) = look()
         })
         look()
-        return listOf(Parts.note(c, "A value on this page. Controls with the same one move together.").apply { setPadding(0, Parts.px(c, 8f), 0, 0) },
+        return ReadoutKeys(page, { id }, changed).views() + listOf(Parts.note(c, (if (id?.let { page.control(it) }?.kind == ControlKind.READOUT) "Or a" else "A") + " value on this page. Controls with the same one move together.").apply { setPadding(0, Parts.px(c, 8f), 0, 0) },
             Parts.keys(c, page.pageValueNames().map { n -> key(n, "sets the value: $n", { (bound() as? Binding.PageValue)?.name == n }) { id?.let { page.bindControl(it, Binding.PageValue(n)) } }.exactly() } +
                 key("a new one", "sets a new value") { id?.let { page.bindControl(it, Binding.PageValue(page.freshValueName() ?: "value")) } }),
             Parts.note(c, "Or one of Hone's settings"), field, rows)

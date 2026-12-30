@@ -57,6 +57,14 @@ class AnalysisCacheTest {
         assertTrue(c.diskUsedBytes <= 100_000)
     }
 
+    @Test fun theFirstEntryIsCountedOnce() {
+        val d = tmp(); val c = AnalysisCache(d, ramBytes = 0, diskBytes = 100_000)
+        c.get(key(0), Bytes) { ByteArray(5000) }; val one = c.diskUsedBytes
+        c.get(key(1), Bytes) { ByteArray(5000) }
+        assertTrue(one > 0); assertEquals(2 * one, c.diskUsedBytes)
+        assertEquals("the same as when it is counted afresh", 2 * one, AnalysisCache(d, ramBytes = 0, diskBytes = 100_000).diskUsedBytes)
+    }
+
     @Test fun damagedEntryIsWorkedOutAgain() {
         val d = tmp()
         AnalysisCache(d).get(key(7), CachedAnalysis.IntCodec) { 42 }

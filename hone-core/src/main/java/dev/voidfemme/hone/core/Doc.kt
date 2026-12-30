@@ -117,6 +117,8 @@ data class DocFigure(
     val scale: Double = 1.0,
     /** Where tapping the drawing goes (the same kinds of address as a linked word's), or null. */
     val link: String? = null,
+    /** What moves of it, and how (Live.kt); empty for a drawing that only lies there. */
+    val live: List<Live> = emptyList(),
 ) : DocItem() {
     /** A picture's file (in the images folder), when this is a picture rather than a drawing. */
     val imageFile: String? get() = strokes.firstOrNull { it.tags[Tags.KIND] == Tags.PICTURE }?.tags?.get(Tags.IMAGE)
@@ -761,7 +763,7 @@ data class Doc(
         fun fresh(ss: List<InkStroke>) = ss.map { InkStroke(it.points, it.color, it.width, InkStroke.nextId(), it.tags) }
         return when (item) {
             is DocWord -> item.copy(id = newId(), main = fresh(item.main), minor = fresh(item.minor), repaired = item.repaired?.let { fresh(it) })
-            is DocFigure -> item.copy(id = newId(), strokes = fresh(item.strokes))
+            is DocFigure -> item.copy(id = newId(), strokes = fresh(item.strokes), live = item.live.map { l -> l.copy(frames = l.frames.map { fresh(it) }) })
             is DocBox -> null
             is DocTable -> item.copy(id = newId(), lines = fresh(item.lines), cells = item.cells.map { c -> c.mapNotNull { copyOf(it) } })
         }
@@ -1656,12 +1658,13 @@ object Markdown {
  * words in [anchors] get an id ("w" + word id) for links to that spot.
  */
 fun Doc.toSvg(width: Double = 900.0, xHeight: Double = 16.0, color: String = "#1a1a1a",
-              linkTo: ((String) -> String?)? = null, imageTo: ((String) -> String?)? = null, anchors: Set<Long> = emptySet()): String =
+              linkTo: ((String) -> String?)? = null, imageTo: ((String) -> String?)? = null, anchors: Set<Long> = emptySet(),
+              /** How each live drawing looks at the moment of the copy. */ pose: (DocFigure, Live) -> Pose = { _, _ -> Pose() }): String =
     // hidden layers aren't exported
-    withoutHidden().svgOfShown(width, xHeight, color, linkTo, imageTo, anchors)
+    withoutHidden().svgOfShown(width, xHeight, color, linkTo, imageTo, anchors, pose)
 
 private fun Doc.svgOfShown(width: Double, xHeight: Double, color: String,
-                           linkTo: ((String) -> String?)?, imageTo: ((String) -> String?)?, anchors: Set<Long>): String {
+                           linkTo: ((String) -> String?)?, imageTo: ((String) -> String?)?, anchors: Set<Long>, pose: (DocFigure, Live) -> Pose): String {
     val shown = HashMap<Long, InkStroke>()
     for (item in items) when (item) {
         is DocWord -> item.group.strokes.forEach { shown[it.id] = it }
@@ -1682,20 +1685,20 @@ private fun Doc.svgOfShown(width: Double, xHeight: Double, color: String,
             .append("mm\" viewBox=\"0 0 ").append(n(w)).append(' ').append(n(pr.flow.height)).append("\">\n")
         for (sh in pr.sheets) sb.append("<rect x=\"").append(n(sh.minX)).append("\" y=\"").append(n(sh.minY)).append("\" width=\"").append(n(sh.width))
             .append("\" height=\"").append(n(sh.height)).append("\" fill=\"#ffffff\" stroke=\"#999999\" stroke-width=\"0.5\"/>\n")
-        return svgInk(sb, pr.flow, xHeight, color, linkTo, imageTo, anchors)
+        return svgInk(sb, pr.flow, xHeight, color, linkTo, imageTo, anchors, pose)
     }
     val r = fitted(xHeight).let { Flow.place(it.toFlow(), shown, rawFrames(), FlowSettings(width = width, xHeight = xHeight), usual, 1.2, 0.0, it.toBoxes()) }
     val sb = StringBuilder()
     sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(width.toInt()).append("\" height=\"").append(r.height.toInt())
         .append("\" viewBox=\"0 0 ").append(width.toInt()).append(' ').append(r.height.toInt()).append("\">\n")
-    return svgInk(sb, r, xHeight, color, linkTo, imageTo, anchors)
+    return svgInk(sb, r, xHeight, color, linkTo, imageTo, anchors, pose)
 }
 
 /** The ink of layout [r] into [sb] (an open <svg>), and the SVG closed. */
 private fun Doc.svgInk(sb: StringBuilder, laid: FlowResult, xHeight: Double, color: String,
-                       linkTo: ((String) -> String?)?, imageTo: ((String) -> String?)?, anchors: Set<Long>): String {
+                       linkTo: ((String) -> String?)?, imageTo: ((String) -> String?)?, anchors: Set<Long>, pose: (DocFigure, Live) -> Pose): String {
     // back to front, layer by layer
-    val r = inDrawOrder(laid.strokes).let { st -> if (st === laid.strokes) laid else
+    val r = posed(inDrawOrder(laid.strokes), pose).let { st -> if (st === laid.strokes) laid else
         FlowResult(st, laid.placed, laid.height, laid.boxes, laid.nextBaseline, laid.nextLeft, laid.lineHeight, laid.baselines, laid.tables) }
     sb.append("<g fill=\"none\" stroke=\"").append(color).append("\" stroke-width=\"").append("%.2f".format(java.util.Locale.ROOT, xHeight * 0.09))
         .append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n")

@@ -70,6 +70,49 @@ class FillPageTest : Drawers() {
         press("undo"); idle(400); press("fill"); ink(p(300.0, 400.0), p(420.0, 400.0)); settled(); assertEquals(0, fills().size)
     }
 
+    private fun choose(i: Int) { page.selection = setOf(Flow.figureKey(figures[i].strokes)); page.host.changed(); idle(300); press("motion"); idle(300) }
+
+    /** With frames open the one that shows is filled, and rubbed, and no other. */
+    @Test fun aFrameIsFilledByItself() {
+        page.set("stroke-width", "4"); draw(*around(300.0, 300.0, 60.0)); choose(0); pressIn("its frames"); idle(300)
+        press("new frame"); idle(200); colour(red); fill(300.0, 300.0); assertTrue(strip(), strip().contains("Nothing is drawn in this frame"))
+        press("draw"); ink(*around(400.0, 300.0, 60.0).map { p(it.first, it.second) }.toTypedArray()); wait("the frame") { !page.waiting }; penAway(); idle(300)
+        val paper = seen(400.0 to 300.0)[0]; val first = figures.single().strokes
+        fill(400.0, 300.0)
+        fun frame() = figures.single().live.single().frames.single()
+        assertEquals("under its line", listOf(true, false), frame().map { Fills.isFill(it) }); assertEquals(first, figures.single().strokes)
+        same("the frame", red, seen(400.0 to 300.0, name = "fill-frame")[0])
+        colour(blue); fill(400.0, 300.0); assertEquals(2, frame().size); same("again", blue, seen(400.0 to 300.0)[0])
+        // the eraser takes what it goes over, and shows so as it goes
+        press("erase"); val e = pen().down(p(330.0, 300.0)).to(p(470.0, 300.0), 20); idle(100)
+        seen(400.0 to 300.0, 400.0 to 330.0, name = "fill-frame-rubbing").let { (gone, left) -> same("rubbed", paper, gone); same("beside it", blue, left) }
+        e.up(); penAway(); idle(400)
+        seen(400.0 to 300.0, 400.0 to 330.0).let { (gone, left) -> same("rubbed", paper, gone); same("beside it", blue, left) }
+        assertEquals(1, frame().count { Fills.isFill(it) }); assertEquals(first, figures.single().strokes)
+        press("undo"); idle(400); same("whole again", blue, seen(400.0 to 300.0)[0])
+        // the first frame is the drawing itself
+        press("the frame before"); idle(200); fill(300.0, 300.0); assertEquals(listOf(true, false), figures.single().strokes.map { Fills.isFill(it) }); assertEquals(2, frame().size)
+        same("the first", blue, seen(300.0 to 300.0)[0])
+        press("done with the frames"); idle(300); same("done", blue, seen(300.0 to 300.0)[0])
+    }
+
+    /** A clock's face is filled under its hands, wherever they were drawn, and a filled hand is filled where it points. */
+    @Test fun aClockIsFilled() {
+        page.set("details-join", "off"); page.set("stroke-width", "4")
+        page.now = { java.time.LocalDateTime.of(2026, 3, 4, 9, 15).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+        draw(*around(300.0, 400.0, 120.0))
+        // a wide hand, drawn pointing up
+        draw(290.0 to 400.0, 290.0 to 300.0, 310.0 to 300.0, 310.0 to 400.0, 290.0 to 400.0)
+        press("write"); choose(1); pressIn("follows the minute"); idle(400); press("close"); idle(400)
+        val hand = figures[1]
+        colour(red); fill(300.0, 330.0)
+        assertEquals("the face, where the hand only was drawn", 1, figures[0].strokes.count { Fills.isFill(it) }); assertEquals(hand.strokes, figures[1].strokes)
+        seen(300.0 to 330.0, 220.0 to 400.0, 350.0 to 390.0, name = "fill-clock").let { (was, face, line) -> same("the face", red, was); same("the face", red, face); same("the hand is over it", line, line) }
+        // tapped where it is shown, the hand itself is filled
+        colour(blue); fill(370.0, 400.0); assertEquals(1, figures[1].strokes.count { Fills.isFill(it) }); assertEquals(1, figures[0].strokes.count { Fills.isFill(it) })
+        seen(370.0 to 400.0, 300.0 to 330.0, name = "fill-hand").let { (points, was) -> same("the hand", blue, points); same("where it was drawn", red, was) }
+    }
+
     @Test fun drawnOverAFillItStaysAPartAndIsOnTop() {
         page.set("stroke-width", "6"); draw(*around(300.0, 400.0, 90.0)); colour(red); fill(300.0, 400.0)
         // a bar across it, on the filled part and touching no line: it is a detail of the same drawing
@@ -116,11 +159,21 @@ class FillPageTest : Drawers() {
         given("alpha beta gamma"); val was = page.shownWords.first { it.info?.text == "beta" }.box; val x = was.centerX() / d.toDouble(); val y = was.centerY() / d.toDouble()
         draw(*around(x, y, 50.0)); page.wrapText(page.document.boxes.single(), false); idle(400)
         colour(0xfff2c14e.toInt()); fill(x, y + 35); assertEquals(1, figures.size)
-        val v = page.surface; picture("fill-word"); val m = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(m))
-        val b = page.shownWords.first { it.info?.text == "beta" }.box
-        var dark = 0; var yellow = 0
-        for (i in b.left.toInt()..b.right.toInt()) for (j in b.top.toInt()..b.bottom.toInt()) { val c = m.getPixel(i, j); if (Color.red(c) < 90 && Color.green(c) < 90) dark++; if (Color.red(c) > 200 && Color.blue(c) < 110) yellow++ }
-        assertTrue("the word is there: $dark", dark > 60); assertTrue("on the colour: $yellow", yellow > dark)
+        fun shows(name: String) {
+            val v = page.surface; picture(name); val m = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(m))
+            val b = page.shownWords.first { it.info?.text == "beta" }.box
+            var dark = 0; var yellow = 0
+            for (i in b.left.toInt()..b.right.toInt()) for (j in b.top.toInt()..b.bottom.toInt()) { val c = m.getPixel(i, j); if (Color.red(c) < 90 && Color.green(c) < 90) dark++; if (Color.red(c) > 200 && Color.blue(c) < 110) yellow++ }
+            assertTrue("the word is there: $dark", dark > 60); assertTrue("on the colour: $yellow", yellow > dark)
+        }
+        shows("fill-word")
+        // a drawing that follows something is drawn over the page, and the word over that
+        page.setFollow(figures.single(), dev.voidfemme.hone.core.Follow(dev.voidfemme.hone.core.Binding.PageValue("nothing"), dev.voidfemme.hone.core.Follow.How.FILL)); idle(400)
+        assertTrue(views().filterIsInstance<LiveLayer>().single().entries.size > 1); shows("fill-word-live")
+        // turning about its foot, when nobody said where, it can reach all the way round: the word beside it stays on top too
+        page.setFollow(figures.single(), dev.voidfemme.hone.core.Follow(dev.voidfemme.hone.core.Binding.Time(dev.voidfemme.hone.core.Binding.Time.Of.MINUTE), dev.voidfemme.hone.core.Follow.How.TURN)); idle(400)
+        val over = views().filterIsInstance<LiveLayer>().single().entries.filter { it.live == null }.flatMap { it.ids }.toSet()
+        for (w in page.document.words) assertTrue("${w.text?.text} is over it", w.group.strokes.all { it.id in over })
         val svg = page.document.toSvg(); val at = svg.indexOf("fill-rule=\"evenodd\" fill=\"#f2c14e\""); assertTrue("in the drawing it exports", at > 0); assertTrue("with writing after it", svg.lastIndexOf("<path") > at)
     }
 

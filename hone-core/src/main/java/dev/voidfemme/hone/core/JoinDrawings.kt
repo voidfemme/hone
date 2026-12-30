@@ -30,18 +30,22 @@ object JoinDrawings {
         val refInk = inkBox(ref.strokes) ?: return null
         val refShown = shown[0]
         val out = ArrayList<InkStroke>()
+        val live = ArrayList<Live>()
         for ((i, f) in figs.withIndex()) {
             val ink = inkBox(f.strokes) ?: continue
             val k = f.scale / ref.scale
             val dx = refInk.minX + (shown[i].minX - refShown.minX) / ref.scale
             val dy = refInk.minY + (shown[i].minY - refShown.minY) / ref.scale
+            fun moved(st: InkStroke) = st.points.map { p -> p.copy(x = (dx + (p.x - ink.minX) * k).toFloat(), y = (dy + (p.y - ink.minY) * k).toFloat()) }
+            // what moved by itself goes on doing so, inside the joined drawing
+            f.live.mapTo(live) { l -> l.moved({ InkStroke(moved(it), it.color, (it.width * k).toFloat(), it.id, it.tags) }) { p -> Vec(dx + (p.x - ink.minX) * k, dy + (p.y - ink.minY) * k) }.inside(i.toString()) }
             for (st in f.strokes) {
-                val pts = st.points.map { p -> p.copy(x = (dx + (p.x - ink.minX) * k).toFloat(), y = (dy + (p.y - ink.minY) * k).toFloat()) }
+                val pts = moved(st)
                 val part = st.tags[PART]?.let { "$i.$it" } ?: i.toString()
                 out.add(InkStroke(pts, st.color, (st.width * k).toFloat(), st.id, st.tags + (PART to part)))
             }
         }
-        return DocFigure(Doc.newId(), out, ref.wrap, ref.scale)
+        return DocFigure(Doc.newId(), out, ref.wrap, ref.scale, live = live)
     }
 
     /** The union of [boxes]: where the joined drawing is shown. */
@@ -77,9 +81,11 @@ object JoinDrawings {
         // ink units to screen: as the layout drew the whole drawing
         val kx = if (ink.width > 1e-9) shown.width / ink.width else if (ink.height > 1e-9) shown.height / ink.height else 1.0
         val ky = if (ink.height > 1e-9) shown.height / ink.height else kx
-        return groups.values.filter { it.isNotEmpty() }.mapNotNull { sts ->
+        // the frames of all of it are pictures of all of it: they stay with the first part, and aren't there once for each
+        val first = groups.entries.first { it.value.isNotEmpty() }.key
+        return groups.entries.filter { it.value.isNotEmpty() }.mapNotNull { (key, sts) ->
             val b = inkBox(sts) ?: return@mapNotNull null
-            DocFigure(Doc.newId(), sts, fig.wrap, fig.scale) to
+            DocFigure(Doc.newId(), sts, fig.wrap, fig.scale, live = fig.live.mapNotNull { (if (it.part == null && key != first) it.copy(frames = emptyList()) else it).outside(key)?.takeIf { l -> !l.isNothing } }) to
                 Box(shown.minX + (b.minX - ink.minX) * kx, shown.minY + (b.minY - ink.minY) * ky,
                     shown.minX + (b.maxX - ink.minX) * kx, shown.minY + (b.maxY - ink.minY) * ky)
         }.takeIf { it.size >= 2 }
