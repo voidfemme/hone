@@ -15,6 +15,7 @@ import dev.voidfemme.hone.core.Following
 import dev.voidfemme.hone.core.Live
 import dev.voidfemme.hone.core.Pose
 import dev.voidfemme.hone.core.Rubbing
+import dev.voidfemme.hone.core.Tags
 import dev.voidfemme.hone.core.inkBox
 import dev.voidfemme.hone.core.inkOf
 import dev.voidfemme.ink.InkStroke
@@ -68,7 +69,23 @@ class LiveLayer(context: Context, /** How each looks now. */ private val pose: (
         set(v) { if (field != v) { field = v; invalidate() } }
     /** And of filled shapes. */
     var cut: Map<Long, Damage.Cut> = emptyMap()
-        set(v) { if (field != v) { field = v; invalidate() } }
+        set(v) { if (field != v) { field = v; if (v.isNotEmpty()) blooms = blooms.filter { it.first.stroke !in v }; invalidate() } }
+
+    /** What is being filled in the live drawings, each with the fill it goes over when that had another colour. */
+    private var blooms = emptyList<Pair<Bloom, InkStroke?>>()
+    /** [to] is about to be shown, at [zoom]: those of [waiting] that fill something in it spread there; one whose fill has changed since is over. */
+    internal fun bloom(waiting: List<Bloom>, to: List<Entry>, zoom: Float) {
+        if (waiting.isEmpty() && blooms.isEmpty()) return
+        fun fills(l: List<Entry>) = l.flatMap { e -> e.live?.let { s -> s.base + s.frames.flatMap { f -> f.ink } } ?: e.strokes }.filter { it.filled }.associateBy { it.id }
+        val new = fills(to); blooms = blooms.filter { (b, _) -> !b.over() && b.holds(new[b.stroke], zoom) }
+        if (waiting.isEmpty()) return
+        val was = fills(entries); val dp = Ui.dp(context, 1f)
+        for (b in waiting) {
+            val st = new[b.stroke]?.takeIf { it.tags[Tags.INK] == b.ink } ?: continue
+            b.live = true; blooms = blooms + (b to was[b.stroke])
+            worker.execute { val s = runCatching { Bloom.spread(st, b.fromX, b.fromY, zoom, null, null, dp) }.getOrNull(); post { if (s != null) b.begin(s) else blooms = blooms.filter { it.first !== b }; invalidate() } }
+        }
+    }
     private var scroll = 0f; private var across = 0f
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
     fun setScroll(s: Float, x: Float) { if (s != scroll || x != across) { scroll = s; across = x; if (entries.isNotEmpty()) invalidate() } }
@@ -81,18 +98,23 @@ class LiveLayer(context: Context, /** How each looks now. */ private val pose: (
         for (s in left(ink)) {
             val k = cut[s.id]
             if (k != null) c.saveLayer(null, null)
-            for ((path, paint) in InkPaths.of(listOf(s))) c.drawPath(path, paint)
+            fun draw(st: InkStroke) { for ((path, paint) in InkPaths.of(listOf(st))) c.drawPath(path, paint) }
+            val b = blooms.firstOrNull { it.first.stroke == s.id }
+            if (b == null) draw(s) else { b.second?.let(::draw); b.first.seep(c) { draw(s) } }
             if (k != null) { FillInk.rub(c, k, 0f, 0f); c.restore() }
         }
     }
 
     override fun onDraw(c: Canvas) {
         if (entries.isEmpty()) return
+        blooms = blooms.filterNot { it.first.over() }
+        if (blooms.isNotEmpty()) postInvalidateOnAnimation()
+        fun blooming(s: InkStroke) = blooms.any { it.first.stroke == s.id }
         c.save(); c.translate(-across, -scroll)
         for (e in entries) {
             val touched = e.ids.any { it in hidden || it in gone || it in cut }
             val l = e.live
-            if (l == null) { if (touched) drawLeft(c, e.strokes) else for ((path, paint) in e.paths) c.drawPath(path, paint); continue }
+            if (l == null) { if (touched || blooms.isNotEmpty() && e.strokes.any(::blooming)) drawLeft(c, e.strokes) else for ((path, paint) in e.paths) c.drawPath(path, paint); continue }
             val p = pose(l)
             // the furthest back first, and the faintest
             for (n in minOf(through(l), p.frame) downTo 1) {
@@ -108,13 +130,15 @@ class LiveLayer(context: Context, /** How each looks now. */ private val pose: (
                 c.clipRect(b.minX.toFloat() - room, top, b.maxX.toFloat() + room, b.maxY.toFloat() + room)
             }
             val rubbed = (gone.isNotEmpty() || cut.isNotEmpty()) && l.ink(p.frame).any { it.id in gone || it.id in cut }
-            if (rubbed || touched && p.frame == 0) drawLeft(c, l.ink(p.frame)) else if (!touched) for ((path, paint) in l.paths(p.frame)) c.drawPath(path, paint)
+            val filling = blooms.isNotEmpty() && l.ink(p.frame).any(::blooming)
+            if (rubbed || filling || touched && p.frame == 0) drawLeft(c, l.ink(p.frame)) else if (!touched) for ((path, paint) in l.paths(p.frame)) c.drawPath(path, paint)
             c.restore()
         }
         c.restore()
     }
 
     private companion object {
+        val worker: java.util.concurrent.Executor = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "bloom").apply { isDaemon = true } }
         /** How much of the frame before shows through, of the one before that, and so on, out of 255. */
         val FAINT = intArrayOf(0x60, 0x3c, 0x24)
     }

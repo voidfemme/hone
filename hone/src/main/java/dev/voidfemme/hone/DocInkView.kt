@@ -87,6 +87,8 @@ class DocInkView(context: Context) : View(context) {
     private var scroll = 0f
     private var across = 0f
     private var painting = false
+    /** [blooms] as the painter may see them. */
+    @Volatile private var blooming = emptyList<Bloom>()
 
     /** Called (screen thread) once the ink of layout [gen] is on screen. */
     var onShown: ((Int) -> Unit)? = null
@@ -148,6 +150,8 @@ class DocInkView(context: Context) : View(context) {
         val m = if (moves.isEmpty()) null else Motion(moves, moves.flatMapTo(HashSet()) { mv -> mv.strokes.map { it.id } }, ms, gen)
         // a new layout ends any glide still going (its words are painted where they now are)
         motion = m
+        // a fill that has changed since is shown as it is
+        if (blooms.any { it.began != 0L }) { val by = strokes.filter { it.filled }.associateBy { it.id }; blooms = blooms.filter { b -> b.began == 0L || b.holds(by[b.stroke]?.takeIf { it.id !in hidden }, zoom) } }
         content = Content(PageInk.Content(gen, strokes, tops, bottoms, faded, hidden + (m?.ids ?: emptySet()), Ui.dp(context, 1f), zoom, across, drawn), shapesOf(strokes))
         paint()
         if (m != null) invalidate()
@@ -160,6 +164,7 @@ class DocInkView(context: Context) : View(context) {
         // words still gliding stay out of the painted layer until they arrive
         val all = motion?.takeIf { !it.released }?.let { hidden + it.ids } ?: hidden
         if (c.hidden == all) return
+        blooms = blooms.filter { it.began == 0L || it.stroke !in all }
         gen++
         content = c.hiding(gen, all)
         paint()
@@ -172,9 +177,54 @@ class DocInkView(context: Context) : View(context) {
     fun setGone(gone: Map<Long, List<ClosedRange<Double>>>, cut: Map<Long, Damage.Cut> = emptyMap()) {
         val c = content ?: return
         if (c.ink.gone.isEmpty() && gone.isEmpty() && c.ink.cut.isEmpty() && cut.isEmpty()) return
+        blooms = blooms.filter { it.began == 0L || it.stroke !in cut }
         gen++
         content = c.rubbed(gen, gone, cut)
         paint()
+    }
+
+    // ---------------- filling ----------------
+
+    /** Shapes being filled, and drops waiting for theirs. */
+    private var blooms = emptyList<Bloom>()
+
+    /** The pen touched the page at ([x], [y]) (document px) to fill in [colour]: a drop there. Then [bloom] or [lift]. Null when things aren't to move. */
+    fun drop(x: Float, y: Float, colour: Int): Bloom? {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return null
+        return Bloom(x, y, colour).also { blooms = blooms + it; invalidate() }
+    }
+    /** Those that know what they fill and wait for it to be painted. */
+    internal val waiting get() = blooms.filter { it.stroke != 0L && it.began == 0L }
+    /** There was nothing for [b] to fill, or it is no longer wanted. */
+    fun lift(b: Bloom) { blooms = blooms - b; invalidate() }
+
+    /** Painter thread: how the ink of those of [waiting] that are new in [ink] will spread, over the page as it was painted last. */
+    private fun spreads(waiting: List<Bloom>, ink: PageInk.Content, theme: Theme): List<Pair<Bloom, Bloom.Spread?>> = waiting.mapNotNull { b ->
+        if (b.stroke == 0L || b.began != 0L || b.live) return@mapNotNull null
+        val st = ink.strokes.firstOrNull { it.id == b.stroke && it.filled && it.tags[Tags.INK] == b.ink } ?: return@mapNotNull null
+        val old = pageInk.latest
+        if (old == null || old.zoom != ink.zoom || old.theme !== theme || st.id in ink.hidden) return@mapNotNull b to null
+        val part = Bloom.around(st)
+        if (!part.intersect(old.left, old.top, old.left + old.ink.width, old.top + old.ink.height)) return@mapNotNull b to null
+        val was = android.graphics.Bitmap.createBitmap(part.width().toInt(), part.height().toInt(), android.graphics.Bitmap.Config.ARGB_8888)
+        Canvas(was).let { c -> c.translate(-part.left, -part.top); layers(c, old) }
+        b to Bloom.spread(st, b.fromX, b.fromY, ink.zoom, part, was, Ui.dp(context, 1f))
+    }
+
+    private fun layers(canvas: Canvas, p: PageInk.Painted) {
+        canvas.drawBitmap(p.ink, p.left, p.top, inkPaint)
+        p.doodle?.let { canvas.drawBitmap(it, p.left, p.top, doodlePaint) }
+        p.colour?.let { canvas.drawBitmap(it, p.left, p.top, colourPaint) }
+    }
+
+    /** [p] with what is being filled only as far as the ink has got. */
+    private fun drawBlooming(canvas: Canvas, p: PageInk.Painted) {
+        val going = blooms.filter { it.began != 0L && !it.live }
+        val all = going.mapNotNull { it.box }.fold(RectF()) { r, b -> r.apply { union(b) } }
+        canvas.save(); canvas.clipOutRect(all); layers(canvas, p); canvas.restore()
+        canvas.save(); canvas.clipRect(all)
+        canvas.saveLayer(all, null); layers(canvas, p); for (b in going) b.hold(canvas); canvas.restore()
+        canvas.restore()
     }
 
     /** Whether words are gliding right now. */
@@ -232,7 +282,7 @@ class DocInkView(context: Context) : View(context) {
     private fun paint() {
         val c = content ?: return
         if (width <= 0 || height <= 0) { post { paint() }; return }
-        next.set(Triple(c, across, scroll))
+        next.set(Triple(c, across, scroll)); blooming = blooms
         if (painting) return
         painting = true
         val w = width
@@ -242,8 +292,10 @@ class DocInkView(context: Context) : View(context) {
                 val job = next.getAndSet(null)
                 if (job == null) { main.post { painting = false; if (next.get() != null) paint() }; return }
                 val (ct, x, s) = job
+                val theme = Ui.theme
+                val spread = blooming.takeIf { it.isNotEmpty() }?.let { runCatching { spreads(it, ct.ink, theme) }.getOrNull() }.orEmpty()
                 val result = Perf.span("paint_ink", cause = null) { span ->
-                    pageInk.paint(ct.ink, x, s, w, h, Ui.theme).also {
+                    pageInk.paint(ct.ink, x, s, w, h, theme).also {
                         // [painted]: how much of the page was painted again, percent
                         span?.put("strokes", ct.ink.strokes.size); span?.put("painted", (it.share * 100).toInt())
                     }
@@ -252,6 +304,7 @@ class DocInkView(context: Context) : View(context) {
                     // the drawing thread may still be showing the old masks: see onDraw
                     if (painted !== result) retiring = painted
                     painted = result
+                    for ((b, sp) in spread) if (b in blooms && b.began == 0L && !b.live) { if (sp == null) blooms = blooms - b else b.begin(sp) }
                     invalidate()
                     if (result.gen > shownGen) { shownGen = result.gen; onShown?.invoke(result.gen) }
                 }
@@ -286,9 +339,10 @@ class DocInkView(context: Context) : View(context) {
             // painted at another zoom: it stands in, larger or smaller, until the new one is ready
             val k = (c?.ink?.zoom ?: p.zoom) / p.zoom
             canvas.save(); canvas.translate(0f, -scroll); canvas.scale(k, k)
-            canvas.drawBitmap(p.ink, p.left, p.top, inkPaint)
-            p.doodle?.let { canvas.drawBitmap(it, p.left, p.top, doodlePaint) }
-            p.colour?.let { canvas.drawBitmap(it, p.left, p.top, colourPaint) }
+            blooms = blooms.filterNot { it.over() }
+            if (k == 1f && blooms.any { it.began != 0L && !it.live }) drawBlooming(canvas, p) else layers(canvas, p)
+            for (b in blooms) if (b.began == 0L) b.drop(canvas, Ui.dp(context, 1f))
+            if (blooms.isNotEmpty()) postInvalidateOnAnimation()
             canvas.restore()
             // by the next frame this one has been handed over, so nothing shows the masks before these any more
             retiring?.let { old -> retiring = null; if (canvas.isHardwareAccelerated) postOnAnimation { pageInk.recycle(old) } }

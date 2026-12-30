@@ -261,6 +261,7 @@ Tested by touch in `ColourPickerTest`, upright, sideways, at night, left-handed 
 ## Fill
 Press **fill** on the rail, or hold it, and tap inside a shape with the pen. It is filled in the colour for new drawings.
 
+- The ink blooms from where the pen touched and seeps to the shape's edges, under its lines, as into paper: quicker along some of it than the rest, and round what is in the way (voidfemme, 12/30). It takes 0.6 to 1.8 seconds, by size. Nothing waits for it: the shape is filled from the start, and an undo, the eraser or a move ends it. A new colour seeps over the old one. With Android's animations removed the colour is there at once (`FillPageTest.itSeepsInFromWhereThePenTouched`, `SeepTest`).
 - The outline needn't meet: gaps up to 14 dp are closed. tools, colour: **closes gaps up to** changes that. When a shape is more open than that, nothing is filled and the bottom line says so.
 - The fill is part of the drawing it is in. It lies just over what was seen there before and under the lines round it, and reaches in under them, so no paper shows between. With another layer chosen to draw on, it goes there as a drawing of its own.
 - Another tap in another colour changes that fill; it doesn't lay a second one on top. One undo takes one tap back.

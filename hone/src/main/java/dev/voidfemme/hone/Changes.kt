@@ -83,5 +83,7 @@ object Changes {
         "Every joint comes apart the same way: pull the arrow's tip off it, or tap its red mark. To move a dot, drag the dot.",
         "Tap the red dot of a pivot by itself and it is as it came out again.",
         "The pen no longer carries a pivot's dot. It draws there, and a finger carries.",
+    ), listOf(
+        "Fill blooms: the ink spreads from where the pen touched and seeps to the edges of the shape.",
     ))
 }

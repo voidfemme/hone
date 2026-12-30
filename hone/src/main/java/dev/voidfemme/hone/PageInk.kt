@@ -95,6 +95,8 @@ class PageInk {
     }
 
     private var last: Painted? = null
+    /** What [paint] made last: what the next will take the place of. */
+    val latest get() = last
     /** The one before [last], once it has left the screen. */
     private val spare = java.util.concurrent.atomic.AtomicReference<Painted?>()
 

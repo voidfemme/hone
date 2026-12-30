@@ -43,7 +43,7 @@ What to call, by subject. The file is in the same order:
 - Styles: `target()` gives what to act on, then `style`, `heading`, `quote`, `setList`, `indent`, `clearStyle`, `wrapSelection`
 - Drawings and layers: `colourFigure`, `scaleFigure`, `rotateFigure`, `inLine`, `wrapText`, `toFront`, `addLayer`, `lockLayer`, `showLayer`, `moveLayer`, `joinDrawings`, `splitDrawing`
 - Details: ink drawn on a drawing joins it (`detail`, `detailOf`; the rules are in `core/Detailing.kt`). `PageInk.Content.piled` says the page has coloured ink or a picture: drawings are then painted into the coloured layer, so their order shows
-- Filled shapes: `fill` (a tap), `poured` (its outcome). A fill is one stroke of its drawing, tagged `fill`, whose points are its edges (`core/Fills.kt`); `core/FillRegion.kt` finds the region, `FillInk.kt` paints, cuts and places it
+- Filled shapes: `fill` (a tap), `poured` (its outcome). A fill is one stroke of its drawing, tagged `fill`, whose points are its edges (`core/Fills.kt`); `core/FillRegion.kt` finds the region, `FillInk.kt` paints, cuts and places it. `Bloom.kt` shows it seeping in (`core/Seep.kt` says when the ink gets where): the page is painted with the fill in it, and `DocInkView` holds back what the ink hasn't reached; in live drawings `LiveLayer` does
 - Tables: `tableCands` (drawings that look like tables), `openTable`, `makeTable`, `tableAt`, `addRow`, `alignColumn`, `floatTable`
 - Links, tags, details: `setLink`, `linkToNew`, `openLink`, `followBack`, `backlinks`, `tags`, `addTags`, `writeTags`, `setDetails`
 - Paper and export: `paperSizes`, `setPaper`, `export`, `exportPdf`
