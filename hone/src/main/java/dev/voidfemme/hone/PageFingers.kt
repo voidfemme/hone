@@ -26,7 +26,7 @@ import kotlin.math.hypot
  * One finger: a tap puts the cursor there (or ticks a box, or follows a link); a drag moves the
  * page, or what is selected if it begins there; held on a word it selects, and dragged on from
  * there it selects up to where it is; held on a drawing and dragged on, every drawing the frame reaches. Two fingers: apart or together, the page nearer or further;
- * side by side, the page moves with them; a tap, undo.
+ * side by side, the page moves with them; a tap, undo. A flick from a flip book sets it going.
  */
 @Suppress("ViewConstructor")
 class PageFingers(context: Context, private val page: HonePage) : View(context) {
@@ -61,6 +61,8 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     private var mid0 = PointF(); private var midX = 0f; private var midY = 0f
     /** Where the page was when this touch came down: a touch that turns out to be a hand puts it back there. */
     private var was: HonePage.Lie? = null
+    /** What a flick from here sets going, until the touch turns out to be something else. */
+    private var flicks: HonePage.Flippable? = null
     /** The page keeps to up and down: the drag set off nearly straight, or there is nothing to either side. */
     private var upright = true
     private var speed: VelocityTracker? = null
@@ -92,14 +94,17 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     fun stopFling() { scroller.forceFinished(true); removeCallbacks(fling) }
 
     /** The word whose box (a little wider) is under the touch. */
-    private fun under(x: Float, y: Float): ShownWord? = page.wordAt(x, y)?.takeIf {
-        x > it.box.left - slop && x < it.box.right + slop && y > it.box.top - slop && y < it.box.bottom + slop }
+    private fun under(x: Float, y: Float): ShownWord? {
+        val w = page.wordAt(x, y)?.takeIf { x > it.box.left - slop && x < it.box.right + slop && y > it.box.top - slop && y < it.box.bottom + slop }
+        // a drawing that moves by itself is found where it is now
+        return page.liveAt(x, y, if (w?.drawing == true) minOf(slop, page.inkDistance(w.key, x, y)) else slop) ?: w
+    }
 
     @Suppress("ClickableViewAccessibility")   // the page's words are reached by other keys, not by a click on this
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val pen = PalmGuard.isPen(e, 0)
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-            stopFling()
+            stopFling(); flicks = null
             val button = e.buttonState and (MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_SECONDARY) != 0 || e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || buttonHeld
             buttonHeld = false
             if (pen && (penErases || button)) {
@@ -120,6 +125,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
             // what is chosen is in hand first, whatever else lies there
             from = page.shownWords.firstOrNull { it.drawing && it.key in page.selection && it.box.contains(x0, y0) } ?: under(x0, y0)
             onSelected = from?.key?.let { it in page.selection } == true
+            if (!onSelected) flicks = page.flippableAt(x0, y0)
             speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }
             if (from != null && !onSelected) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             return true
@@ -141,12 +147,12 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         }
         speed?.addMovement(e)
         when (e.actionMasked) {
-            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && (doing == Doing.MAYBE || doing == Doing.SCROLL)) {
+            MotionEvent.ACTION_POINTER_DOWN -> { flicks = null; if (e.pointerCount == 2 && (doing == Doing.MAYBE || doing == Doing.SCROLL)) {
                 removeCallbacks(hold)
                 doing = Doing.TWO
                 spread0 = spreadOf(e); spread = spread0
                 mid0 = PointF((e.getX(0) + e.getX(1)) / 2, (e.getY(0) + e.getY(1)) / 2); midX = mid0.x; midY = mid0.y
-            } else if (e.pointerCount > 2) { if (doing == Doing.ZOOM) page.zoomDone(); doing = Doing.SPENT }
+            } else if (e.pointerCount > 2) { if (doing == Doing.ZOOM) page.zoomDone(); doing = Doing.SPENT } }
             MotionEvent.ACTION_MOVE -> moved(e)
             MotionEvent.ACTION_POINTER_UP -> when (doing) {
                 Doing.TWO -> {
@@ -191,7 +197,9 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
             upright = b <= a || abs(e.x - x0) < STRAIGHT * abs(e.y - y0)
         }
         when (doing) {
-            Doing.SCROLL -> page.scrollBy(lastY - e.y, if (upright) 0f else lastX - e.x)
+            // so fast from a flip book, it is most likely a flick: the page waits, and goes after the finger if it isn't
+            Doing.SCROLL -> if (flicks != null && quick(e) && hypot(e.x - x0, e.y - y0) * 1000 > LIKELY * Ui.dp(context, 1f) * (e.eventTime - e.downTime)) return
+                else page.scrollBy(lastY - e.y, if (upright) 0f else lastX - e.x)
             Doing.CARRY -> page.dragSelection(e.x - x0, e.y - y0, false)
             Doing.AREA -> { area(e.x, e.y); lastX = e.x; lastY = e.y; invalidate() }
             Doing.EXTEND -> page.wordAt(e.x, e.y)?.let { w -> from?.let { page.selectBetween(it.key, w.key) } }
@@ -217,7 +225,24 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     /** A level or upright line has a box of no height or width, which nothing would meet. */
     private fun RectF.wide() = RectF(this).apply { inset(-1f, -1f) }
 
+    private fun quick(e: MotionEvent) = e.eventTime - e.downTime <= FLICK_MS
+
+    /** A short fast swipe from a flip book sets it going, and the page is where it was. */
+    private fun flicked(e: MotionEvent): Boolean {
+        val f = flicks ?: return false; val v = speed ?: return false
+        if (doing != Doing.SCROLL && doing != Doing.SPENT || !quick(e)) return false
+        v.computeCurrentVelocity(1000)
+        val dp = hypot(v.xVelocity, v.yVelocity) / Ui.dp(context, 1f)
+        if (dp < FLICK) return false
+        was?.let { page.lie = it }
+        page.flick(f, dp.toDouble())
+        return true
+    }
+
     private fun lifted(e: MotionEvent) {
+        if (flicked(e)) return
+        // the page had waited for a flick that didn't come
+        if (doing == Doing.SCROLL && (e.y != lastY || e.x != lastX)) page.scrollBy(lastY - e.y, if (upright) 0f else lastX - e.x)
         when (doing) {
             // a hand that slid a little, just after writing, is no tap
             Doing.MAYBE -> if (hypot(e.x - x0, e.y - y0) <= slop) tapped(e.x, e.y)
@@ -237,6 +262,8 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
 
     private fun tapped(x: Float, y: Float) {
         val w = from
+        // beside a drawing whose frames are open: done with them
+        if (page.frames != null) { if (!page.onFrames(x, y)) page.closeFrames(); return }
         if (page.selection.isEmpty() && page.tapGathered(x, y)) return
         if (w != null && !onSelected) {
             page.document.wordByKey(w.key)?.let { word -> page.document.gathers().firstOrNull { l -> l.words.any { it.id == word.id } } }?.let { l -> page.openGather = if (page.openGather == l.id) null else l.id; return }
@@ -334,6 +361,10 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         const val UNDO_WITHIN_MS = 900L
         /** For this long after the pen was near, one finger has to go three times as far to move the page. */
         const val PEN_RECENT_MS = 1500L
+        /** A flick is over within this, and leaves the glass at least this fast, dp a second; [LIKELY] is how fast it goes for the page to wait. */
+        const val FLICK_MS = 260L
+        const val FLICK = 400f
+        private const val LIKELY = 300f
         /** MotionEvent.FLAG_CANCELED, which has a name only from API 33. */
         private const val CANCELED = 0x20
         /** Sideways for each px up or down: less than this is a straight drag by a hand that isn't a ruler. */

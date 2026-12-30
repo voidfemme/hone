@@ -7,7 +7,10 @@ import dev.voidfemme.hone.core.inDrawOrder
 import dev.voidfemme.hone.core.withoutHidden
 import dev.voidfemme.hone.core.Deco
 import dev.voidfemme.hone.core.FlowSettings
+import dev.voidfemme.hone.core.Live
 import dev.voidfemme.hone.core.Look
+import dev.voidfemme.hone.core.Pose
+import dev.voidfemme.hone.core.posed
 import dev.voidfemme.hone.core.Doc
 import dev.voidfemme.hone.core.fitted
 import dev.voidfemme.hone.core.DocBox
@@ -42,7 +45,7 @@ object PaperFiles {
      * Your ink as written (like the SVG), in its own colours (black where it had the theme's).
      */
     // hidden layers aren't printed; pictures come from [images] (the app's picture folder)
-    fun writePdf(doc: Doc, out: OutputStream, images: File? = null) = writeShownPdf(doc.withoutHidden(), out, images)
+    fun writePdf(doc: Doc, out: OutputStream, images: File? = null, /** How each live drawing looks at the moment of the copy. */ pose: (DocFigure, Live) -> Pose = { _, _ -> Pose() }) = writeShownPdf(doc.withoutHidden(), out, images, pose)
 
     /** Picture [name] from [dir], decoded at about [w] × [h] px (not much more: a PDF page is small). */
     private fun pictureFor(dir: File?, name: String?, w: Int, h: Int): android.graphics.Bitmap? {
@@ -56,7 +59,7 @@ object PaperFiles {
         return android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-    private fun writeShownPdf(doc: Doc, out: OutputStream, images: File?) {
+    private fun writeShownPdf(doc: Doc, out: OutputStream, images: File?, pose: (DocFigure, Live) -> Pose) {
         val setup = doc.meta.page ?: return
         val shown = HashMap<Long, InkStroke>()
         for (item in doc.items) when (item) {
@@ -78,7 +81,7 @@ object PaperFiles {
         // the last page is the empty one kept for writing on: left out
         val pages = (r.sheets.size - 1).coerceAtLeast(1)
         // back to front, layer by layer
-        val drawn = doc.inDrawOrder(r.flow.strokes)
+        val drawn = doc.posed(doc.inDrawOrder(r.flow.strokes), pose)
         for (n in 0 until pages) {
             val top = r.breaks.pageTop(n).toFloat()
             val bottom = top + r.breaks.height.toFloat()

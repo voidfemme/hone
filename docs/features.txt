@@ -61,6 +61,8 @@ Export your letters
 Fill a drawn shape with colour, also when its outline has small gaps
 Find a word in this document, with or without matching capitals, and step through matches
 First line indent
+Flip book: frames of a drawing made on the page itself, played by a flick
+Follow: a drawing turns, stretches, fills or changes frame with the time, a value on the page or a list's ticked boxes; a readout shows the time, the date or how many are ticked
 Forget all collected letters, or all style history
 Go back to where you were before following a link
 Go to a heading in this document
@@ -68,6 +70,7 @@ Go to the opening document
 Go to the previous or next document
 Grid that words and sums line up on, and whether its squares show
 Gather every open to-do, or every ticked one, from all pages or some into a list that stays up to date and ticks them where they are
+Gather headings (a contents list too), links to a page, or pages with a tag into a list that stays up to date
 Heading, three sizes, or plain text
 Hide, lock, reorder, merge or delete a drawing layer
 Highlight words in yellow, green, pink or blue

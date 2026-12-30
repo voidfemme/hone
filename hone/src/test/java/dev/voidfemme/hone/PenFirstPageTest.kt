@@ -49,7 +49,8 @@ class PenFirstPageTest : WithInstruments() {
     @Test fun whatTheWorkerFindsWaitsToo() {
         val p = pen().down(onPage(300f, 300f)); var shown = 0
         page.library.run({ 1 }) { shown++ }
-        repeat(40) { Thread.sleep(2); p.move(0 to onPage(300f + it, 300f)) }
+        val end = System.nanoTime() + 5_000_000_000L; var n = 0
+        while ((n < 40 || page.penFirst.waiting == 0) && System.nanoTime() < end) { Thread.sleep(2); p.move(0 to onPage(300f + n++ % 200, 300f)) }
         assertEquals(0, shown); assertTrue(page.penFirst.waiting > 0)
         p.up(); idle(); assertEquals(1, shown); assertEquals(0, page.penFirst.waiting)
     }

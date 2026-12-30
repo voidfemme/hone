@@ -60,6 +60,78 @@ class GatherTest {
         assertTrue(GatherSpec().wants(false)); assertFalse(GatherSpec().wants(true)); assertTrue(GatherSpec(GatherSpec.What.ALL).wants(true))
     }
 
+    @Test fun sentencesAlreadyOnPagesReadTheSame() {
+        for (w in GatherSpec.What.entries.filter { it.boxes }) for (f in GatherSpec.From.entries) for (o in GatherSpec.Order.entries)
+            assertEquals(GatherSpec(w, f, "a|b:c", o), GatherSpec.read("${w.name}|${f.name}|${o.name}|a|b:c"))
+        assertEquals("OPEN|EVERY|NAME|", GatherSpec().write())
+        assertEquals("Ticked boxes from pages tagged home, sorted by latest change", GatherSpec.read("TICKED|TAGGED|LATEST|home")!!.sentence())
+    }
+
+    @Test fun headingsLinksAndPagesSayWhatTheyAskFor() {
+        val w = GatherSpec.What.entries; val seen = HashSet<String>()
+        for (x in w) for (f in x.froms) for (o in GatherSpec.Order.entries) for (l in if (x == GatherSpec.What.HEADINGS) 0..3 else 0..0) for (t in if (x == GatherSpec.What.LINKS) listOf(null, "doc-000012") else listOf(null)) {
+            val s = GatherSpec(x, f, if (f == GatherSpec.From.TAGGED) "home garden" else null, o, l, t)
+            assertEquals(s, GatherSpec.read(s.write())); assertTrue(seen.add(s.write()))
+            assertEquals(s.sentence("My garden").split(' ').size, s.marks("My garden").size); assertTrue(s.marks("My garden").any { it })
+        }
+        fun say(s: String, title: String? = null) = GatherSpec.read(s)!!.sentence(title)
+        assertEquals("Headings from every page, sorted by name", say("HEADINGS|EVERY|NAME|"))
+        assertEquals("Large headings from this page", say("HEADINGS:1|HERE|NAME|"))
+        assertEquals("Pages tagged garden, sorted by latest change", say("PAGES|TAGGED|LATEST|garden"))
+        assertEquals("Every page, sorted by name", say("PAGES|EVERY|NAME|"))
+        assertEquals("Pages this one links to, sorted by name", say("PAGES|LINKED|NAME|"))
+        assertEquals("Links to Garden, sorted by name", say("LINKS:doc-000012|EVERY|NAME|", "Garden"))
+        assertEquals("Links to this page from pages tagged x, sorted by name", say("LINKS|TAGGED|NAME|x"))
+        assertEquals("Links to a page that is gone, sorted by name", say("LINKS:doc-000012|EVERY|NAME|"))
+        assertTrue(GatherSpec(GatherSpec.What.HEADINGS, level = 3).takes(4)); assertFalse(GatherSpec(GatherSpec.What.HEADINGS, level = 2).takes(3))
+    }
+
+    @Test fun whatALaterHoneAsksIsLeftAlone() {
+        for (s in listOf("CLOCKS|EVERY|NAME|", "HEADINGS:9|EVERY|NAME|", "HEADINGS:x|EVERY|NAME|", "HEADINGS:|EVERY|NAME|", "OPEN:2|EVERY|NAME|", "PAGES|HERE|NAME|", "LINKS|HERE|NAME|", "LINKS:|EVERY|NAME|", "", "|||", "OPEN"))
+            assertNull(s, GatherSpec.read(s))
+        val ws = "Clocks from every page".split(' ').map { word(it, mapOf(Gather.TAG to "CLOCKS|EVERY|NAME|")) }
+        val d = page("before").let { it.copy(paragraphs = it.paragraphs + Paragraph(ws)) }
+        assertTrue(d.gathers().isEmpty()); assertSame(d, d.gathersApart()); assertTrue(d.headLines().isEmpty())
+        assertTrue(d.toPlainText().endsWith("Clocks from every page"))
+    }
+
+    private fun DocWord.to(id: String) = copy(style = WordStyle(link = WordStyle.docLink(id)))
+    private fun words(ws: List<DocWord>) = ws.joinToString(" ") { it.text?.text ?: "?" }
+
+    @Test fun headingsWithoutTheirMarks() {
+        val d = page("# Beds", "just words", "## North wall", "#Sheds here").let { d -> d.withHeading(d.paragraphs[1], 3) }.withGather(sentence(GatherSpec(GatherSpec.What.HEADINGS)), null)
+            .let { d -> d.withHeading(d.paragraphs.last(), 1) }
+        assertEquals("the list's own sentence isn't one, whatever it is set as", listOf("Beds" to 1, "just words" to 3, "North wall" to 2, "#Sheds here" to 1), d.headLines().map { words(it.words) to it.level })
+        assertEquals("#Sheds", (d.find(d.headLines().last().go) as DocWord).text?.text)
+    }
+
+    @Test fun aLinkComesWithTheLineAroundIt() {
+        val long = (1..40).map { word("w$it") }.toMutableList(); long[20] = long[20].to("g"); long[22] = long[22].to("g"); long[39] = long[39].to("g")
+        val todo = listOf(word("[]"), word("ask"), word("Sam").to("g"), word("today"))
+        val cell = listOf(word("in"), word("table").to("g")); val rules = Fake.word("hug", Fake.Style(originX = 0.0, baseY = 900.0, xh = 40.0, seed = 77)).strokes
+        val table = DocTable(Doc.newId(), rules, TableGrid(listOf(0.0, 300.0), listOf(0.0, 100.0)), listOf(cell), 40.0)
+        val fig = DocFigure(Doc.newId(), rules, link = WordStyle.docLink("g"))
+        val d = Doc.empty("d").copy(paragraphs = listOf(Paragraph(long), Paragraph(todo), Paragraph(listOf(word("other").to("h"))), Paragraph(listOf(table))),
+            boxes = listOf(DocBox(Doc.newId(), listOf(word("free").to("g")), 1.0, 1.0, 10.0), DocBox(Doc.newId(), listOf(fig), 1.0, 5.0, 10.0)))
+        val l = d.linkLines("g")
+        assertEquals(listOf((16..29).joinToString(" ") { "w$it" }, (30..40).joinToString(" ") { "w$it" }, "ask Sam today", "in table", "free", ""), l.map { words(it.words) })
+        assertEquals(listOf(true to true, true to false, false to false), l.take(3).map { it.before to it.after })
+        assertEquals(listOf(long[20].id, long[39].id, todo[2].id, cell[1].id), l.take(4).map { it.go }); assertEquals(fig.id, l.last().go)
+        assertTrue(d.linkLines("nowhere").isEmpty())
+    }
+
+    @Test fun whatAPageTakesItsNameFrom() {
+        assertEquals("Beds", words(page("some words", "# Beds").titleWords())); assertEquals("a b c d e f", words(page("a b c d e f g").titleWords()))
+        assertTrue("typed", page("# Beds").let { it.copy(meta = DocMeta(title = "Garden")) }.titleWords().isEmpty())
+        assertTrue(Doc.empty("d").titleWords().isEmpty()); assertTrue(Doc.empty("d").withGather(sentence(GatherSpec()), null).titleWords().isEmpty())
+        assertEquals(1, page("a").let { it.copy(meta = DocMeta(head = listOf(word(null), word("wet")))) }.unreadTags())
+    }
+
+    @Test fun theSentenceGoesRightUnderAHeading() {
+        val d = page("# Shopping", "[] milk", "[] eggs"); val h = d.headLines().single()
+        assertEquals(1, d.withGather(sentence(GatherSpec(GatherSpec.What.HEADINGS, GatherSpec.From.HERE)), h.go).paragraphs.indexOfFirst { Gather.of(it) != null })
+    }
+
     @Test fun theSentenceGoesAfterTheRunAndStaysApart() {
         val d = page("shopping", "[] milk", "[] eggs", "after")
         val g = d.withGather(sentence(GatherSpec()), d.todos()[0].box.id)

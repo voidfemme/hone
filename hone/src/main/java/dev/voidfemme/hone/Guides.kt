@@ -98,7 +98,7 @@ class Guides(private val page: HonePage) {
         val c = Canvas(b)
         c.scale(2f / CELL, 2f / CELL); c.translate(mw * CELL.toFloat(), mh * CELL.toFloat())
         // the page's own ink is in there already painted: this takes as long for any drawing
-        Perf.span("guides", cause = null) { v.draw(c) }
+        Perf.span("guides", cause = null) { v.draw(c); if (page.liveView.entries.isNotEmpty()) page.liveView.draw(c) }
         val g = if (bare.first == at.theme.page) colour else GuideColour(at.theme.page)
         val o = Vec2(room.left - mw * CELL, room.top - mh * CELL) / density - at.corner
         working = true

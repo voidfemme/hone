@@ -72,7 +72,7 @@ Icons are constructed from the five forms on a 24-unit grid, with a 2-unit strok
 
 ## Motion
 
-Motion is mechanical and says something: what moved, where it went, what it is attached to. Parts slide and turn like parts of one linkage. Moves are short (about 120 to 160 ms) with no bounce, no overshoot, and nothing moves on its own. The apparatus keeps its own timing. Respect Android's setting for turning animations off.
+Motion is mechanical and says something: what moved, where it went, what it is attached to. Parts slide and turn like parts of one linkage. Moves are short (about 120 to 160 ms) with no bounce, no overshoot, and nothing moves on its own but a drawing that was told to follow the time, which ticks and never sweeps. The apparatus keeps its own timing. Respect Android's setting for turning animations off.
 
 ## A check for any screen
 

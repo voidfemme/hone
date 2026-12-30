@@ -68,6 +68,9 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Words go round a drawing on the side where they fit from the left, whichever way the tablet is turned; only when too little room is left there do they go past it (asked for on 29 December) | draw beside words | `GoRoundPageTest`, core `GoRoundTest` |
 | Backspace in an empty text field leaves the page and the field alone (asked for on 29 December) | any text field | `TextTest.backspaceInAnEmptyFieldLeavesThePageAlone` |
 | Gathered lists (not in the list: asked for on 28 December): every open or ticked box in the pages you choose, kept up to date, ticked there and here | hold a to-do, **gather**; tap the list's sentence to change it | `GatherListTest`, core `GatherTest` |
+| Gathered lists of headings (a contents list too), of what links to a page, and of a tag's pages | hold a heading or a linked word, **gather**; **gather them here** under links here in page and map; **gather** beside a tag | `GatherMoreTest`, core `GatherTest` |
+| Drawings that follow the time, a value on the page or a list's ticks; readouts of the time, the date and the ticks | hold a drawing, **motion**; hold a readout, **sets** | `FollowPageTest`, core `FollowTest`, `LiveTest` |
+| Flip books: the pen draws in the frame that shows, earlier ones faint beneath; a flick plays it and it rests on the first | select a drawing, **motion**, **frames** | `FlipBookPageTest`, core `FlipBookTest` |
 | The cursor's blade comes only when asked for: tap or hold the cursor. A tap on the page only places it; tap it again, tap elsewhere, write, or go back, and the blade goes | the cursor | `CursorTest.itsKeysComeOnlyWhenItIsTapped` |
 | Return: a new line or paragraph | the cursor's blade: return; Enter | `TextTest.theBladeForTheCursor` |
 | Delete behind or ahead of the cursor | the cursor's blade (hold to go on); Backspace, Delete | `TextTest.deletesAndHoldingThem` |
@@ -192,7 +195,7 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | A pivot's tip clicks onto the ellipse of a string, a circle that is fitted already onto a second ellipse (its string gives way), and the pen draws through all of them in one line | ellipses join the chain | `OvalTest`, `OvalRailsTest` |
 | Pivots, and the apparatus with no foot on a wall, are pins in the page: they move and grow with it, also out of sight. A red triangle at the edge points to each, larger the nearer it is; a tap brings it back. Each page keeps its own while Hone runs | pivots are pins in the page | `PinsTest` (both of them) |
 | Out on the page with no foot on a wall, the apparatus is one of the pivots: tip to tip, gears, strings, several arms from its dot, ellipses, anywhere in the chain, both apparatuses at once. Its legs still measure. On a wall it is the chain's host as before; put away, it leaves the chain. Not during a practice lesson | the apparatus is a pivot | `GuestTest` (both of them) |
-| While a line is drawn along pivots that are partly out of sight, the page slides gently with it | the page goes along with the line | `AlongsideTest`, `FollowTest` |
+| While a line is drawn along pivots that are partly out of sight, the page slides gently with it | the page goes along with the line | `AlongsideTest`, `DriftTest` |
 | The apparatus goes wherever a pivot can in a chain: tips, dots, gears and strings | the apparatus is a pivot | `GuestTest` |
 | The page slides gently along while a curve is drawn whose pivots are partly out of sight | the page goes along with the line | `AlongsideTest` |
 | All of them on at once | every switch | `TrialsTest.everythingOnTogether` |

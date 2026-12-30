@@ -23,14 +23,16 @@ class MainActivity : ComponentActivity() {
         override fun handleOnBackPressed() { if (somethingOut) putAway() else page.followBack() }
     }
     /** Something is out or chosen that Android's back puts away before it leaves the page. */
-    private val somethingOut get() = places.naming || drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.openGather != null || page.readKey != null || ::blades.isInitialized && blades.cursorOut
-    private fun putAway() { if (places.naming) places.endNaming(false) else if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.openGather != null) page.openGather = null else if (page.readKey != null) page.readKey = null else if (page.selection.isNotEmpty()) page.selection = emptySet() else blades.cursorLeft() }
+    private val somethingOut get() = places.naming || drawer.shows != null || page.selection.isNotEmpty() || page.rewriting != null || lows.any { it.isOpen } || page.tableEdit != null || page.tableAdding != null || page.selectedControl != null || page.openGather != null || page.readKey != null || page.frames != null || ::blades.isInitialized && blades.cursorOut
+    private fun putAway() { if (places.naming) places.endNaming(false) else if (drawer.shows != null) drawer.close() else if (page.rewriting != null) page.cancelRewrite() else if (lows.any { it.isOpen }) lows.forEach { it.close() } else if (page.tableEdit != null || page.tableAdding != null) page.endTableEdit() else if (page.selectedControl != null) page.selectedControl = null else if (page.openGather != null) page.openGather = null else if (page.readKey != null) page.readKey = null else if (page.frames != null) page.closeFrames() else if (page.selection.isNotEmpty()) page.selection = emptySet() else blades.cursorLeft() }
 
     /** What the pen does. */
     private enum class Pen { WRITE, DRAW, SELECT, ERASE, FILL }
     private var pen = Pen.WRITE
     /** What it goes back to when a held key is let go. */
     private var before = Pen.WRITE
+    /** What it did before frames were opened; null while none are. */
+    private var beforeFrames: Pen? = null
     /** Drawing for one stroke only. */
     private var once = false
 
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var guide: Guide
     private lateinit var words: FigureWords
     private lateinit var handles: Handles
+    private lateinit var turnDot: TurnDot
     private lateinit var reading: ReadLayer
     private lateinit var frame: ControlFrame
     private lateinit var large: WriteLarge
@@ -83,6 +86,8 @@ class MainActivity : ComponentActivity() {
         handles = Handles(this, page) { shell.strip.say(it) }
         page.surface.addView(cursor, FrameLayout.LayoutParams(-1, -1))
         page.surface.addView(handles, FrameLayout.LayoutParams(-1, -1))
+        turnDot = TurnDot(this, page) { shell.strip.say(it) }
+        page.surface.addView(turnDot, FrameLayout.LayoutParams(-1, -1))
         frame = ControlFrame(this, page)
         page.surface.addView(frame, FrameLayout.LayoutParams(-1, -1))
 
@@ -138,6 +143,8 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putStringArrayList(WAY, ArrayList(page.way)) }
 
     private fun use(p: Pen) {
+        // to write is to be done with a drawing's frames
+        if (p == Pen.WRITE && page.frames != null) page.closeFrames()
         before = pen; once = false
         pen = p
         fingers.penSelects = p == Pen.SELECT; fingers.penErases = p == Pen.ERASE; fingers.penFills = p == Pen.FILL
@@ -177,6 +184,8 @@ class MainActivity : ComponentActivity() {
     /** Everything around the page says what is so now. */
     private fun refresh() {
         if (!::drawer.isInitialized) return
+        // frames are open: the pen draws in them; done, it does what it did
+        if ((page.frames != null) != (beforeFrames != null)) { val was = beforeFrames; beforeFrames = if (was == null) pen else null; return if (was == null) use(Pen.DRAW) else if (pen == Pen.DRAW) use(was) else refresh() }
         write.on = pen == Pen.WRITE; draw.on = pen == Pen.DRAW; select.on = pen == Pen.SELECT; erase.on = pen == Pen.ERASE; fill.on = pen == Pen.FILL
         draw.label = if (once) "once" else "draw"
         draw.contentDescription = if (once) "draw, once" else "draw"
@@ -217,7 +226,9 @@ class MainActivity : ComponentActivity() {
     /** The one drawing that is selected has its handles, while nothing else is going on. */
     private fun handle() {
         val f = page.selection.singleOrNull()?.takeIf { drawer.shows == null && !fingers.choosing }?.let { page.document.figureByKey(it) }
-        handles.put(f, f?.let { g -> page.shownWords.firstOrNull { it.key in page.selection }?.box })
+        // while it is said what the drawing follows, the point it turns about is on it, and the handles are not
+        val dot = turnDot.put(f?.takeIf { blade.openPart == "motion" })
+        handles.put(f.takeIf { !dot }, f?.let { g -> page.shownWords.firstOrNull { it.key in page.selection }?.box })
     }
 
     /** The page was drawn again: the few things that follow it, each redrawn only when it changed. */

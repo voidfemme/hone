@@ -1,124 +1,174 @@
 package dev.voidfemme.hone.core
 
-import dev.voidfemme.hone.core.apparatus.Vec2
-import kotlin.math.abs
+import dev.voidfemme.ink.InkStroke
+import java.time.LocalTime
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 /**
- * How far the page goes along while the pen draws a curve that is partly out of sight (voidfemme, 12/29). In dp;
- * nothing here knows of a screen.
- *
- * Mostly it is the pen that moves the page, not a clock: each step of the pen toward a side with hidden pivots
- * slides the page the other way by a set share of that step. The share is what is still hidden over there, over the
- * room the pen has left before that side, so both run out together and the share stays the same all the way:
- * the page seems to lie a little deeper than the pen, and a pen that stops, stops it.
- * It comes in over the pen's first [EASE] dp in a direction, and is never more than [MOST] of the pen's own step.
- *
- * Only near a side ([ZONE]) does the page also slide by itself, slowly, the nearer the faster, for as long as
- * the pen was last going that way and something is still hidden there.
- *
- * Places on the page are in the frame everything had when the pen came down. Since then the page has slid by
- * [gone]: what was at p is seen at p - [gone], and a pen seen at q is on the page at q + [gone].
+ * What a live drawing follows ([bind]) and what that does to it ([how]). [about], the point it turns about,
+ * is in the drawing's own ink's coordinates. [from] and [to]: how far it is turned from how it was drawn, degrees
+ * clockwise, at the low and the high end of what it follows. The hands of a clock don't use them: they point at the time.
  */
-class Follow(private val view: Box, /** The least and the most the page can slide ([gone]); null: as far as you like. */ reach: Box? = null) {
-    /** Something the curve runs on: where it is on the page, all of it and its [dot]. */
-    class Rail(val id: Int, val box: Box, val dot: Vec2)
+data class Follow(val bind: Binding, val how: How, val about: Vec? = null, val from: Double = 0.0, val to: Double = 360.0) {
+    enum class How { TURN, STRETCH, FILL, FRAME }
 
-    var gone = Vec2.Zero
-        private set
-    /** The page is sliding by itself. */
-    val pushing get() = x.speed != 0f || y.speed != 0f
+    fun write(): String = listOf(how.name, about?.let { "${it.x},${it.y}" }.orEmpty() + (if (from == 0.0 && to == 360.0) "" else ";$from,$to"), bind.encode()).joinToString("|")
 
-    private val x = Axis(view.minX.toFloat(), view.maxX.toFloat(), reach?.minX?.toFloat(), reach?.maxX?.toFloat())
-    private val y = Axis(view.minY.toFloat(), view.maxY.toFloat(), reach?.minY?.toFloat(), reach?.maxY?.toFloat())
-    private val wanted = LinkedHashMap<Int, Rail>()
-
-    /**
-     * The rails the curve runs on, where they are now. One counts from when its dot is first out of sight,
-     * and then for as long as the pen is down, so what the page goes to doesn't come and go. [always]: the dot needn't be.
-     */
-    fun rails(all: List<Rail>, always: Boolean = false) {
-        for (r in all) {
-            val seen = r.dot - gone
-            if (always || r.id in wanted || seen.x < view.minX || seen.x > view.maxX || seen.y < view.minY || seen.y > view.maxY) wanted[r.id] = r
+    companion object {
+        /** Null: written by a later Hone, or not one. */
+        fun read(s: String?): Follow? {
+            val p = s?.split("|", limit = 3)?.takeIf { it.size == 3 } ?: return null
+            fun two(t: String?) = t?.split(",")?.mapNotNull { n -> n.toDoubleOrNull()?.takeIf { it.isFinite() } }?.takeIf { it.size == 2 }
+            val at = p[1].split(";"); val turn = two(at.getOrNull(1))
+            return Follow(Binding.parse(p[2]), How.entries.firstOrNull { it.name == p[0] } ?: return null, two(at[0])?.let { Vec(it[0], it[1]) }, turn?.get(0) ?: 0.0, turn?.get(1) ?: 360.0)
         }
-        val b = wanted.values
-        x.reach(b.minOfOrNull { it.box.minX.toFloat() }, b.maxOfOrNull { it.box.maxX.toFloat() })
-        y.reach(b.minOfOrNull { it.box.minY.toFloat() }, b.maxOfOrNull { it.box.maxY.toFloat() })
     }
+}
 
-    /** The pen, seen at [at], came there from the last place it was seen. How much further the page slides for it. [along]: false for only the slow slide near a side ([step]). */
-    fun pen(at: Vec2, along: Boolean = true): Vec2 = slid(x.pen(at.x, gone.x, along), y.pen(at.y, gone.y, along))
+/** What is followed, at a moment: [share] is how far along it is, 0 to 1; [points] is where a hand for it points, degrees clockwise from straight up. */
+data class Dial(val share: Double, val points: Double? = null) {
+    companion object {
+        /**
+         * The hands at [t], from the time alone, so nothing can add up to an error. The hour hand creeps from one hour
+         * to the next; the minute and second hands go in whole steps. Null: a part of the time that no hand is for.
+         */
+        fun hand(of: Binding.Time.Of, t: LocalTime): Dial? = when (of) {
+            Binding.Time.Of.HOUR -> 30.0 * (t.hour % 12 + t.minute / 60.0)
+            Binding.Time.Of.MINUTE -> 6.0 * t.minute
+            Binding.Time.Of.SECOND -> 6.0 * t.second
+            else -> null
+        }?.let { Dial(it / 360.0, it) }
 
-    /** [dt] seconds have passed. How much further the page slides by itself. */
-    fun step(dt: Float): Vec2 = slid(x.step(dt, gone.x), y.step(dt, gone.y))
-
-    private fun slid(dx: Float, dy: Float): Vec2 { val v = Vec2(dx, dy); gone += v; return v }
-
-    /** One direction of the page, across or down. */
-    private class Axis(val from: Float, val to: Float, val least: Float?, val most: Float?) {
-        private var low = Float.POSITIVE_INFINITY; private var high = Float.NEGATIVE_INFINITY
-        private var last = Float.NaN
-        /** Which way the pen goes (1, -1, or 0 before it has), how far it has gone that way, and how far back since. */
-        private var way = 0; private var run = 0f; private var back = 0f
-        var speed = 0f; private set
-
-        fun reach(l: Float?, h: Float?) { low = l ?: Float.POSITIVE_INFINITY; high = h ?: Float.NEGATIVE_INFINITY }
-
-        /** How much of the rails is out of sight on the side the pen goes to, with a little air round it. */
-        private fun hidden(gone: Float): Float {
-            var h = if (way > 0) high + AIR - gone - to else from - (low - AIR - gone)
-            // no further than the page can go
-            if (way > 0) most?.let { h = minOf(h, it - gone) } else least?.let { h = minOf(h, gone - it) }
-            return if (h.isFinite()) h.coerceAtLeast(0f) else 0f
-        }
-        /** The pen's way to that side. */
-        private fun room() = if (way > 0) to - last else last - from
-
-        fun pen(at: Float, gone: Float, along: Boolean): Float {
-            if (last.isNaN()) { last = at; return 0f }
-            val d = at - last; last = at
-            if (d == 0f) return 0f
-            // only new ground counts: a shake back and forth adds up to nothing
-            var on = 0f
-            if (way != 0 && d * way > 0) { val b = minOf(back, abs(d)); back -= b; on = abs(d) - b; run += on }
-            else { back += abs(d); if (way == 0 || back > SHAKE) { way = if (d > 0) 1 else -1; run = back; back = 0f; speed = 0f } }
-            if (!along || on == 0f) return 0f
-            val h = hidden(gone); if (h == 0f) return 0f
-            // the room as it was before this step, so that the share is the same however the step is cut up
-            val room = (room() + on - EDGE).coerceAtLeast(MIN_ROOM)
-            val e = (run / EASE).coerceAtMost(1f); val share = (h / room).coerceAtMost(MOST) * e * e * (3 - 2 * e)
-            return way * minOf(h, on * share)
+        /** Page value [raw] along [spec]: a switch is all or nothing. */
+        fun value(spec: ValueSpec, raw: String?): Dial? = when (spec) {
+            is ValueSpec.Number, is ValueSpec.Choice -> Dial(ControlMath.slidFraction(spec, raw))
+            ValueSpec.OnOff -> Dial(if (ControlMath.bool(raw)) 1.0 else 0.0)
+            ValueSpec.Text -> null
         }
 
-        fun step(dt: Float, gone: Float): Float {
-            if (way == 0 || dt <= 0f) return 0f
-            val h = hidden(gone)
-            val near = ((ZONE - room()) / ZONE).coerceIn(0f, 1f)
-            val want = if (run < START) 0f else minOf(FASTEST * near * near, h * SOFT)
-            speed += (want - speed) * (dt * SOFT).coerceAtMost(1f)
-            if (speed < 0.5f && want < 0.5f) speed = 0f
-            return way * minOf(h, speed * dt)
+        /** [ticked] boxes of [all]. */
+        fun count(ticked: Int, all: Int) = Dial(if (all <= 0) 0.0 else (ticked.toDouble() / all).coerceIn(0.0, 1.0))
+    }
+}
+
+/** [follow] for the ink [own] (as it is kept, or laid out with [Follow.about] there too): what is the same at every moment is worked out once. */
+class Following(val follow: Follow, private val own: List<InkStroke>, private val frames: Int) {
+    private val foot: Vec? by lazy { inkBox(own)?.let { Vec(it.centerX, it.maxY) } }
+    /** The point it turns about: its foot when nobody said. */
+    val about: Vec? get() = follow.about ?: foot
+    /** Which way it points as it was drawn: from the point it turns about to the far end of its ink, degrees clockwise from straight up. */
+    val drawn: Double by lazy { about?.let { drawnAngle(own, it) } ?: 0.0 }
+
+    /** How it looks when what it follows is at [r]; null (it can't be known, or is gone): as it was drawn. */
+    fun at(r: Dial?): Pose {
+        if (r == null) return Pose()
+        val f = r.share.coerceIn(0.0, 1.0)
+        return when (follow.how) {
+            Follow.How.TURN -> Pose(turn = r.points?.let { it - drawn } ?: (follow.from + (follow.to - follow.from) * f), about = about ?: return Pose())
+            // never quite nothing: a line is left where it stands
+            Follow.How.STRETCH -> Pose(tall = maxOf(f, 0.01), about = foot ?: return Pose())
+            Follow.How.FILL -> Pose(fill = f)
+            // every frame has an equal share; a choice with one word for each frame shows just that one
+            Follow.How.FRAME -> Pose(frame = (f * (frames + 1) + 1e-9).toInt().coerceIn(0, frames))
         }
     }
 
     companion object {
-        /** The pen's first dp in a direction, over which the page starts to go along. */
-        const val EASE = 40f
-        /** The most the page slides for a dp of the pen. */
-        const val MOST = 1.5f
-        /** How near a side the page slides by itself, dp, and how fast at most, dp a second. */
-        const val ZONE = 56f
-        const val FASTEST = 260f
-        /** Everything has come into sight by the time the pen is this near the side. */
-        const val EDGE = 40f
-        /** Air left round what comes into sight. */
-        const val AIR = 24f
-        /** A hand shakes this much without having turned round. */
-        const val SHAKE = 3f
-        private const val MIN_ROOM = 1f
-        /** The pen has to have gone this far toward a side for the page to slide by itself there. */
-        private const val START = 8f
-        /** How quickly the slow slide comes and goes, a second. */
-        private const val SOFT = 6f
+        /** From [o] to the point of [ink] furthest from it, degrees clockwise from straight up. */
+        fun drawnAngle(ink: List<InkStroke>, o: Vec): Double {
+            val p = furthest(ink, o) ?: return 0.0
+            return Math.toDegrees(atan2(p.x - o.x, o.y - p.y))
+        }
+
+        private fun furthest(ink: List<InkStroke>, o: Vec): Vec? = ink.flatMap { it.points }.maxByOrNull { hypot(it.x - o.x, it.y - o.y) }?.let { Vec(it.x.toDouble(), it.y.toDouble()) }
+
+        /** The two ends of a long drawing such as a hand: the points of its ink that lie furthest apart, nearly. */
+        fun ends(ink: List<InkStroke>): Pair<Vec, Vec>? {
+            val b = inkBox(ink) ?: return null
+            val a = furthest(ink, Vec(b.centerX, b.centerY)) ?: return null
+            return a to (furthest(ink, a) ?: a)
+        }
+
+        /** Whether what [b] is round is as wide as it is tall, near enough, like a dial. */
+        fun round(b: Box) = b.width > 0 && b.height > 0 && b.width / b.height in 0.75..1.33
+
+        /**
+         * Where [ink] would turn if nobody said: about the middle of the dial it was drawn on, when one of its ends is near that,
+         * or else about the end nearest the middle of the closest of [others], or else its foot. All in the same coordinates.
+         */
+        fun turnsAbout(ink: List<InkStroke>, others: List<Box>): Vec? {
+            val b = inkBox(ink) ?: return null
+            val (p, q) = ends(ink) ?: return null
+            fun mid(o: Box) = Vec(o.centerX, o.centerY)
+            fun far(a: Vec, o: Vec) = hypot(a.x - o.x, a.y - o.y)
+            val near = others.filter { it.minX <= b.maxX && it.maxX >= b.minX && it.minY <= b.maxY && it.maxY >= b.minY }
+            // a dial before anything else it touches, such as another hand
+            val dial = (near.filter(::round).ifEmpty { near }).minByOrNull { minOf(far(p, mid(it)), far(q, mid(it))) } ?: return if (p.y >= q.y) p else q
+            val end = if (far(p, mid(dial)) <= far(q, mid(dial))) p else q
+            return if (round(dial) && far(end, mid(dial)) < 0.2 * dial.width) mid(dial) else end
+        }
     }
+}
+
+/** What of [strokes] shows when they are filled up to [share] of their height, from the bottom: lines are cut where the filling ends. */
+internal fun filled(strokes: List<InkStroke>, share: Double): List<InkStroke> {
+    val b = inkBox(strokes) ?: return strokes
+    if (share <= 0.0) return emptyList()
+    val top = (b.maxY - b.height * share).toFloat()
+    return strokes.flatMap { s ->
+        if (s.points.all { it.y >= top }) return@flatMap listOf(s)
+        if (s.filled) {
+            // a shape is cut straight across: where an edge goes over the line there is a corner
+            val rings = Fills.rings(s).map { r -> r.indices.flatMap { i ->
+                val a = r[i]; val c = r[(i + 1) % r.size]
+                listOfNotNull(a.takeIf { it.y >= top }, if ((a.y >= top) == (c.y >= top)) null else Vec(a.x + (c.x - a.x) * (top - a.y) / (c.y - a.y), top.toDouble()))
+            } }.filter { it.size >= 3 }
+            return@flatMap if (rings.isEmpty()) emptyList() else listOf(Fills.stroke(rings, null, s.color, s.tags))
+        }
+        val out = ArrayList<List<dev.voidfemme.ink.InkPoint>>(); var run = ArrayList<dev.voidfemme.ink.InkPoint>()
+        s.points.forEachIndexed { i, p ->
+            val a = s.points.getOrNull(i - 1)
+            if (a != null && (a.y >= top) != (p.y >= top)) {
+                val k = (top - a.y) / (p.y - a.y)
+                run.add(p.copy(x = a.x + (p.x - a.x) * k, y = top))
+                if (p.y < top) { out.add(run); run = ArrayList() }
+            }
+            if (p.y >= top) run.add(p)
+        }
+        if (run.isNotEmpty()) out.add(run)
+        out.mapIndexed { i, pts -> InkStroke(pts, s.color, s.width, if (i == 0) s.id else InkStroke.nextId(), s.tags) }
+    }
+}
+
+/** [laid] (this document's ink as laid out and in the order it is drawn) with every live drawing as [pose] says it looks: for a copy to take elsewhere. */
+fun Doc.posed(laid: List<InkStroke>, pose: (DocFigure, Live) -> Pose): List<InkStroke> {
+    val figs = liveFigures(); if (figs.isEmpty()) return laid
+    val byId = laid.associateBy { it.id }
+    /** For each stroke of a live drawing, what stands in its place: all of it for the first, nothing for the rest. */
+    val instead = HashMap<Long, List<InkStroke>>()
+    for (f in figs) {
+        var now = f.strokes.mapNotNull { byId[it.id] }
+        if (now.size != f.strokes.size || now.isEmpty()) continue
+        val place = FigurePlace.between(f.strokes, now) ?: continue
+        val order = laid.withIndex().associate { (i, s) -> s.id to i }
+        now = now.sortedBy { order[it.id] }
+        for (l in f.live) {
+            val own = f.inkOf(l).mapTo(HashSet()) { it.id }
+            val mine = now.filter { it.id in own }; if (mine.isEmpty()) continue
+            val p = pose(f, l); if (p.still) continue
+            val shown = l.moved(place::of, place::of).posed(mine, p.copy(about = p.about?.let(place::of)))
+            for (s in mine) instead[s.id] = emptyList()
+            instead[mine.first().id] = shown
+        }
+    }
+    return if (instead.isEmpty()) laid else laid.flatMap { s -> instead[s.id] ?: listOf(s) }
+}
+
+/** Everything that followed or showed [from] does so with [to]: a value has a new name, or a list's sentence was set again. */
+fun Doc.rebound(from: Binding, to: Binding): Doc {
+    var d = this
+    for (f in liveFigures()) if (f.live.any { it.follow?.bind == from })
+        d = d.update(f.id) { x -> (x as DocFigure).copy(live = x.live.map { l -> if (l.follow?.bind == from) l.copy(follow = l.follow.copy(bind = to)) else l }) }
+    return if (d.controls.none { it.bind == from }) d else d.copy(controls = d.controls.map { if (it.bind == from) it.copy(bind = to) else it })
 }

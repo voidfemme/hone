@@ -33,7 +33,21 @@ import dev.voidfemme.hone.core.DocTable
 import dev.voidfemme.hone.core.DocTags
 import dev.voidfemme.hone.core.DocWord
 import dev.voidfemme.hone.core.DocWrite
+import dev.voidfemme.hone.core.FigurePlace
+import dev.voidfemme.hone.core.Follow
+import dev.voidfemme.hone.core.Following
+import dev.voidfemme.hone.core.Live
+import dev.voidfemme.hone.core.Dial
+import dev.voidfemme.hone.core.inkOf
+import dev.voidfemme.hone.core.rebound
+import dev.voidfemme.hone.core.withLive
 import dev.voidfemme.hone.core.Flow
+import dev.voidfemme.hone.core.Pose
+import dev.voidfemme.hone.core.FlipBook
+import dev.voidfemme.hone.core.Play
+import dev.voidfemme.hone.core.Turning
+import dev.voidfemme.hone.core.liveFigures
+import dev.voidfemme.hone.core.redrawn
 import dev.voidfemme.hone.core.FlowCache
 import dev.voidfemme.hone.core.FlowResult
 import dev.voidfemme.hone.core.FlowSettings
@@ -67,6 +81,7 @@ import dev.voidfemme.hone.core.TypedText
 import dev.voidfemme.hone.core.Typing
 import dev.voidfemme.hone.core.Underlines
 import dev.voidfemme.hone.core.ValueSpec
+import dev.voidfemme.hone.core.Vec
 import dev.voidfemme.hone.core.Where
 import dev.voidfemme.hone.core.WordStyle
 import dev.voidfemme.hone.core.WordText
@@ -356,29 +371,53 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Undo or redo goes to [to] from [from]. */
     private fun crossed(from: Doc, to: Doc) = elsewhere.remove(to)?.let { a -> elsewhere[from] = Away(a.doc, a.box, !a.on); gathering.tick(a.doc, a.box, a.on) }
 
-    /** The to-do selected (its box, or a word of it), to gather everything like it; null when none is. */
-    fun gatherExample(): Todo? {
-        val ids = selectedItems().mapTo(HashSet()) { it.id }
-        return if (ids.isEmpty()) null else doc.everyTodo().firstOrNull { t -> t.marker.any { it.id in ids } || t.words.any { it.id in ids } }
-    }
-
     /** A list of everything like the to-do selected, under it or ([apart]) on a new page. */
-    fun gatherLike(apart: Boolean) {
-        val t = gatherExample() ?: return
-        val spec = GatherSpec(if (t.checked) GatherSpec.What.TICKED else GatherSpec.What.OPEN)
-        val near = t.marker.first().id
+    fun gatherLike(apart: Boolean) { val o = gatherOffers().firstOrNull { it.ways[0].spec.what.boxes } ?: return; val w = o.ways[if (apart) 1 else 0]; gather(w.spec, o.near, w.apart) }
+
+    /** What the selection is an example of. Asked for often, so kept for as long as it is the same. */
+    fun gatherOffers(): List<GatherOffer> {
+        if (selection.isEmpty()) return emptyList()
+        if (DocBriefs.tagsInUse == null && !tagsAsked) { tagsAsked = true; briefs { stateChanged() } }
+        val from = listOf<Any?>(doc, selection, DocBriefs.tagsInUse)
+        if (offersFor.size != 3 || offersFor[0] !== doc || offersFor != from) {
+            offersFor = from
+            offers = GatherOffers.of(doc, selectedItems().filterIsInstance<DocWord>(), DocBriefs.tagsInUse.orEmpty())
+        }
+        return offers
+    }
+    private var offers: List<GatherOffer> = emptyList()
+    private var offersFor: List<Any?> = emptyList()
+    private var tagsAsked = false
+
+    /** What a list was just asked for from, until it is filled: see [listHeld]. */
+    private var gatherNear: Long? = null
+
+    /** A list asking for [spec]: after the paragraph of [near], or on a new page called [apart]. */
+    fun gather(spec: GatherSpec, near: Long?, apart: String? = null) {
         selection = emptySet()
-        Perf.input("gather", "apart" to apart)
-        if (!apart) return sentence(spec) { ws -> edit { doc = doc.withGather(ws, near) } }
-        openNew(if (t.checked) "Ticked to-dos" else "Open to-dos")
+        Perf.input("gather", "what" to spec.what.name, "apart" to (apart != null))
+        if (apart == null) { gatherNear = near; return sentence(spec) { ws -> edit { doc = doc.withGather(ws, near) } } }
+        openNew(apart)
         afterLoad = { sentence(spec) { ws -> edit { doc = doc.withGather(ws, null) } } }
+    }
+    /** A list asking for [spec], after the paragraph the cursor is in, and brought into view: it was asked for from a drawer. */
+    fun gatherHere(spec: GatherSpec) {
+        val near = cursorParagraph()?.let { doc.paragraphs[it].items.firstOrNull()?.id }
+        selection = emptySet()
+        Perf.input("gather", "what" to spec.what.name)
+        sentence(spec) { ws ->
+            edit { doc = doc.withGather(ws, near) }
+            displayNow(null)
+            val b = keyOf(ws.first().id)?.let { k -> lastFlow?.placed?.firstOrNull { it.key == k }?.box }
+            if (b == null || b.minY < 0 || b.maxY > (canvas?.view?.height ?: 0) * 0.8) showWord(ws.first().id)
+        }
     }
 
     /** The open list asks for [spec] from now on. */
     fun setGather(spec: GatherSpec) {
         val l = gatherList() ?: return
-        if (spec == l.spec) return
-        sentence(spec) { ws -> val now = doc.gathers().firstOrNull { it.id == l.id } ?: return@sentence; edit { doc = doc.replace(now.ids, ws) }; openGather = ws.first().id }
+        if (spec == l.spec && spec.target == null) return
+        sentence(spec, l) { ws -> val now = doc.gathers().firstOrNull { it.id == l.id } ?: return@sentence; edit { doc = doc.replace(now.ids, ws).rebound(Binding.Count(l.id), Binding.Count(ws.first().id)) }; openGather = ws.first().id }
     }
 
     /** The list's sentence, and so the list, taken off. What it gathered stays where it is. */
@@ -387,17 +426,32 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Every tag in use, for choosing the pages a list gathers from. */
     fun allTags(done: (List<String>) -> Unit) = briefs { all -> done((all.flatMap { it.second.tags } + doc.allTags()).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }) }
 
-    /** [spec] said in a typeface, the parts of it that can be changed underlined. */
-    private fun sentence(spec: GatherSpec, put: (List<DocWord>) -> Unit) {
-        val (xh, slant, color, width) = typeStyle(); val here = doc.id
-        val font = prefs.typeFont.takeIf { it != "hand" } ?: "sans"
-        engine.run({ engine.type(spec.sentence(), xh, slant, color, maxOf(0.5f, width * prefs.typeWeight), mapOf(Gather.TAG to spec.write()), font) }, name = "engine.gather_sentence") { r ->
-            val res = r.getOrNull() ?: return@run
-            if (doc.id != here || loading != null) return@run
-            if (res.missing.isNotEmpty()) return@run host.lettersMissing(res.missing)
-            val marks = spec.marks()
-            if (res.words.isNotEmpty()) put(res.words.mapIndexed { i, w -> if (marks.getOrElse(i) { false }) w.copy(style = WordStyle(underline = true)) else w })
+    /**
+     * [spec] said in a typeface, the parts of it that can be changed underlined. [was]: the list that says it
+     * now; nothing is done when it would say the same.
+     */
+    private fun sentence(spec: GatherSpec, was: GatherList? = null, put: (List<DocWord>) -> Unit) {
+        val here = doc.id
+        fun say(title: String?) {
+            if (doc.id != here || loading != null || was != null && was.spec == spec && was.said == title) return
+            val (xh, slant, color, width) = typeStyle(); val font = prefs.typeFont.takeIf { it != "hand" } ?: "sans"
+            val mark = mapOf(Gather.TAG to spec.write()) + (if (title != null) mapOf(Gather.SAID to title) else emptyMap())
+            engine.run({
+                val said = spec.pieces(title).flatMap { (t, can) -> t.split(Regex("\\s+")).map { it to can } }
+                fun type(ws: List<Pair<String, Boolean>>) = engine.type(ws.joinToString(" ") { it.first }, xh, slant, color, maxOf(0.5f, width * prefs.typeWeight), mark, font)
+                val all = said.filter { it.first.isNotEmpty() }; val r = type(all)
+                // signs the typeface hasn't got, in a page's name or a tag, are left out of the sentence
+                if (r.missing.isEmpty()) r to all else all.map { (t, can) -> t.filter { it !in r.missing } to can }.filter { it.first.isNotEmpty() }.let { type(it) to it }
+            }, name = "engine.gather_sentence") { r ->
+                val (res, said) = r.getOrNull() ?: return@run
+                if (doc.id != here || loading != null) return@run
+                if (res.missing.isNotEmpty()) return@run host.lettersMissing(res.missing)
+                if (res.words.isNotEmpty()) put(res.words.mapIndexed { i, w -> if (said.getOrNull(i)?.second == true) w.copy(style = WordStyle(underline = true)) else w })
+            }
         }
+        if (spec.target == null) return say(null)
+        if (spec.target == here) return say(Gathering.short(doc.title()))
+        briefs { all -> say(all.firstOrNull { it.first == spec.target }?.let { Gathering.short(it.second.title) }) }
     }
 
     /** Where new words go in, if the caret has been put somewhere; otherwise after the last word. */
@@ -588,6 +642,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun controlSpec(c: DocControl): ValueSpec = when (val b = c.bind) {
         is Binding.Setting -> settingSpec(b.key)
         is Binding.PageValue -> c.spec ?: DocControl.defaultSpec(c.kind)
+        is Binding.Time, is Binding.Count -> ValueSpec.Text
         else -> c.spec ?: ValueSpec.Text
     }
 
@@ -595,6 +650,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun controlRaw(c: DocControl, spec: ValueSpec): String? = when (val b = c.bind) {
         is Binding.Setting -> Settings.value(prefs, b.key)
         is Binding.PageValue -> draggedValues[b.name] ?: doc.value(b.name) ?: ControlMath.fitted(spec, null)
+        is Binding.Time, is Binding.Count -> said(b)
         else -> null
     }
 
@@ -642,6 +698,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             }
             is Binding.PageValue -> {
                 draggedValues[b.name] = v
+                valueMoves(b)
                 if (done) {
                     draggedValues.clear()
                     if (doc.value(b.name) != v) edit { doc = doc.withValue(b.name, v) }
@@ -724,7 +781,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (!doc.controlMovable(id)) return say("That control is on a locked layer. Unlock it to change what it sets.")
         edit {
             doc = doc.updateControl(id) { old ->
-                val spec = when (b) { is Binding.Setting -> settingSpec(b.key); else -> old.spec ?: DocControl.defaultSpec(old.kind) }
+                val spec = when (b) { is Binding.Setting -> settingSpec(b.key); is Binding.Time, is Binding.Count -> ValueSpec.Text; else -> old.spec ?: DocControl.defaultSpec(old.kind) }
                 // a kind that can't show it becomes one that can
                 val kind = if (spec.fits(old.kind)) old.kind else spec.bestKind()
                 old.copy(bind = b, kind = kind, spec = if (b is Binding.PageValue) (old.spec ?: DocControl.defaultSpec(kind)) else old.spec)
@@ -757,7 +814,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 if (v == null) vals.remove(to)
                 doc = doc.copy(meta = doc.meta.copy(values = vals), controls = doc.controls.map { o ->
                     if ((o.bind as? Binding.PageValue)?.name == page.name) o.copy(bind = Binding.PageValue(to), label = null) else o
-                })
+                }).rebound(page, Binding.PageValue(to))
             } else doc = doc.updateControl(id) { it.copy(label = text.ifEmpty { null }) }
         }
     }
@@ -966,7 +1023,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     internal fun slide(by: Vec2) {
         if (by == Vec2.Zero) return
         scroll = (scroll + by.y * density).coerceAtLeast(0f); across += by.x * density; slidTo = scroll
-        paper.scroll = scroll; paper.across = across; docInk.setScroll(scroll, across)
+        paper.scroll = scroll; paper.across = across; docInk.setScroll(scroll, across); liveLayer.setScroll(scroll, across)
         carryOver()
         pivots.invalidate(); tools.forEach { it.invalidate() }
     }
@@ -1237,6 +1294,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     internal val density get() = activity.resources.displayMetrics.density
     internal val inkView get() = docInk
+    /** The drawings that move, over it. */
+    internal val liveView get() = liveLayer
     internal val zoomNow get() = zoom.toFloat()
     /** Where the ink's own (0, 0) is, in the instruments' dp. */
     internal fun inkCorner(): Vec2 { if (pins.on) return pins.lie.at; val o = rectIn(docInk); return Vec2(o.left - across, o.top - scroll) / density }
@@ -1795,7 +1854,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     private fun anchorShift(old: Laid, new: Laid, h: Float): Float {
         if (kotlin.math.abs(scroll - shownScroll) > h / 2) return 0f
-        val ref = waitingTop() ?: wordLayer.caret?.top ?: (h / 3f)
+        val ref = listHeld(old, new, h) ?: waitingTop() ?: wordLayer.caret?.top ?: (h / 3f)
         val refDoc = (ref + shownScroll).toDouble()
         val top = shownScroll.toDouble()
         val cands = old.flow.placed.filter { it.key !in old.gathered && it.box.maxY <= refDoc + 1.0 && it.box.maxY >= top && it.box.height > 0.0 }
@@ -1811,6 +1870,23 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         return 0f
     }
+
+    /**
+     * What stays put for a gathered list, down to where it is on screen: while one is being made or its choices are
+     * out, what you pointed at, wherever the caret is; when one fills by itself, its sentence. Null: neither is so.
+     */
+    private fun listHeld(old: Laid, new: Laid, h: Float): Float? {
+        fun low(id: Long): Float? {
+            val key = (old.doc.find(id) as? DocWord)?.group?.key ?: return null
+            val b = old.flow.placed.firstOrNull { it.key == key }?.box ?: return null
+            return (b.maxY - shownScroll).toFloat().takeIf { it > 0f && b.minY - shownScroll < h }
+        }
+        (openGather ?: gatherNear)?.let(::low)?.let { return it }
+        return if (old.doc !== new.doc || old.gatheredAt == new.gatheredAt || waitingTop() != null) null else new.doc.gathers().firstNotNullOfOrNull { low(it.id) }
+    }
+    /** A page with lists was just opened: where it is to be once they are filled, and where it is till then ([openedShown]). A scroll of yours ends it. */
+    private var openedTo: Float? = null
+    private var openedShown: Float? = null
 
     /** The top of ink still waiting on screen (being written, held, or just put in); null if none. */
     private fun waitingTop(): Float? {
@@ -1845,6 +1921,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val ticks: List<RectF> = emptyList(),
         /** The strokes that are drawings. */
         val drawn: Set<Long> = emptySet(),
+        /** Its live drawings and what lies over them, for [liveLayer], and the strokes that takes out of the painted ink. */
+        val live: List<LiveLayer.Entry> = emptyList(), val liveInk: Set<Long> = emptySet(),
     ) {
         /** How far right anything on the page reaches, px. */
         val right: Float by lazy { (flow.placed.maxOfOrNull { it.box.maxX } ?: 0.0).toFloat() }
@@ -1855,8 +1933,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private var laid: Laid? = null
     /** A document waiting for the place to save its PDF. */
     private var pdfToSave: Doc? = null
+    private var pdfPoses: (DocFigure, Live) -> Pose = { _, _ -> Pose() }
     /** The document's ink, painted once and slid on scroll (the canvas only has ink in motion). */
     private lateinit var docInk: DocInkView
+    private lateinit var liveLayer: LiveLayer
     private var laidOnLayer: Laid? = null
     /** The layout the ruled lines were last worked out for. */
     private var ruledFor: Laid? = null
@@ -1905,6 +1985,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val a = e.actionMasked
         if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) tools.firstOrNull { it.inHand && it !in heldBefore }?.let { touched = it }
         if (a != MotionEvent.ACTION_DOWN && a != MotionEvent.ACTION_POINTER_DOWN || !PalmGuard.isPen(e, e.actionIndex)) return
+        gatherNear = null
         // writing, drawing, rubbing out, or holding an instrument. Dragging words or the cursor is laid out as it goes
         if (penFrame.inking || rub != null || tools.any { it.inHand } || pivots.inHand) { penFirst.down(); Perf.penDown() }
     }
@@ -1956,6 +2037,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             opening = false
             val fit = fitting
             backTo?.let { scroll = it * fit }; backTo = null
+            openedTo = scroll.takeIf { doc.gathers().isNotEmpty() }; openedShown = null
             if (fit != zoom) { zoom = fit; zoomJust = true; display(); return }
         } else if (turned) {
             val fit = fitting
@@ -1979,8 +2061,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // screen, and the end of the document can't pull the page up: only you move it.
         val sameDoc = prevLaid != null && prevLaid.doc.id == l.doc.id && shownDoc == l.doc.id
         val zoomed = zoomJust; zoomJust = false
-        val anchor = if (sameDoc && !jumped && !zoomed && prevLaid !== l) anchorShift(prevLaid!!, l, h) else 0f
+        val open = openedTo.takeIf { sameDoc && !jumped && (openedShown == null || openedShown == scroll) }
+        if (open == null && sameDoc) openedTo = null
+        val filled = open != null && l.gathered.isNotEmpty()
+        val anchor = if (filled) { openedTo = null; open!! - scroll } else if (sameDoc && !jumped && !zoomed && prevLaid !== l) anchorShift(prevLaid!!, l, h) else 0f
         scroll += anchor
+        if (sameDoc && prevLaid?.gatheredAt != l.gatheredAt) gatherNear = null   // the list just made is filled
         val shown = if (zoomed) scroll else shownScroll + anchor
         scroll = scroll.coerceIn(0f, maxOf(0f, docHeight - h * 0.5f, minOf(scroll, maxOf(shown, slidTo)))); slidTo = 0f
         // ink still waiting on screen moves with the page when it scrolls, so it goes in where you wrote it
@@ -1988,6 +2074,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         across = across.coerceIn(least, most)
         if (sameDoc) slideWaitingInk(scroll - shown, if (zoomed) 0f else across - shownAcross)
         shownScroll = scroll; shownAcross = across; shownZoom = zoom; carryOver()
+        openedShown = scroll
         shownDoc = l.doc.id
         paper.scroll = scroll; paper.across = across
 
@@ -1999,15 +2086,16 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             laidOnLayer = l
             val moves = Perf.part("motion") { movesFor(before, l, anchor) }
             if (moves.isNotEmpty()) span?.put("gliding", moves.size)
-            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged, moves, zoom = zoom, across = l.extent(width.toFloat() * zoom), drawn = l.drawn)
+            val g = docInk.setContent(l.strokes, l.tops, l.bottoms, l.faded, dragged + l.liveInk, moves, zoom = zoom, across = l.extent(width.toFloat() * zoom), drawn = l.drawn)
             if (awaitingUntil == Int.MAX_VALUE) awaitingUntil = g
         } else {
-            docInk.setHidden(dragged)
+            docInk.setHidden(dragged + l.liveInk)
             docInk.setGone(emptyMap())   // a rub that came to nothing
             // nothing new to wait for
             if (awaitingUntil == Int.MAX_VALUE) { awaiting = emptyList(); awaitingUntil = 0 }
         }
         docInk.setScroll(scroll, across)
+        liveLayer.entries = l.live; liveLayer.hidden = dragged; liveLayer.gone = emptyMap(); liveLayer.cut = emptyMap(); liveLayer.setScroll(scroll, across)
         pins.follow()
         if (pins.on && prevLaid !== l) pivots.tracksMoved()   // the lines on it may be others
         refreshTables(l)
@@ -2055,6 +2143,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         wordLayer.pilcrow = lastFlow?.let { pilcrowAt(it) }
         if (caret != null && doc.find(anchorOf(caret!!)) == null) { caret = null; stateChanged() }
         refreshControls(l)
+        ticker.every = needsTime(l)
         host.shown()
     }
 
@@ -2118,8 +2207,383 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             .map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }
         return Laid(doc, r, useClean, settings, faded, Ui.theme, letters, flow, strokes, tops, bottoms, words, headings,
             pages, pages?.sheets?.map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }.orEmpty(),
-            lists.spots, gathering.version, ticks, vd.allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } })
+            lists.spots, gathering.version, ticks, vd.allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } }).let { l ->
+                val live = liveOf(vd, l.strokes, l.drawn)
+                if (live.isEmpty()) l else Laid(doc, r, useClean, settings, faded, l.theme, letters, flow, strokes, tops, bottoms, words, headings, l.pages, l.sheets, l.gathered, l.gatheredAt, ticks, l.drawn,
+                    live, live.flatMapTo(HashSet()) { it.ids })
+            }
     }
+
+    // ---------- live drawings (Live.kt, LiveLayer.kt) ----------
+
+    /** The live parts among [strokes] (all of the page's, as laid out and in order), and the drawings that lie over them. */
+    private fun liveOf(d: Doc, strokes: List<InkStroke>, drawn: Set<Long>): List<LiveLayer.Entry> {
+        val figs = d.liveFigures()
+        if (figs.isEmpty()) return emptyList()
+        val byId = strokes.associateBy { it.id }
+        val first = HashMap<Long, LiveShown>()
+        for (f in figs) {
+            val laid = f.strokes.mapNotNull { byId[it.id] }
+            if (laid.size != f.strokes.size) continue
+            val place = FigurePlace.between(f.strokes, laid) ?: continue
+            for (l in f.live) {
+                val own = f.inkOf(l)
+                if (own.isEmpty()) continue
+                val shown = LiveShown(f, Flow.figureKey(f.strokes), l, place, own.map { byId.getValue(it.id) }, framesAt(f.id, l, place))
+                for (s in own) first[s.id] = shown
+            }
+        }
+        val out = ArrayList<LiveLayer.Entry>(); val seen = HashSet<LiveShown>()
+        val over = ArrayList<Box>()
+        val filled = first.values.any { l -> l.base.any { it.filled } || l.frames.any { f -> f.ink.any { it.filled } } }
+        for (s in strokes) {
+            val l = first[s.id]
+            if (l != null) { if (seen.add(l)) { out.add(LiveLayer.Entry(l, l.base.mapTo(HashSet()) { it.id }, l.base)); l.reach?.let(over::add) }; continue }
+            if (over.isEmpty() || s.id !in drawn || s.tags[Tags.KIND] == Tags.PICTURE) continue
+            val e = s.extent
+            if (over.any { b -> e[2] >= b.minX && e[0] <= b.maxX && e[3] >= b.minY && e[1] <= b.maxY }) out.add(LiveLayer.Entry(null, setOf(s.id), listOf(s)))
+        }
+        // writing goes over what is filled, a whole word at a time: a letter's hole is a stroke of its own
+        if (filled) {
+            val on = strokes.filterTo(HashSet()) { s -> s.id !in drawn && s.points.isNotEmpty() && s.extent.let { e -> over.any { b -> e[2] >= b.minX && e[0] <= b.maxX && e[3] >= b.minY && e[1] <= b.maxY } } }.mapTo(HashSet()) { it.id }
+            for (w in d.words) if (w.group.strokes.any { it.id in on }) w.group.strokes.mapTo(on) { it.id }
+            if (on.isNotEmpty()) out.add(LiveLayer.Entry(null, on, strokes.filter { it.id in on }))
+        }
+        return out
+    }
+
+    /** How [l] looks now. What is selected lies as it was drawn, so that what you do to it is done where you see it. */
+    private fun poseOf(l: LiveShown): Pose = framePose(l) ?: if (l.key in wordLayer.selected || rub != null) Pose() else livePose(l)
+    private fun livePose(l: LiveShown): Pose = followed(l).let { p -> if (p.frame == 0) p.copy(frame = playing(l)) else p }
+
+    // what a live drawing follows (Follow.kt)
+    private fun followed(l: LiveShown): Pose = l.following?.let { it.at(reading(it.follow.bind)) } ?: Pose()
+
+    /** The time, ms, as the device has it. */
+    var now: () -> Long = System::currentTimeMillis
+    private val ticker by lazy { Ticker(activity, handler, { now() }) { penFirst.run(TICK) { ticked() } } }
+    private fun local() = java.time.Instant.ofEpochMilli(now()).atZone(java.time.ZoneId.systemDefault())
+
+    /** How often what is shown in [l] looks different by the time alone; null: never. */
+    private fun needsTime(l: Laid): Ticker.Every? {
+        val hands = l.live.mapNotNull { (it.live?.live?.follow?.bind as? Binding.Time)?.of }
+        return if (Binding.Time.Of.SECOND in hands) Ticker.Every.SECOND
+            else if (hands.isNotEmpty() || controlLayer.controls.any { it.control.bind is Binding.Time }) Ticker.Every.MINUTE else null
+    }
+    /** The time moved on: the hands and the readouts are drawn again, and nothing else. */
+    private fun ticked() {
+        liveLayer.invalidate()
+        if (controlLayer.controls.any { it.control.bind is Binding.Time && it.raw != said(it.control.bind) }) refreshControls()
+    }
+
+    /** Where what a drawing follows is now; null when that can't be known, or isn't there any more. */
+    private fun reading(b: Binding): Dial? = when (b) {
+        is Binding.Time -> Dial.hand(b.of, local().toLocalTime())
+        // along the range of the control that sets it, a slider before any other
+        is Binding.PageValue -> doc.controls.filter { it.bind == b && it.kind != ControlKind.READOUT }.let { cs -> cs.firstOrNull { it.kind == ControlKind.SLIDER } ?: cs.firstOrNull() }
+            ?.let { c -> val spec = controlSpec(c); Dial.value(spec, controlRaw(c, spec)) }
+        is Binding.Count -> gathering.count(doc, b.list)?.let { (n, all) -> Dial.count(n, all) }
+        else -> null
+    }
+    /** What a readout of the time, the date or a list's ticks says. */
+    private fun said(b: Binding): String? = when (b) {
+        is Binding.Time -> java.util.Date(now()).let { when (b.of) {
+            Binding.Time.Of.DATE -> android.text.format.DateFormat.getMediumDateFormat(activity).format(it)
+            Binding.Time.Of.NOW -> android.text.format.DateFormat.getTimeFormat(activity).format(it)
+            else -> null
+        } }
+        is Binding.Count -> gathering.count(doc, b.list)?.let { (n, all) -> "$n of $all" }
+        else -> null
+    }
+    /** A control is moving value [b]: what follows it goes along, and isn't held as it was drawn by being selected. */
+    private fun valueMoves(b: Binding.PageValue) {
+        val on = laid?.live.orEmpty().mapNotNull { it.live }.filter { it.live.follow?.bind == b }
+        if (on.isEmpty()) return
+        if (on.any { it.key in wordLayer.selected }) wordLayer.selected = emptySet()
+        liveLayer.invalidate()
+    }
+
+    /** What the whole of drawing [f] follows, if anything. */
+    fun followOf(f: DocFigure): Follow? = f.live.firstOrNull { it.part == null }?.follow
+    /** The whole of drawing [f] follows what [to] says, or (null) nothing. Its frames, and what moves parts of it, are left alone. */
+    fun setFollow(f: DocFigure, to: Follow?) {
+        val old = f.live.firstOrNull { it.part == null }
+        if (old?.follow == to) return
+        Perf.input("follow", "how" to (to?.how?.name ?: "none"))
+        edit { doc = doc.withLive(f.id, null, (old ?: Live()).copy(follow = to)) }
+    }
+    /** Whether [f] can: there is its ink to turn, and not a picture. */
+    fun canFollow(f: DocFigure) = f.strokes.isNotEmpty() && f.strokes.none { it.tags[Tags.KIND] == Tags.PICTURE }
+    /** The page values that a control on this page sets. */
+    fun setNames(): List<String> = doc.controls.filter { it.kind != ControlKind.READOUT }.mapNotNull { (it.bind as? Binding.PageValue)?.name }.distinct().sorted()
+    fun gatherLists(): List<GatherList> = doc.gathers()
+
+    /** From drawing [f]'s own ink to the page's px. */
+    fun placeOf(f: DocFigure): FigurePlace? = FigurePlace.between(f.strokes, inkOf(Flow.figureKey(f.strokes)))?.let { FigurePlace(it.k, it.dx - across, it.dy - scroll) }
+    /** Where the other drawings are, the page's px, front first: the dials a hand may stand on. */
+    private fun othersThan(f: DocFigure): List<Box> { val key = Flow.figureKey(f.strokes)
+        return shownWords.filter { it.drawing && it.key != key }.asReversed().map { Box(it.box.left.toDouble(), it.box.top.toDouble(), it.box.right.toDouble(), it.box.bottom.toDouble()) } }
+    /** Where [f] would turn if nobody said, in its own ink's coordinates. */
+    fun turnsAbout(f: DocFigure): Vec? { val p = placeOf(f) ?: return null
+        return Following.turnsAbout(f.strokes.map(p::of), othersThan(f))?.let(p::back) }
+    /** The middle of a round drawing under ([x], [y]), the page's px, when that is within [most]; null when there is none. */
+    fun dialAt(f: DocFigure, x: Float, y: Float, most: Float): Vec? = othersThan(f).filter(Following::round).map { Vec(it.centerX, it.centerY) }
+        .filter { kotlin.math.hypot(it.x - x, it.y - y) <= most }.minByOrNull { kotlin.math.hypot(it.x - x, it.y - y) }
+
+    /** The live drawing whose ink is within [most] of ([x], [y]), the page's px, as it looks now and not as it was drawn: turned, stretched, or in another frame. The nearest; of those as near, the one in front. */
+    fun liveAt(x: Float, y: Float, most: Float = Ui.dp(activity, 10f)): ShownWord? {
+        var best: LiveShown? = null; var least = most
+        val at = floatArrayOf(0f, 0f); val back = android.graphics.Matrix()
+        for (e in laid?.live.orEmpty()) {
+            val l = e.live ?: continue
+            if (l.key in untouchable) continue
+            val p = poseOf(l); if (!l.matrix(p).invert(back)) continue
+            at[0] = x + across; at[1] = y + scroll; back.mapPoints(at)
+            val ink = l.ink(p.frame)
+            if (p.fill < 1.0 && inkBox(ink)?.let { at[1] < it.maxY - it.height * p.fill - most } == true) continue
+            val far = Detailing.nearest(Vec(at[0].toDouble(), at[1].toDouble()), ink, most.toDouble()).toFloat()
+            if (far <= least) { least = far; best = l }
+        }
+        return best?.let { l -> shownWords.firstOrNull { it.key == l.key } }
+    }
+    /** Drawing [key], all of it, is shown somewhere else than it was drawn. */
+    private fun movedAway(key: String): Boolean = laid?.live.orEmpty().any { e -> e.live?.let { l -> l.key == key && l.live.part == null && poseOf(l).let { it.turn != 0.0 || it.frame != 0 } } == true }
+
+    /** How every live drawing looks at this moment, for a copy to take elsewhere, whenever that is written. */
+    private fun posesNow(): (DocFigure, Live) -> Pose {
+        val shown = laid?.live.orEmpty().mapNotNull { it.live }
+        val all = HashMap<Pair<Long, String?>, Pose>()
+        for (f in doc.liveFigures()) for (l in f.live) all[f.id to l.part] = shown.firstOrNull { it.live === l }?.let(::livePose)
+            ?: l.follow?.let { Following(it, f.inkOf(l), l.frames.size).at(reading(it.bind)) } ?: Pose()
+        return { f, l -> all[f.id to l.part] ?: Pose() }
+    }
+
+    // ---------- flip books (core FlipBook.kt): their frames, and playing them ----------
+
+    /** The drawing whose frames are open, which part of it (null: all), and the frame the pen draws in, 0 its own ink. [how]: how it plays, until it has a frame to keep that with. */
+    class Frames internal constructor(val id: Long, val part: String?, internal var how: Turning) {
+        var at = 0
+            internal set
+        /** Where it was as they were opened, document px at no zoom: the keys stay there. */
+        internal var box = RectF()
+    }
+    /** Whose frames are open; null when none are. While they are, the pen draws in the frame that shows, wherever it draws. */
+    var frames: Frames? = null
+        private set
+    private fun book(f: Frames? = frames): FlipBook? = f?.let { (doc.find(it.id) as? DocFigure)?.let { d -> FlipBook(d, it.part) } }
+    val frameCount: Int get() = book()?.count ?: 1
+    val turning: Turning get() = book()?.takeIf { it.count > 1 }?.live?.turning ?: frames?.how ?: Turning()
+    /** Where the open frames' drawing was on the page as they were opened, the page's px. */
+    fun framesRect(): RectF? = frames?.let { it.box.let { b -> RectF(b.left * zoom, b.top * zoom, b.right * zoom, b.bottom * zoom) }.apply { offset(-across, -scroll) } }
+
+    /** The frames of [fig] open: of its one part that has some, or, with none yet, of all of it. */
+    fun openFrames(fig: DocFigure) {
+        val parts = FlipBook.parts(fig)
+        if (fig.imageFile != null) return say("A picture has no frames. Draw one.")
+        if (parts.size > 1) return say("More than one part of this drawing has frames. Split it to open one.")
+        putInWriting()
+        val part = parts.firstOrNull()
+        val at = shownWords.firstOrNull { it.key == Flow.figureKey(fig.strokes) }?.box
+        Perf.input("frames_open", "frames" to FlipBook(fig, part).count)
+        selection = emptySet(); stopPlaying(); openGather = null; readKey = null
+        frames = Frames(fig.id, part, Turning()).also { f -> if (at != null) f.box = RectF((at.left + across) / zoom, (at.top + scroll) / zoom, (at.right + across) / zoom, (at.bottom + scroll) / zoom) }
+        canvas?.color = penColour(mode)
+        stateChanged(); display()
+    }
+
+    /** Done with the frames; all of them are kept. */
+    fun closeFrames() {
+        if (frames == null) return
+        putInWriting()
+        stopPlaying(); frames = null
+        canvas?.color = penColour(mode)
+        stateChanged(); display()
+    }
+
+    /** The frame [by] further on (or back) shows. */
+    fun stepFrame(by: Int) {
+        val f = frames ?: return
+        putInWriting(); stopPlaying()
+        f.at = (f.at + by).coerceIn(0, frameCount - 1)
+        stateChanged(); liveLayer.invalidate()
+    }
+
+    /** A new frame after the one that shows, empty or a [copy] of it; it shows. */
+    fun addFrame(copy: Boolean) = changeFrames({ f, b -> b.added(f.at, copy).also { f.at++ } }) { FlipBook(it, frames?.part).plays(turning) }
+    /** The frame that shows is taken out. */
+    fun takeFrame() {
+        val n = frameCount
+        if (n < 2) return say("This is the only frame.")
+        if (!changeFrames({ f, b -> b.taken(f.at)?.also { f.at = f.at.coerceAtMost(n - 2) } })) say("The next frame is empty. Draw in it first, and it can be the first.")
+    }
+    /** The frame that shows goes [by] places on (or back), and still shows. */
+    fun moveFrame(by: Int) {
+        val f = frames ?: return
+        if (f.at + by !in 0 until frameCount) return say(if (by < 0) "This is the first frame." else "This is the last frame.")
+        if (!changeFrames({ _, b -> b.moved(f.at, by)?.also { f.at += by } })) say("An empty frame can't be the first.")
+    }
+    /** How it plays; kept with the drawing once it has a second frame. */
+    fun setTurning(how: Turning) {
+        val f = frames ?: return
+        if (how == turning) return
+        f.how = how
+        if (frameCount > 1) changeFrames({ _, b -> b.plays(how) }) else stateChanged()
+    }
+
+    /** One change to the open frames, undone in one step. [then]: a last touch. False: it can't be done. */
+    private fun changeFrames(change: (Frames, FlipBook) -> DocFigure?, then: (DocFigure) -> DocFigure = { it }): Boolean {
+        val f = frames ?: return false
+        putInWriting(); stopPlaying()
+        if (!doc.isEditable(f.id)) { say("That's on a locked layer. Unlock it to change it."); return true }
+        val made = change(f, book() ?: return false)?.let(then) ?: return false
+        edit { doc = doc.redrawn(f.id, made, letterOnPage()) }
+        stateChanged()
+        return true
+    }
+    private fun letterOnPage(): Double = laid?.pages?.takeIf { doc.meta.page != null }?.xHeight ?: docXf().toDouble()
+
+    /** Lines drawn while frames are open go into the one that shows, each a change of its own. [ink] is in the view's px. False: there is no frame for them. */
+    private fun inkFrame(ink: List<InkStroke>): Boolean {
+        val f = frames ?: return false
+        val fig = doc.find(f.id) as? DocFigure ?: return false
+        if (!doc.isEditable(f.id)) { say("That's on a locked layer. Unlock it to change it."); display(); return true }
+        val place = sheetPlace(fig) ?: return false
+        val own = onSheet(ink).map { s -> InkStroke(s.points.map { p -> place.back(dev.voidfemme.hone.core.Vec(p.x.toDouble(), p.y.toDouble())).let { p.copy(x = it.x.toFloat(), y = it.y.toFloat()) } }, s.color, (s.width / place.k).toFloat(), s.id, s.tags) }
+        stopPlaying()
+        awaiting = awaiting + ink; awaitingUntil = Int.MAX_VALUE
+        Perf.input("frame_ink", "frame" to f.at, "strokes" to ink.size)
+        // all but the last only leave a step for undo: the page is told once
+        for ((i, s) in own.withIndex()) {
+            val go = { book(f)?.let { doc = doc.redrawn(f.id, it.inked(f.at, listOf(s)), letterOnPage()) }; Unit }
+            if (i < own.lastIndex) { doc = fit(doc); pushUndo(); go() } else edit(go)
+        }
+        return true
+    }
+    /** Where [fig]'s own ink lies on the page: worked out from the document when it stands by itself, so it is right before the page is laid out again. */
+    private fun sheetPlace(fig: DocFigure): FigurePlace? {
+        lying(laid?.pages).firstOrNull { (_, l) -> l.fig.id == fig.id }?.let { (_, l) -> val b = inkBox(fig.strokes) ?: return null; return FigurePlace(l.k, l.left - b.minX * l.k, l.bottom - b.maxY * l.k) }
+        if (laid?.doc !== doc) displayNow(null)
+        val byId = laid?.strokes.orEmpty().associateBy { it.id }
+        return FigurePlace.between(fig.strokes, fig.strokes.mapNotNull { byId[it.id] }.takeIf { it.size == fig.strokes.size } ?: return null)
+    }
+
+    /** The ink of the open frame as laid out, for the eraser; null when no frames are open. */
+    private fun frameInk(l: Laid): List<InkStroke>? {
+        val f = frames ?: return null; val b = book() ?: return null
+        if (!doc.isEditable(f.id)) return emptyList()
+        if (f.at > 0) return l.live.firstNotNullOfOrNull { e -> e.live?.takeIf { it.isOf(f) } }?.ink(f.at).orEmpty()
+        val own = b.ink(0).mapTo(HashSet()) { it.id }
+        return l.strokes.filter { it.id in own }
+    }
+    /** The open frame without what the eraser took. Inside an edit. */
+    private fun rubFrame(f: Frames, gone: Map<Long, List<ClosedRange<Double>>>, cut: Map<Long, InkStroke?>) {
+        val b = book(f) ?: return
+        val left = b.rubbed(f.at, gone, cut)
+        doc = if (left == null) doc.remove(setOf(f.id)) else doc.redrawn(f.id, left, letterOnPage())
+    }
+
+    /** The document changed: the frame that shows is one there is, and frames whose drawing is gone are closed. After undo or redo, [from] what it was, the one that changed shows. */
+    private fun checkFrames(from: Doc? = null) {
+        val f = frames ?: return
+        val b = book(f)
+        if (b == null || b.ink(0).isEmpty()) { stopPlaying(); frames = null; canvas?.color = penColour(mode); return }
+        fun all(x: FlipBook) = (0 until x.count).map { x.ink(it) }
+        if (from != null) (from.find(f.id) as? DocFigure)?.let { was -> FlipBook.changed(all(FlipBook(was, f.part)), all(b))?.let { f.at = it; stopPlaying() } }
+        f.at = f.at.coerceIn(0, b.count - 1)
+    }
+
+    private fun LiveShown.isOf(f: Frames?) = f != null && figure.id == f.id && live.part == f.part
+    /** The open frame, as it was drawn, unless it is being played. */
+    private fun framePose(l: LiveShown): Pose? = if (!l.isOf(frames)) null else Pose(frame = plays[l.id]?.let { it.play.frame(SystemClock.uptimeMillis() - it.since) } ?: frames!!.at)
+    private fun framesThrough(l: LiveShown): Int = if (l.isOf(frames) && l.id !in plays) prefs.framesThrough else 0
+
+    /** Frames as laid out, by drawing and part, for the next layout: only what changed is worked out again. */
+    private val framesLaid = HashMap<Pair<Long, String?>, Triple<FigurePlace, Theme, List<FrameInk>>>()
+    private fun framesAt(id: Long, l: dev.voidfemme.hone.core.Live, place: FigurePlace): List<FrameInk> {
+        if (l.frames.isEmpty()) return emptyList()
+        val was = framesLaid[id to l.part]?.takeIf { (p, t, _) -> t === Ui.theme && kotlin.math.abs(p.k / place.k - 1) < 1e-5 && kotlin.math.abs(p.dx - place.dx) < 0.02 && kotlin.math.abs(p.dy - place.dy) < 0.02 }
+        val now = l.frames.map { fr -> was?.third?.firstOrNull { it.own === fr } ?: FrameInk(fr, themed(fr.map(place::of))) }
+        framesLaid[id to l.part] = Triple(was?.first ?: place, Ui.theme, now)
+        return now
+    }
+
+    /** A flip book going, and when it was set going. */
+    private class Going(val play: Play, val since: Long)
+    private val plays = HashMap<Pair<Long, String?>, Going>()
+    /** With Android's animations off a flick turns one frame on, and there it stays. */
+    private val turned = HashMap<Pair<Long, String?>, Int>()
+    private val LiveShown.id get() = figure.id to live.part
+    /** The frame a flicked drawing has got to: worked out from the time, so nothing but drawing it depends on the screen keeping up. */
+    private fun playing(l: LiveShown): Int = plays[l.id]?.let { it.play.frame(SystemClock.uptimeMillis() - it.since) } ?: turned[l.id] ?: 0
+    private val turnPages = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            val over = plays.entries.removeAll { it.value.play.frame(now - it.value.since) == null }
+            liveLayer.invalidate()
+            if (plays.isNotEmpty()) liveLayer.postOnAnimation(this)
+            if (over && frames != null) stateChanged()   // its key is no longer lit
+        }
+    }
+    private fun play(id: Pair<Long, String?>, p: Play) {
+        val first = plays.isEmpty()
+        plays[id] = Going(p, SystemClock.uptimeMillis())
+        liveLayer.invalidate()
+        if (first) { liveLayer.removeCallbacks(turnPages); liveLayer.postOnAnimation(turnPages) }
+    }
+    private fun stopPlaying() {
+        if (plays.isEmpty() && turned.isEmpty()) return
+        plays.clear(); turned.clear(); liveLayer.removeCallbacks(turnPages); liveLayer.invalidate()
+    }
+
+    /** The open frames play, twice through; or stop, if they were playing. */
+    fun playFrames() {
+        val f = frames ?: return
+        putInWriting()
+        if (playingFrames) { stopPlaying(); return stateChanged() }
+        if (frameCount < 2) return say("There is only one frame yet.")
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) { stepFrame(if (f.at == frameCount - 1) -f.at else 1); return }
+        play(f.id to f.part, Play(frameCount, turning, rounds = 2)); stateChanged()
+    }
+    /** How many earlier frames show through has changed. */
+    fun showFrames() = liveLayer.invalidate()
+    val playingFrames: Boolean get() = frames?.let { (it.id to it.part) in plays } == true
+
+    /** Something with frames that a finger is on. */
+    class Flippable internal constructor(internal val id: Pair<Long, String?>, internal val count: Int, internal val how: Turning)
+    /** What a flick from ([x], [y]) (the page's px) sets going, as it looks now: on or near its ink, or in its box with no other ink nearer. */
+    fun flippableAt(x: Float, y: Float): Flippable? {
+        val l = laid ?: return null
+        val sx = x + across; val sy = y + scroll; val near = Ui.dp(activity, 16f)
+        for (e in l.live.asReversed()) {
+            val s = e.live?.takeIf { it.frames.isNotEmpty() && it.live.follow?.how != dev.voidfemme.hone.core.Follow.How.FRAME } ?: continue
+            val pose = poseOf(s)
+            // where the finger is on the ink as it was drawn, however it is turned just now
+            val p = floatArrayOf(sx, sy); android.graphics.Matrix().let { if (s.matrix(pose).invert(it)) it.mapPoints(p) }
+            val ink = s.ink(pose.frame).ifEmpty { s.base }
+            val at = dev.voidfemme.hone.core.Vec(p[0].toDouble(), p[1].toDouble())
+            val b = inkBox(ink) ?: continue
+            if (at.x < b.minX - near || at.x > b.maxX + near || at.y < b.minY - near || at.y > b.maxY + near) continue
+            val far = Detailing.nearest(at, ink, near.toDouble())
+            val other = Detailing.nearest(dev.voidfemme.hone.core.Vec(sx.toDouble(), sy.toDouble()), l.strokes.filter { it.id !in e.ids }, near.toDouble())
+            if (far <= near && far <= other || other > near && at.x in b.minX..b.maxX && at.y in b.minY..b.maxY) return Flippable(s.id, s.frames.size + 1, s.live.turning)
+        }
+        return null
+    }
+    /** Whether ([x], [y]) (the page's px) is on the drawing whose frames are open. */
+    fun onFrames(x: Float, y: Float): Boolean = framesRect()?.contains(x, y) == true || flippableAt(x, y)?.id == frames?.let { it.id to it.part }
+    /** [f] flicked at [speed] dp a second. With Android's animations off it turns one frame on instead, round to the first again. */
+    fun flick(f: Flippable, speed: Double) {
+        Perf.input("flick_frames", "speed" to speed.toInt())
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            if ((f.id.first to f.id.second) == frames?.let { it.id to it.part }) return stepFrame(if (frames!!.at == frameCount - 1) -frames!!.at else 1)
+            turned[f.id] = ((turned[f.id] ?: 0) + 1) % f.count; liveLayer.invalidate(); return
+        }
+        val p = Play.flicked(f.count, f.how, speed)
+        play(f.id, plays[f.id]?.let { it.play.again(SystemClock.uptimeMillis() - it.since, p) } ?: p)
+        if (frames != null) stateChanged()
+    }
+
+    // ---------- (end of flip books) ----------
 
     /** Layout's moved strokes, reused by the next layout where nothing about a word changed. */
     private val flowCache = FlowCache()
@@ -2204,7 +2668,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private fun showZoom() {
-        for (v in listOf(paper, docInk, penFrame, wordLayer, controlLayer)) {
+        for (v in listOf(paper, docInk, liveLayer, penFrame, wordLayer, controlLayer)) {
             v.pivotX = zoomX; v.pivotY = zoomY
             v.scaleX = zoomScale; v.scaleY = zoomScale
             v.translationX = zoomDx; v.translationY = zoomDy
@@ -2280,6 +2744,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             (if (drawInk != null) mapOf(Tags.INK to drawInk.toString()) else emptyMap()))
         val tagged = if (doodle) drawing(s) else s
         val next = HeldWords.next(composing, rewriting != null, doodle, prefs.holdWords)
+        // frames are open: it goes into the one that shows, whatever the pen was doing and whatever it lies on
+        if (frames != null) {
+            pending.add(drawing(s)); more.mapTo(pending) { drawing(it) }
+            drawPending(); settleTask.stop(); commitTask.start(700)
+            return
+        }
         // composing: everything waits, together, until it is all put in at once
         if (next == HeldWords.Next.COMPOSE) {
             pending.add(tagged); more.mapTo(pending) { drawing(it) }; drawPending(); commitTask.stop()
@@ -2878,6 +3348,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** One piece of writing joins the document. A drawn mark ([InkMark]) in it goes to the host first. */
     private fun commitNow(ink: List<InkStroke>) {
+        if (frames != null && inkFrame(ink)) return
         // lines added to a table being edited: kept with it, not written into the text
         if (tableEdit != null || tableAdding != null) {
             tableExtra.addAll(onSheet(ink))
@@ -3138,7 +3609,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun detailOf(ink: List<InkStroke>, pg: PagedResult?): Pair<DocBox, Detailing.Lying>? {
         if (!prefs.detailsJoin || chapter != null || practice != null || ink.any { it.id in ruled }) return null
         val on = chosenLayer()
-        val all = lying(pg).filter { (b, _) -> on == null || doc.layerOf(b.id) == on }
+        // one shown somewhere else than it was drawn, such as a clock's hand, has nothing under the pen where it lies
+        val all = lying(pg).filter { (b, l) -> (on == null || doc.layerOf(b.id) == on) && !movedAway(Flow.figureKey(l.fig.strokes)) }
         val to = Detailing.target(ink, all.map { it.second }, writtenXh()) ?: return null
         return all.first { it.second === to }
     }
@@ -3999,6 +4471,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // a gathered list's sentence keeps a line of its own; one that asks for something else looks again
         doc = doc.gathersApart()
         gathering.check(doc)
+        checkFrames()
         handler.removeCallbacks(saveTask); handler.postDelayed(saveTask, 1000)
         if (prefs.autoClean || cleaned == null) { cleanTask.start(300) }
     }
@@ -4020,7 +4493,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val back = undo.removeLastOrNull() ?: return false
         redo.addLast(doc)
         crossed(doc, back)
+        val was = doc
         doc = back
+        checkFrames(was)
         changed()
         display()
         return true
@@ -4035,7 +4510,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val on = redo.removeLastOrNull() ?: return false
         undo.addLast(doc)
         crossed(doc, on)
+        val was = doc
         doc = on
+        checkFrames(was)
         changed()
         display()
         return true
@@ -4051,7 +4528,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** What the pen draws in: your chosen drawing colour (or the theme's) for drawings, the theme's ink for writing. */
     fun penColour(m: Mode): Int =
-        if (m == Mode.DOODLE) prefs.drawInk?.let { HexColor.withAlpha(it, 0xff) } ?: Ui.theme.doodleInk else Ui.theme.ink
+        if (m == Mode.DOODLE || frames != null) prefs.drawInk?.let { HexColor.withAlpha(it, 0xff) } ?: Ui.theme.doodleInk else Ui.theme.ink
 
     // ======================================================================
     // cleanup and reading (background)
@@ -4314,9 +4791,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val words = items.filterIsInstance<DocWord>()
         // the ink itself, by paragraph, for [pasteInk] (in any of your documents)
         val ids = items.mapTo(HashSet()) { it.id }
-        val paras = doc.paragraphs.map { p -> p.items.filter { it.id in ids } }.filter { it.isNotEmpty() }
+        // what stands by itself (a drawing, words in a block) isn't in a paragraph: each goes in as one of its own
+        val apart = doc.boxes.map { b -> b.items.filter { it.id in ids } }.filter { it.isNotEmpty() }
+        val paras = doc.paragraphs.map { p -> p.items.filter { it.id in ids } }.filter { it.isNotEmpty() } + apart
         if (paras.isNotEmpty()) {
-            val starts = doc.paragraphs.firstOrNull { p -> p.items.any { it.id in ids } }?.items?.firstOrNull()?.id == paras.first().first().id
+            val starts = paras.size == apart.size || doc.paragraphs.firstOrNull { p -> p.items.any { it.id in ids } }?.items?.firstOrNull()?.id == paras.first().first().id
             inkClip = InkClip(paras, starts, words.size)
         }
         // and the text, for other apps: a line per paragraph, empty lines kept between them
@@ -4327,7 +4806,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             (if (k > 0) "\n".repeat(p.blank) else "") + said(p.items.filter { it.id in ids }.filterIsInstance<DocWord>())
         } + listOfNotNull(words.filter { it.id !in inParas }.takeIf { it.isNotEmpty() }?.let { said(it) })   // words in boxes
         val text = lines.filter { it.isNotBlank() || it.contains('\n') }.joinToString("\n")
-        if (words.none { it.text?.text != null }) return say(if (paras.isNotEmpty()) "Copied the ink (it hasn't been read, so no text)" else "Nothing to copy")
+        if (words.none { it.text?.text != null }) return say(if (paras.isNotEmpty() && words.isEmpty()) (if (items.size == 1) "Copied the drawing" else "Copied the drawings") else if (paras.isNotEmpty()) "Copied the ink (it hasn't been read, so no text)" else "Nothing to copy")
         activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Hone", text))
         say("Copied: $text")
     }
@@ -4495,6 +4974,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     fun rubStart(): Boolean {
         if (loading != null || rewriting != null || tableEdit != null || tableAdding != null) return false
+        if (frames != null) commitPending()
         // the last rub's change isn't laid out yet: it rubs on what is there now, and that is what shows
         if (laid?.doc !== doc) displayNow(null)
         val l = laid ?: return false
@@ -4511,7 +4991,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             is DocTable -> if (FlowResult.tableKey(item.id) !in untouchable) item.lines.mapTo(own) { it.id }
             is DocBox -> Unit
         }
-        rub = Rub(l.strokes.filter { it.id in own }, heldInk() + pending, letters, shownAcross, shownScroll)
+        rub = Rub(frameInk(l) ?: l.strokes.filter { it.id in own }, heldInk() + pending, letters, shownAcross, shownScroll)
+        liveLayer.invalidate()
         return true
     }
 
@@ -4549,7 +5030,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Shows what has gone since the last time. The page's own ink is painted again only there, off the screen thread: ask once a frame, not for each of the pen's samples. */
     fun rubShow() {
         val r = rub ?: return
-        if (r.page) docInk.setGone(HashMap(r.gone), r.cuts(rubRadius))
+        if (r.page) { val cut = r.cuts(rubRadius); docInk.setGone(HashMap(r.gone), cut); liveLayer.gone = HashMap(r.gone); liveLayer.cut = cut }
         if (r.canvas) canvas?.setStrokes(awaiting.filter { it.id !in r.gone } + r.waitsLeft() + extraOnScreen())
         r.page = false; r.canvas = false
     }
@@ -4569,7 +5050,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val joins = r.gone.keys.any { it in r.waiting }
         if (joins) commitPending() else if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
         wordLayer.selected = emptySet()
-        Perf.span("rub_out") { edit { doc = doc.rubbed(r.gone, docXf().toDouble(), cut) } }
+        Perf.span("rub_out") { frames.let { f -> edit { if (f != null) rubFrame(f, r.gone, cut) else doc = doc.rubbed(r.gone, docXf().toDouble(), cut) } } }
         // the page shows the rest of its own ink already, and goes on so until the change is laid out
         awaiting = awaiting.filter { it.id !in r.gone && it.id !in r.waiting } + if (joins) r.waitsLeft() else emptyList()
         awaitingUntil = Int.MAX_VALUE
@@ -4581,7 +5062,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (r.over.isEmpty()) return emptyMap()
         val cuts = r.cuts(rubRadius); val shown = r.ink.filter { it.id in cuts }.associateBy { it.id }
         val out = HashMap<Long, InkStroke?>()
-        for (f in doc.allFigures()) for (s in f.strokes) {
+        for (f in doc.allFigures()) for (s in f.strokes + f.live.flatMap { it.frames.flatten() }) {
             val at = shown[s.id] ?: continue
             val a = s.extent; val b = at.extent
             // from where it lies on the page to its own ink
@@ -4597,7 +5078,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun rubCancel() {
         val r = rub ?: return
         rub = null
-        docInk.setGone(emptyMap()); drawPending()
+        docInk.setGone(emptyMap()); liveLayer.gone = emptyMap(); liveLayer.cut = emptyMap(); drawPending()
         if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
         display()
     }
@@ -4623,7 +5104,28 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val l = laid
         if (l == null || l.doc !== doc || loading != null) { pours.clear(); return }
         if (l.flow.tables.values.any { t -> t.cellAt(at.x.toDouble(), at.y.toDouble()) != null }) { say("Fill is for drawings: a table's cells can't be filled yet."); return poured() }
-        val ink = l.strokes.filter { it.id in l.drawn && it.points.isNotEmpty() }
+        frames?.let { f -> return pourInto(l, FlipAt(f.id, f.part, f.at), at, tries, null) }
+        turnedAt(l, at)?.let { (of, own) -> return pourInto(l, of, own, tries) { pourPage(l, at, tries) } }
+        pourPage(l, at, tries)
+    }
+
+    /** Frame [n] of a drawing, or of a [part] of it. */
+    private class FlipAt(val id: Long, val part: String?, val n: Int)
+    /** The drawing that is shown at [at] (on the sheet) but was drawn elsewhere, and where in its ink as it was drawn that is. The front one. */
+    private fun turnedAt(l: Laid, at: android.graphics.PointF): Pair<FlipAt, android.graphics.PointF>? {
+        for (e in l.live.asReversed()) {
+            val s = e.live?.takeIf { movedAway(it.key) } ?: continue
+            val pose = poseOf(s); val back = android.graphics.Matrix(); if (!s.matrix(pose).invert(back)) continue
+            val p = floatArrayOf(at.x, at.y); back.mapPoints(p)
+            if (inkBox(s.ink(pose.frame))?.let { p[0] >= it.minX && p[0] <= it.maxX && p[1] >= it.minY && p[1] <= it.maxY } == true) return FlipAt(s.figure.id, s.live.part, pose.frame) to android.graphics.PointF(p[0], p[1])
+        }
+        return null
+    }
+
+    private fun pourPage(l: Laid, at: android.graphics.PointF, tries: Int) {
+        // a drawing that is shown elsewhere just now isn't there
+        val away = doc.liveFigures().filter { movedAway(Flow.figureKey(it.strokes)) }.flatMapTo(HashSet()) { f -> f.strokes.map { it.id } }
+        val ink = l.strokes.filter { it.id in l.drawn && it.id !in away && it.points.isNotEmpty() }
         val on = chosenLayer(); val usual = newBlockLayer(); val ink0 = prefs.drawInk; val pg = l.pages
         val lies = lying(pg)
         val dp = Ui.dp(activity, 1f)
@@ -4649,6 +5151,39 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 is FillInk.Got.Again -> edit { doc = doc.update(got.figure) { f -> (f as DocFigure).copy(strokes = f.strokes.map { s ->
                     if (s.id != got.stroke) s else s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }) } }
                 is FillInk.Got.Nothing -> got.why?.let { say(it) }
+                null -> say("That couldn't be filled.")
+            }
+            poured()
+        }
+    }
+
+    /** Fills in one frame of one drawing, at [at] of its ink as laid out; only its own lines close a shape off. [miss]: what else to try when they don't. */
+    private fun pourInto(l: Laid, of: FlipAt, at: android.graphics.PointF, tries: Int, miss: (() -> Unit)?) {
+        val fig = doc.find(of.id) as? DocFigure ?: return poured()
+        if (!doc.isEditable(of.id)) { if (miss != null) return miss(); say("That's on a locked layer. Unlock it to change it."); return poured() }
+        val n = of.n; val b = FlipBook(fig, of.part); val place = sheetPlace(fig); val own = b.ink(n).filter { it.points.isNotEmpty() }; val box = inkBox(own)
+        if (place == null || box == null) { if (miss != null) return miss(); say("Nothing is drawn in this frame yet."); return poured() }
+        if (frames != null) stopPlaying()
+        // the frame as a drawing by itself, lying where it was drawn
+        val alone = fig.copy(strokes = own, live = emptyList())
+        val lie = Detailing.Lying(alone, box.minX * place.k + place.dx, box.maxY * place.k + place.dy, place.k)
+        val seen = themed(own.map(place::of)); val byItself = doc.update(of.id) { alone }; val open = frames
+        val ink0 = prefs.drawInk; val colour = penColour(Mode.DOODLE); val dp = Ui.dp(activity, 1f); val gap = prefs.fillGapDp * dp
+        val view = maxOf(surface.width, surface.height).toFloat()
+        pouring = true
+        engine.run({ FillInk.find(byItself, seen, listOf(lie), at.x, at.y, 2 * view, dp, gap, null, null, HexColor.withAlpha(colour, 0xff)) }, urgent = true, name = "engine.fill") { r ->
+            pouring = false
+            if (doc !== l.doc && tries < 3 && doc.id == l.doc.id) return@run pour(tries + 1)
+            if (doc === l.doc && frames === open && (open == null || open.at == n)) when (val got = r.getOrNull()) {
+                is FillInk.Got.Shape -> {
+                    val s = Fills.stroke(got.rings, ink0, colour)
+                    Perf.input("filled", "pts" to s.points.size, "frame" to n)
+                    val i = if (got.into == null) own.size else got.at
+                    val mine = if (got.into == null) s.withPoints(s.points.map { p -> place.back(dev.voidfemme.hone.core.Vec(p.x.toDouble(), p.y.toDouble())).let { p.copy(x = it.x.toFloat(), y = it.y.toFloat()) } }) else Fills.into(lie, s, got.at).strokes[got.at]
+                    edit { doc = doc.redrawn(of.id, b.put(n, mine, own.getOrNull(i - 1)?.id), letterOnPage()) }
+                }
+                is FillInk.Got.Again -> edit { doc = doc.redrawn(of.id, b.repainted(n, got.stroke) { s -> s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }, letterOnPage()) }
+                is FillInk.Got.Nothing -> if (got.why != null) { if (miss != null) return@run miss(); say(got.why) }
                 null -> say("That couldn't be filled.")
             }
             poured()
@@ -4716,11 +5251,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The same for several, undone in one step. */
     fun colourFigures(figs: List<DocFigure>, c: Int?) = edit {
         for (fig in figs) doc = doc.update(fig.id) { f ->
-            val which = Fills.recoloured(f as DocFigure).mapTo(HashSet()) { it.id }
-            f.copy(strokes = f.strokes.map { st ->
-                if (st.id !in which) st
+            val lines = (f as DocFigure).strokes.any { !it.filled }
+            fun inked(st: InkStroke) = if (st.tags[Tags.KIND] == Tags.PICTURE || st.filled && lines) st
                 else st.withPoints(st.points, if (c == null) st.tags - Tags.INK else st.tags + (Tags.INK to c.toString()))
-            })
+            f.copy(strokes = f.strokes.map(::inked), live = f.live.map { l -> l.moved(::inked) { it } })
         }
     }
 
@@ -4792,7 +5326,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         pdfToSave = null
         val uri = chosen(r)
         if (d != null && uri != null) {
-            runCatching { activity.contentResolver.openOutputStream(uri)?.use { PaperFiles.writePdf(d, it, engine.store.imageFile("x").parentFile) } ?: error("no stream") }
+            runCatching { activity.contentResolver.openOutputStream(uri)?.use { PaperFiles.writePdf(d, it, engine.store.imageFile("x").parentFile, pdfPoses) } ?: error("no stream") }
                 .onSuccess { say("Saved the PDF") }.onFailure { say("Couldn't write the PDF") }
         }
     }
@@ -4854,7 +5388,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val (text, mime, ext) = when (how) {
             Export.MARKDOWN -> Triple(d.toMarkdown(html = true, frontMatter = true), "text/markdown", "md")
             Export.TEXT -> Triple(d.toPlainTextWithTags(), "text/plain", "txt")
-            Export.SVG -> Triple(d.toSvg(), "image/svg+xml", "svg")
+            Export.SVG -> Triple(d.toSvg(pose = posesNow()), "image/svg+xml", "svg")
         }
         val f = java.io.File(exportDir(), "${exportName(d)}.$ext")
         f.writeText(text)
@@ -4896,7 +5430,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun exportPdf() {
         val d = forExport()
         if (d.meta.page == null) return say("Only a document on paper can be a PDF")
-        pdfToSave = d
+        pdfToSave = d; pdfPoses = posesNow()
         val name = exportName(d)
         runCatching {
             savePdfFile.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
@@ -4904,7 +5438,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }.onFailure {
             // nowhere to choose: into the app's export folder
             val f = java.io.File(exportDir(), "$name.pdf")
-            runCatching { f.outputStream().use { PaperFiles.writePdf(d, it, engine.store.imageFile("x").parentFile) } }
+            runCatching { f.outputStream().use { PaperFiles.writePdf(d, it, engine.store.imageFile("x").parentFile, pdfPoses) } }
                 .onSuccess { say("Saved the PDF at ${f.path}") }.onFailure { say("Couldn't write the PDF") }
         }
     }
@@ -5700,7 +6234,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (id == doc.id) { if (loading == null) { setDetails(title, doc.meta.notes); save() }; return done() }
         DocIo.run({ DocIo.load(engine.store, id) }) { r ->
             r.getOrNull()?.let { d -> DocIo.save(engine.store, d.copy(meta = d.meta.copy(title = title.trim().ifEmpty { null }))) { e -> say("Couldn't save: ${e.message}") } } ?: say("Couldn't open that page: ${r.exceptionOrNull()?.message}")
-            done()
+            gathering.again(doc); done()
         }
     }
 
@@ -6163,6 +6697,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         redo.clear()
         elsewhere.clear()
         openGather = null
+        frames = null; framesLaid.clear(); stopPlaying()
         gathering.opened()
         if (loading == null) gathering.check(doc)
         caret = null
@@ -6183,7 +6718,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** [id] is taken away and kept for [KEPT_DAYS] days ([deletedDocs]). When it is the open one, you go back to where you came from, or to the opening document. */
     fun deleteDoc(id: String = doc.id) {
-        if (id != doc.id) { trail.removeAll { it.first == id }; DocIo.delete(engine.store, id); return stateChanged() }
+        if (id != doc.id) { trail.removeAll { it.first == id }; DocIo.delete(engine.store, id); gathering.again(doc); return stateChanged() }
         if (loading != null) return
         commitPending(); save()
         DocIo.delete(engine.store, id)
@@ -6199,7 +6734,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val now = System.currentTimeMillis()
         engine.store.discarded().map { g -> DeletedDoc(g.id, runCatching { engine.store.loadGone(g).title() }.getOrDefault("Untitled"), (KEPT_DAYS - (now - g.at) / 86_400_000L).toInt()) }
     }) { done(it.getOrDefault(emptyList())) }
-    fun restoreDoc(id: String, done: () -> Unit = {}) = DocIo.restore(engine.store, id, done)
+    fun restoreDoc(id: String, done: () -> Unit = {}) = DocIo.restore(engine.store, id) { gathering.again(doc); done() }
     fun forgetDoc(id: String, done: () -> Unit = {}) = DocIo.run({ engine.store.forgetDoc(id) }) { done() }
 
     /** Every document, its links, and where each lies on the map. New ones are given a place and keep it. */
@@ -6252,11 +6787,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** Redraws the document in the order (and roughly the rhythm) you wrote it, at triple speed. */
     fun toggleReplay() {
-        replay?.let { handler.removeCallbacks(it); replay = null; docInk.visibility = View.VISIBLE; display(); return }
+        replay?.let { handler.removeCallbacks(it); replay = null; docInk.visibility = View.VISIBLE; liveLayer.visibility = View.VISIBLE; display(); return }
         val dy = -scroll
         val strokes = laid?.strokes.orEmpty().filter { it.points.isNotEmpty() }.sortedBy { it.points.first().timeMs }
             .map { s -> s.withPoints(s.points.map { it.copy(x = it.x - across, y = it.y + dy) }) }
-        docInk.visibility = View.INVISIBLE
+        docInk.visibility = View.INVISIBLE; liveLayer.visibility = View.INVISIBLE
         if (strokes.isEmpty()) return
         val starts = LongArray(strokes.size)
         var clock = 0L
@@ -6281,7 +6816,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                     if (pts.isNotEmpty()) shown.add(s.withPoints(pts))
                 }
                 canvas?.setStrokes(themed(shown))
-                if (now < clock) handler.postDelayed(this, 16) else { replay = null; handler.postDelayed({ docInk.visibility = View.VISIBLE; display() }, 600) }
+                if (now < clock) handler.postDelayed(this, 16) else { replay = null; handler.postDelayed({ docInk.visibility = View.VISIBLE; liveLayer.visibility = View.VISIBLE; display() }, 600) }
             }
         }
         replay = r
@@ -6365,11 +6900,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The pen hovering over the window: the palm guard needs to know, wherever it hovers. Call it for every generic motion event. */
     fun hover(ev: android.view.MotionEvent) = surface.onHover(ev)
 
-    fun resumed() { Perf.resumed(); refreshLibrary() }
+    fun resumed() { Perf.resumed(); refreshLibrary(); ticker.awake = true; ticked() }
 
     fun paused() {
+        ticker.awake = false
         penFirst.flush()   // the pen's lift may never come
         commitPending()
+        stopPlaying()
         handler.removeCallbacks(saveTask)
         if (doc.id.isNotEmpty()) save()
         recordHistory()
@@ -6382,6 +6919,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     fun closed() {
         if (DocIo.open == doc.id) DocIo.open = null
+        ticker.awake = false
         penFirst.flush()
         engine.whenReady = null
         handler.removeCallbacksAndMessages(null)
@@ -6410,10 +6948,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             inkPath = { inkPath(it) }
             inkDistance = { k, x, y -> this@HonePage.inkDistance(k, x, y) }
             inkAt = { android.graphics.PointF(-across + (dragOffset?.first ?: 0f), -scroll + (dragOffset?.second ?: 0f)) }
-            onSelection = { if (selected.isNotEmpty()) putInWriting(); stateChanged() }
+            away = { movedAway(it) }
+            onSelection = { liveLayer.invalidate(); if (selected.isNotEmpty()) { putInWriting(); if (frames != null) closeFrames() }; stateChanged() }
             applyTheme(Ui.theme)
         }
         controlLayer = pageControls()
+        liveLayer = LiveLayer(activity, ::poseOf, ::framesThrough)
         docInk = DocInkView(activity).apply {
             imagesDir = engine.store.imageFile("x").parentFile
             onShown = { g -> if (awaiting.isNotEmpty() && g >= awaitingUntil) { awaiting = emptyList(); awaitingUntil = 0; drawPending() } }
@@ -6423,7 +6963,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             palmMm = prefs.palmMm
             // a hand on the apparatus: another finger landing on the page doesn't reach it
             holdFingers = { tools.any { it.inHand } || (::pivots.isInitialized && pivots.inHand) }
-            for (v in listOf(paper, docInk, penFrame, wordLayer, controlLayer)) addView(v, FrameLayout.LayoutParams(-1, -1))
+            for (v in listOf(paper, docInk, liveLayer, penFrame, wordLayer, controlLayer)) addView(v, FrameLayout.LayoutParams(-1, -1))
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> pins.follow() }
         }
         apparatus = apparatusLayer { host.storage() }
@@ -6441,6 +6981,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         private const val DISPLAY = "display"
         /** [putInOldest], after the pen's line. */
         private const val OLDEST = "oldest"
+        /** [ticked]: once is enough. */
+        private const val TICK = "tick"
         /** Copied ink: kept while the app runs, so it pastes into any of your documents. */
         private var inkClip: InkClip? = null
         /** A deleted document is kept this long. */

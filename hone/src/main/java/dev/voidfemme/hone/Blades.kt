@@ -24,7 +24,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private val machine = MachineKeys(page, tick, { askedNoMore() }, changed)
     private val gather = GatherKeys(page, changed)
     private fun link() = LinkKeys(page, page.selectedItems().mapTo(LinkedHashSet()) { it.id }) { blade.open(null); changed() }.views()
-    enum class Kind { WORDS, TODO, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, MACHINE, SHELF, LINES, CONTROL, GATHER, READ, KEPT, SEVERAL }
+    enum class Kind { WORDS, TODO, DRAWINGS, BOTH, CURSOR, CELL, REWRITE, WIDTH, SPEED, MACHINE, SHELF, LINES, CONTROL, GATHER, READ, KEPT, SEVERAL, FRAMES }
 
     /** Something is to be typed for the instrument: the calipers' width, or a pivot's speed. */
     private var asked: Kind? = null
@@ -55,6 +55,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.LINES -> page.endTableEdit()
             Kind.CONTROL -> page.selectedControl = null
             Kind.GATHER -> page.openGather = null
+            Kind.FRAMES -> page.closeFrames()
             Kind.READ, Kind.KEPT -> page.readKey = null
             Kind.CURSOR, Kind.CELL -> cursorAsked = false
             else -> page.selection = emptySet()
@@ -77,25 +78,28 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             page.rewriting != null -> Kind.REWRITE
             asked == Kind.WIDTH && page.caliperWidth().isEmpty() || (asked == Kind.SPEED || asked == Kind.MACHINE) && page.pivots.chain.pivots.none { it === pivot } || asked == Kind.MACHINE && pivot?.machine == null || asked == Kind.SHELF && !page.trials.shelfShown -> { askedNoMore(); null }
             asked != null -> asked
+            page.frames != null -> Kind.FRAMES
             page.tableEdit != null || page.tableAdding != null -> Kind.LINES
             page.selectedControl != null -> Kind.CONTROL
             page.openGather != null && page.selection.isEmpty() && page.gatherList() != null -> Kind.GATHER
             page.readKey != null -> if (page.readKept() != null) Kind.KEPT else Kind.READ
-            page.selection.isNotEmpty() -> { val w = words.isNotEmpty(); val f = figures.isNotEmpty(); if (w && page.gatherExample() != null) Kind.TODO else if (w && f) Kind.BOTH else if (w) Kind.WORDS else if (figures.size > 1) Kind.SEVERAL else if (f) Kind.DRAWINGS else null }
+            page.selection.isNotEmpty() -> { val w = words.isNotEmpty(); val f = figures.isNotEmpty(); if (w && page.gatherOffers().isNotEmpty()) Kind.TODO else if (w && f) Kind.BOTH else if (w) Kind.WORDS else if (figures.size > 1) Kind.SEVERAL else if (f) Kind.DRAWINGS else null }
             cursorAsked && page.cursor != null -> if (page.caretTable() != null) Kind.CELL else Kind.CURSOR
             else -> null
         }
         if (page.selection.isNotEmpty() || !page.hasCaret) cursorAsked = false
         if (kind == null) return blade.hide()
-        blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else if (kind == Kind.GATHER) page.openGather else if (kind == Kind.READ || kind == Kind.KEPT) page.readKey else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
+        if (kind == Kind.GATHER && gather.turned()) blade.hide()   // a list of another kind has other keys
+        blade.show(kind, if (kind == asked) pivot else if (kind == Kind.CONTROL) page.selectedControl else if (kind == Kind.GATHER) page.openGather else if (kind == Kind.FRAMES) page.frames else if (kind == Kind.READ || kind == Kind.KEPT) page.readKey else page.selection, above = kind in setOf(Kind.CURSOR, Kind.CELL, Kind.REWRITE, Kind.WIDTH, Kind.SPEED)) { when (kind) {
             Kind.WORDS, Kind.BOTH, Kind.TODO -> wordKeys()
             Kind.DRAWINGS -> drawingKeys()
-            Kind.SEVERAL -> listOf(joinKey()) + drawingKeys()
+            Kind.SEVERAL -> listOf(joinKey()) + drawingKeys().filter { it.word != "motion" }   // what moves is said for each by itself
             Kind.CURSOR -> cursorKeys()
             Kind.CELL -> listOf(BladeKey("table", part = tables::part)) + cursorKeys()
             Kind.LINES -> tables.lineKeys()
             Kind.CONTROL -> ControlKeys(page, changed).keys()
             Kind.GATHER -> gather.keys()
+            Kind.FRAMES -> FrameKeys(page, changed).keys()
             Kind.REWRITE -> rewriteKeys()
             Kind.READ, Kind.KEPT -> ReadKeys(page, changed).keys()
             Kind.WIDTH -> widthKeys()
@@ -113,6 +117,8 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             Kind.LINES -> (page.tableEdit?.let { page.candidateRect(it) } ?: page.tableAdding?.let { page.tableRect(it) })?.let { blade.at(it) }
             Kind.CONTROL -> page.selectedControl?.let { page.controlRect(it) }?.let { blade.at(it) }
             Kind.GATHER -> page.gatherList()?.let { l -> val keys = l.words.mapTo(HashSet()) { it.group.key }; page.shownWords.filter { it.key in keys }.map { it.box }.takeIf { it.isNotEmpty() }?.let { bs -> blade.at(RectF(bs[0]).apply { bs.forEach { union(it) } }) } }
+            // room beside the drawing for what its other frames reach
+            Kind.FRAMES -> page.framesRect()?.let { blade.at(it.apply { inset(0f, -Ui.dp(this@Blades.c, 48f)) }) }
             Kind.READ, Kind.KEPT -> page.read()?.let { r -> blade.at(readBox(page, r.locus).apply { if (r.key.endsWith("legs")) inset(0f, -Ui.dp(this@Blades.c, 64f)) }) }
             Kind.CURSOR, Kind.CELL -> (page.looseCaret()?.apply { top -= Ui.dp(this@Blades.c, 10f); bottom += Ui.dp(this@Blades.c, 24f) } ?: page.cursor)?.let { c -> blade.at(RectF(c).apply { inset(0f, -Ui.dp(this@Blades.c, 12f)) }) }
             Kind.SHELF -> page.shelfRect()?.let { blade.at(RectF(0f, it.top - page.surface.top, 1f, it.bottom - page.surface.top)) }
@@ -143,7 +149,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private fun cut() = key("cut") { page.copySelection(); page.deleteSelection() }
     private fun delete() = key("delete", "delete the selection") { page.deleteSelection() }
 
-    private fun wordKeys(): List<BladeKey> = (if (page.gatherExample() != null) listOf(BladeKey("gather", part = gather::make)) else emptyList()) + listOf(copy(), cut(), delete()) + text.shortMarks().map { v -> BladeKey("", view = { v }) } + listOf(
+    private fun wordKeys(): List<BladeKey> = (if (page.gatherOffers().isNotEmpty()) listOf(BladeKey("gather", part = gather::make)) else emptyList()) + listOf(copy(), cut(), delete()) + text.shortMarks().map { v -> BladeKey("", view = { v }) } + listOf(
         BladeKey("ink", part = { listOf(keysOf(text.inks())) }), BladeKey("mark", part = { listOf(keysOf(text.highlights())) }),
         BladeKey("link", part = ::link), BladeKey("word", part = ::word), BladeKey("more", part = ::more))
 
@@ -202,9 +208,16 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     private fun joinKey() = key("join", "join them") { page.joinDrawings(figures) }
     private fun drawingKeys(): List<BladeKey> = (if (page.settings.tries(Trial.INK)) listOf(key("make pivots", "make pivots that draw this") { if (!page.trials.machines.ofInk(page.selectedLines())) page.host.say("Select one line whose ends meet, such as a loop or an outline.") }) else emptyList()) + listOf(copy(), cut(), delete(),
         BladeKey("colour", part = ::colour), BladeKey("turn", part = ::turn), BladeKey("place", part = ::place), BladeKey("layer", part = ::layer), BladeKey("link", part = ::link),
+        BladeKey("motion", part = ::motion),
         BladeKey("more", part = { listOf(keysOf(size() + text.key("select all") { page.selectAll(); changed() }),
             keysOf(listOf(text.key("join into one", "join the drawings into one") { if (figures.size < 2) page.host.say("Select two or more drawings to join them.") else page.joinDrawings(figures); changed() },
                 text.key("split", "split into its drawings") { figures.singleOrNull()?.let { page.splitDrawing(it) } ?: page.host.say("Select one drawing to split it."); changed() }))) }))
+
+    /** What makes a drawing move: frames of its own that a flick plays, or something that it follows. */
+    private fun motion(): List<View> = listOfNotNull(
+        if (figures.size != 1 || figures[0].imageFile != null) null else keysOf(listOf(text.key("frames", "its frames") { figures.singleOrNull()?.let { page.openFrames(it) }; changed() })),
+        if (figures.size != 1 || figures[0].imageFile != null) null else Parts.note(c, "Draw it again and again, a little further each time. A flick plays it."),
+        FollowPart(page, { figures }, changed))
 
     private fun inkOf(f: DocFigure): Set<Int?> = dev.voidfemme.hone.core.Fills.recoloured(f).mapTo(HashSet()) { it.tags[Tags.INK]?.toIntOrNull() }
     /** The compass is out, for a colour that isn't among the keys. It stays out from one drawing to the next. */
