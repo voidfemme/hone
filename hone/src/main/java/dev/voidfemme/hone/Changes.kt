@@ -94,5 +94,7 @@ object Changes {
     ), listOf(
         "The gesture map, in settings under gestures: what every gesture does on a pivot and on the apparatus. Move a block to another gesture, and that is what it does from then on. The apparatus follows the pivot, unless you give it its own.",
         "New things a gesture can do: lock a pivot in place, copy it, show how long its arrow is, or make a whole chain larger or smaller.",
+        "Draw your own calculator: three new lessons under tools. Crosses and one line on the page, and the calipers add and multiply on them; then the pivots add arrows.",
+        "The calipers' red tips settle on the last arrow of a chain, too.",
     ))
 }

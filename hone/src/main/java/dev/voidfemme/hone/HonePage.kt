@@ -1429,13 +1429,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         private set
 
     /**
-     * Begins construction [id] (one of [Construction.all]) on the document that is open, or picks
+     * Begins construction [id] (one of [Construction.all] or [Construction.reckoning]) on the document that is open, or picks
      * it up where it was left if it was last done on this document. Begun fresh, what is already
      * drawn here is set aside: only new lines count. Ends when another document opens.
      */
     fun startChapter(id: String): Construction? {
         if (loading != null) return null
-        val lesson = Construction.all.firstOrNull { it.id == id } ?: return null
+        val lesson = (Construction.all + Construction.reckoning).firstOrNull { it.id == id } ?: return null
         practice = null
         chapter = Construction(this, prefs, lesson, doc.id)
         followChapter()

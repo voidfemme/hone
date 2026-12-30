@@ -83,6 +83,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Pivots: chained curves, gears with typed speeds, string ellipse | the instrument itself; tap a number to type its speed | `ToolsTest.aPivotsSpeedIsTyped` |
 | Practice lessons for the apparatus and pivots | tools, **lessons** | `ToolsTest.practiceWithTheInstruments` |
 | Euclid's constructions | tools, **lessons**; a card over the page's edge says each step | `ToolsTest.euclidsThreeEqualSides` |
+| Draw your own calculator: widths that add, a line that multiplies, arrows that add | tools, **lessons**; done with the calipers' red tips, crosses on the page and the pivots | `ReckoningTest` |
 | Euclid's words, fading in on the figure | beside the figure while a construction is on | `ToolsTest.euclidsThreeEqualSides` |
 | Settling and turning in steps, all on or all off | tools, **snapping** (one pull) | `ToolsTest.foldAwayAndSnapping` |
 | Settle calipers on lines and edges: how near | tools, width | `ToolsTest.aWidthIsTyped` |

@@ -22,6 +22,8 @@ class Marks(private val page: HonePage) {
 
     /** Where they are now, the instruments' dp. */
     fun places(): List<Vec2> = shown.mapNotNull { m -> page.markPlace(m)?.let { page.onTools(it) } }
+    /** Those that are not in [aside]. */
+    fun places(aside: Set<Long>): List<Vec2> = shown.filter { it.id !in aside }.mapNotNull { m -> page.markPlace(m)?.let { page.onTools(it) } }
     /** Where something carried to [p] settles, or null. */
     fun near(p: Vec2): Vec2? = if (!page.snapping || shown.isEmpty()) null else PageMarks.near(places(), p)
 

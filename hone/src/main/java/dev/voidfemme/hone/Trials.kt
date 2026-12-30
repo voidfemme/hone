@@ -163,8 +163,8 @@ class Trials(private val page: HonePage) {
         if (strong && prefs.haptics) page.apparatus.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
-    /** The pivots' dots, and the tips that nothing holds. */
-    private fun pivotPlaces(): List<Vec2> = chain.pivots.filter { it.guest == null }.flatMap { p -> if (p.folded || chain.linked(p) || p.parent != null) listOf(p.centre.value) else listOf(p.centre.value, chain.tip(p)) }
+    /** The pivots' dots, and their arrows' tips, a chain's last one too. */
+    private fun pivotPlaces(): List<Vec2> = chain.pivots.filter { it.guest == null }.flatMap { p -> if (p.folded) listOf(p.centre.value) else listOf(p.centre.value, chain.tip(p)) }
 
     /** Every circle a reach can match: the pivots' own, and the apparatus's while it shows one. */
     private fun circles(): List<ReachMatch.Circle> {

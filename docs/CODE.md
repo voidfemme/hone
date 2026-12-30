@@ -59,6 +59,7 @@ Beside `HonePage`:
 - `Practice`: collecting samples. Lines to copy, the letter-by-letter check, moving boundaries, keeping them, your return marks.
 - `Engine` (`page.library`): the letter and word collections. `libraryStats`, `templates`, `samplesOf`, `removeSample`, `mergeSamples`, `relabelSamples`, `wordStats`, `wordSamplesOf`, `rebuildLibrary`; `findOrigin` and `saveTrim` for a sample in the word it came from; `lookAlikes` and `setLookAlike` (`Practice.LOOK_ALIKES` has ones to offer); `dictionaryState` and `setDictionaryWord` for the word list. These block: call them inside `Engine.run`, which works off the screen thread and hands the result back on it.
 - `Influence` in `core/Analysis.kt`: where samples of a letter disagree, for the heat map.
+- `Reckoning` (core, `tutorial`): the calculator you draw yourself, as chapters whose goals read the marks on the page (`Drawing.marks`). `Construction` follows them too (`Construction.reckoning`), and says which experiments they need (`missing`). `ReckoningTest` does each step by touch
 - `Construction`: one chapter out of Euclid, followed on the open document, with `passages`: Euclid's words, tied to the figure as it is drawn. `Construction.all` lists them. `ConstructionTest` plays each one by touch.
 - `AnalysisView`: draws the analysis of ink. `Measuring` lets the calipers read it.
 - `ShapeReader`: Google's gesture, shape and emoji models, only for testing the recogniser.

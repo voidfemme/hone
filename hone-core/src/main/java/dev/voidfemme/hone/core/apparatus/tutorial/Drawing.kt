@@ -17,7 +17,10 @@ import kotlin.math.sqrt
  *
  * Coordinates are the ones the lines came in; [moved] turns page pixels into workspace units.
  */
-class Drawing(val circles: List<Circle>, val lines: List<Line>, val count: Int) {
+class Drawing(val circles: List<Circle>, val lines: List<Line>, val count: Int, /** The places marked with the calipers' red tips, where the host reads them. */ val marks: List<Vec2> = emptyList()) {
+    /** With [at] marked on it: each counts as something drawn. */
+    fun marked(at: List<Vec2>) = if (at.isEmpty()) this else Drawing(circles, lines, count + at.size, at)
+
 
     /** A circle, or as much of one as was drawn: [turn] is how far round the ink goes, 0 to 1. */
     class Circle(val c: Vec2, val r: Float, val turn: Float) {
