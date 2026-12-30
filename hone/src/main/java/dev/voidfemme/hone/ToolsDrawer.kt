@@ -32,7 +32,7 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
         val out = arrayListOf(head("Euclid"), Parts.note(c, "Constructions from the Elements, done with the apparatus on this page. His words come as you draw."))
         for (l in Construction.all) {
             val was = page.settings.chapter(l.id)?.split('|')?.takeIf { it.size == 3 && it[0] == page.document.id }
-            out.add(LessonRow(c, l, was?.get(1)?.split(',')?.count { it.isNotEmpty() } ?: 0) { if (page.startChapter(l.id) != null) drawer().close() else page.host.say("The page is still opening.") })
+            out.add(LessonRow(c, l, was?.get(1)?.split(',')?.count { it.isNotEmpty() } ?: 0) { if (page.startChapter(l.id) != null) drawer().close() else page.host.end("The page is still opening.") })
         }
         out.add(head("the instruments")); out.add(Parts.note(c, "Short lessons with the apparatus and the pivots."))
         for (l in LessonRun.all) out.add(LessonRow(c, l, LessonRun.done(page.settings, l)) { page.startPractice(l.id); drawer().close() })
@@ -40,7 +40,7 @@ class ToolsDrawer(private val page: HonePage, private val drawer: () -> Drawer, 
     }
 
     private fun width(): List<View> {
-        fun set(v: String): String? = if (page.setCaliperWidth(v)) { changed(); null } else "A width is a number, with px, mm, cm or in after it.".also { page.host.say(it) }
+        fun set(v: String): String? = if (page.setCaliperWidth(v)) { changed(); null } else "a number, such as 5 cm".also { page.host.say("A width is a number, with px, mm, cm or in after it.") }
         return listOf(head("calipers"),
             Parts.column(c, Parts.words(c, "width".shown()), Parts.note(c, "From tip to tip, such as 5 cm. Typing one opens them."), FieldRow(c, "calipers' width", { page.caliperWidth() }, ::set)),
             Parts.column(c, Parts.words(c, "a plain number is in".shown()), Parts.keys(c, LengthUnit.entries.map { u -> val n = u.label; key(n, "read in $n", { page.caliperUnit == u }) { page.caliperUnit = u } })),

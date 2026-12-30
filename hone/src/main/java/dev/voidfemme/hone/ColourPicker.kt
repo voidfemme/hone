@@ -46,7 +46,7 @@ class ColourRow(private val page: HonePage, name: String, private val get: () ->
     private var picker: ColourPicker? = null
     /** The colour the compass holds, which is ahead of what is set while a finger is on it. */
     private val key = ColourKey(context, name, "pick $name colour", { picker?.now ?: get() }, { picker != null }) { open(picker == null) }
-    private val field = ColourField(context, name, { picker?.now ?: get() }) { set(it); picker?.follow() }
+    private val field = ColourField(page, name, { picker?.now ?: get() }) { set(it); picker?.follow() }
 
     init {
         orientation = VERTICAL
@@ -76,8 +76,8 @@ class ColourRow(private val page: HonePage, name: String, private val get: () ->
 
 /** A colour's figures, to type. */
 @SuppressLint("ViewConstructor")
-class ColourField(context: Context, name: String, get: () -> Int, set: (Int) -> Unit) :
-    FieldRow(context, "$name colour", { HexColor.format(get()) }, { v -> HexColor.parse(v)?.let { set(it); null } ?: "a colour" })
+class ColourField(page: HonePage, name: String, get: () -> Int, set: (Int) -> Unit) :
+    FieldRow(page.activity, "$name colour", { HexColor.format(get()) }, { v -> HexColor.parse(v)?.let { set(it); null } ?: "a colour, like #3d7bd9".also { page.host.say("$name wants $it") } })
 
 /**
  * The colour compass: the disc with its hand (which colour, and how light), how strong it is, how

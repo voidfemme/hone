@@ -77,7 +77,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
             Parts.heading(c, "tags"), tags,
             Parts.note(c, "Type a new one"), FieldRow(c, "a new tag", { "" }, { v -> page.addTags(v); changed(); null }),
             Parts.note(c, "Or write it with the pen"), pad.tall(104f),
-            Parts.keys(c, listOf(key("add it", "add the written tag") { if (pad.strokes.isEmpty()) page.host.say("Write a tag first.") else { page.writeTags(pad.strokes); pad.clear(); changed() } },
+            Parts.keys(c, listOf(key("add it", "add the written tag") { if (pad.strokes.isEmpty()) page.host.needs(Spot.of(pad), "Write a tag first.") else { page.writeTags(pad.strokes); pad.clear(); changed() } },
                 key("clear", "clear the written tag") { pad.clear() })),
             Parts.heading(c, "notes"), Parts.note(c, "About the page. They are not on it."), LongField(c, "notes about the page", { meta().notes }) { v -> page.setDetails(meta().title, v); changed() })
     }
@@ -97,7 +97,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
         }
         load()
         return listOf(Parts.heading(c, "history"), Parts.note(c, "A copy is kept each day the page changes, and before one is put back."),
-            Parts.keys(c, listOf(key("keep a copy now") { page.saveCheckpoint { kept -> page.host.say(if (kept) "Kept." else "There is nothing to keep yet."); load() } })), list,
+            Parts.keys(c, listOf(key("keep a copy now") { page.saveCheckpoint { kept -> if (kept) page.host.say("Kept.") else page.host.end("There is nothing to keep yet."); load() } })), list,
             Parts.heading(c, "care"),
             Parts.keys(c, listOf(key("replay the writing") { shut(); page.toggleReplay() }, key("tidy stray marks") { page.tidyMarks(); changed() })),
             Parts.note(c, "Hold this to see your ink as you wrote it"), HoldKey(c, "as written", "hold: as written") { page.peek(it) })
@@ -122,7 +122,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
             addView(Keeps(name)); addView(Keeps(size))
             addView(Parts.keys(c, listOf(key("keep this size", "keep this paper size") {
                 val mm = PageSizes.size(size.text.toString()); val n = name.text.toString().trim()
-                if (mm == null || n.isEmpty()) page.host.say("It needs a name and a size, like 200 x 250 mm.") else { page.addPaperSize(n, mm.first, mm.second); drawer().remake() }
+                if (mm == null || n.isEmpty()) page.host.needs(Spot.of(if (n.isEmpty()) name else size), "It needs a name and a size, like 200 x 250 mm.") else { page.addPaperSize(n, mm.first, mm.second); drawer().remake() }
             })))
         })
         out.add(Parts.heading(c, "zoom")); out.add(Parts.note(c, "Two fingers apart or together. Nothing on the page changes."))
@@ -151,7 +151,7 @@ class PageDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
         return listOf(Parts.heading(c, "export"), row("markdown", "words, headings, lists and links, for notes and websites", HonePage.Export.MARKDOWN),
             row("plain text", "the words alone", HonePage.Export.TEXT), row("svg", "your handwriting, as a drawing", HonePage.Export.SVG),
             Parts.column(c, Parts.words(c, "pdf"), Parts.words(c, if (page.document.meta.page == null) "for printing. The page has to be on paper first: choose a size under paper." else "for printing, at the paper's own size", 13f, quiet = true),
-                Parts.keys(c, listOf(key("save", "save as pdf") { if (page.document.meta.page == null) page.host.say("Choose a paper size first, under paper.") else { page.exportPdf(); shut() } }))))
+                Parts.keys(c, listOf(key("save", "save as pdf") { if (page.document.meta.page == null) page.host.needs(Spot.PAPER, "Choose a paper size first, under paper.") else { page.exportPdf(); shut() } }))))
     }
 }
 

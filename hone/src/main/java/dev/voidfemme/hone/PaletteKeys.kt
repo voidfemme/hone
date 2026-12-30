@@ -51,7 +51,7 @@ class KeptColours(private val page: HonePage, private val now: () -> Int, privat
     private val byHone = Parts.words(context, "named by Hone, until you type your own", 13f, quiet = true)
     private val keep = WordKey(context, "keep", "keep the colour", { mine() != null }) {
         name.clearFocus(); val had = palettes.current
-        if (mine() == null) put(palettes.keep(colour, own())) else page.host.say("It is in ${had?.name} already.")
+        if (mine() == null) put(palettes.keep(colour, own())) else page.host.end("It is in ${had?.name} already.")
     }
     private val rest = LinearLayout(context).apply { orientation = VERTICAL }
 
@@ -138,7 +138,7 @@ class PaletteList(private val page: HonePage, private val changed: () -> Unit) :
             WordKey(context, "add a colour") { put(picking = palettes.all[i].colours.size) { it.another(i, page.penColour(HonePage.Mode.DOODLE)) } },
             WordKey(context, "from this page", "add the colours on this page") {
                 val had = palettes.all[i].colours.size; put { it.addTo(i, page.coloursUsed(24)) }
-                if (palettes.all[i].colours.size == had) page.host.say("Nothing on this page that isn't here already.")
+                if (palettes.all[i].colours.size == had) page.host.end("Nothing on this page that isn't here already.")
             },
             Sure(context, "delete palette", "delete the palette") { put(-1) { it.remove(i) } })))
     }

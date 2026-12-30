@@ -299,6 +299,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("soundVolume", 40)
         set(v) = sp.edit().putInt("soundVolume", v.coerceIn(0, 100)).apply()
 
+    /** What can't be done is shown where it was asked for, not only said ([Refusals]). */
+    var showsRefusals: Boolean
+        get() = sp.getBoolean("showsRefusals", true)
+        set(v) = sp.edit().putBoolean("showsRefusals", v).apply()
+
     /** The apparatus and the pivots vibrate too. */
     var haptics: Boolean
         get() = sp.getBoolean("haptics", true)

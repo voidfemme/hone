@@ -27,6 +27,8 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     var made = false
         set(v) { if (v != field) { field = v; shelf.visibility = if (v) VISIBLE else GONE; requestLayout() } }
     val strip = Strip(context)
+    /** Shows what can't be done, over all of it. */
+    lateinit var refusals: Refusals
     private lateinit var places: PlacesRow
     private val keys = ArrayList<Key>()
     /** The keys' places, two to a row; null is a place with nothing in it. */
@@ -58,7 +60,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     init { setWillNotDraw(false); clipChildren = false }
 
     /** Puts everything on, back to front. */
-    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View, guide: Guide, words: FigureWords, lows: List<Low>, cursor: View, places: PlacesRow) {
+    fun assemble(rail: List<Key?>, names: List<NameKey?>, drawer: Drawer, blade: Blade, typist: View, guide: Guide, words: FigureWords, lows: List<Low>, cursor: View, places: PlacesRow, refusals: Refusals) {
         this.places = places
         this.cursor = cursor; this.blade = blade; this.typist = typist; this.guide = guide; this.words = words; this.lows = lows
         addView(typist)
@@ -72,6 +74,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         addView(blade)
         this.drawer = drawer; addView(drawer)
         addView(cursor)   // the cursor of whichever text field is typed in, over them all
+        this.refusals = refusals; addView(refusals)
     }
 
     fun setInsets(l: Int, t: Int, r: Int, b: Int) {
@@ -86,7 +89,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
     private val stripHeight get() = maxOf(px(32f), insetB)
 
     /** Over the page, the apparatus and the pivots alike, so this is where it is known what the pen is doing. */
-    override fun dispatchTouchEvent(e: MotionEvent): Boolean { page.penSees(e); return super.dispatchTouchEvent(e).also { page.penSaw(e) } }
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean { if (e.actionMasked == MotionEvent.ACTION_DOWN) refusals.touched(); page.penSees(e); return super.dispatchTouchEvent(e).also { page.penSaw(e) } }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
@@ -138,7 +141,7 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         put(blade, pageL + rule, top, pageR - rule, low); put(typist, pageL + rule, top, pageL + rule + 1, top + 1)
         put(guide, pageL + rule, top, pageR - rule, low); for (x in lows) { x.covered = drawer.covered; put(x, pageL + rule, top, pageR - rule, low) }
         put(words, 0, 0, w, h)
-        put(page.pivots, 0, 0, w, h); put(page.second, 0, 0, w, h); put(page.apparatus, 0, 0, w, h); put(cursor, 0, 0, w, h)
+        put(page.pivots, 0, 0, w, h); put(page.second, 0, 0, w, h); put(page.apparatus, 0, 0, w, h); put(cursor, 0, 0, w, h); put(refusals, 0, 0, w, h)
     }
 
     override fun onDraw(c: Canvas) {
@@ -194,10 +197,11 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
             title.setTextColor(Ui.theme.labels); said.setTextColor(Ui.theme.text)
         }
 
-        fun say(s: String) {
+        /** [long]: it matters more than most, and stays. */
+        fun say(s: String, long: Boolean = false) {
             removeCallbacks(quiet)
             said.text = s
-            if (s.isNotEmpty()) postDelayed(quiet, 5000)
+            if (s.isNotEmpty()) postDelayed(quiet, if (long) 15000 else 5000)
         }
 
         override fun onMeasure(w: Int, h: Int) {

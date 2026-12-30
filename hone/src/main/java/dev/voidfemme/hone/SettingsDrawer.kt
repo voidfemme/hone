@@ -35,7 +35,7 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
             WordKey(c, "night", "night colours", { Ui.theme.dark }) { page.setNight(true); changed() }))),
         setting("hold-page", "hold the page still"), setting("glide", "words glide into place"),
         setting("letter-size", "text size"),
-        Parts.heading(c, "sound and touch"), setting("sound-volume", "sound"), setting("vibration", "vibration"),
+        Parts.heading(c, "sound and touch"), setting("sound-volume", "sound"), setting("vibration", "vibration"), setting("show-refusals", "show what went wrong"),
         Parts.note(c, "Text size, and whether things move, follow Android's own settings."),
     )
 
@@ -77,7 +77,7 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
         Parts.heading(c, "speed"), setting("timing-log", "keep a timing log"),
         Parts.keys(c, listOf(
             WordKey(c, "mark as slow", "mark this moment as slow") {
-                if (on("timing-log")) { page.markSlow(); page.host.say("Marked in the timing log.") } else page.host.say("The timing log is off, so there is nothing to mark.") },
+                if (on("timing-log")) { page.markSlow(); page.host.say("Marked in the timing log.") } else page.host.needs(Spot.named("keep a timing log"), "The timing log is off, so there is nothing to mark.") },
             Sure(c, "delete logs", "delete the timing logs") { page.clearTimingLogs(); page.host.say("The timing logs are deleted.") })),
         Parts.heading(c, "the recogniser"), Parts.note(c, "Google's other models, for gestures, shapes, drawings and emoji. Nothing else in Hone uses them."),
         Parts.keys(c, listOf(WordKey(c, "try it", "try the recogniser on a drawing") { trying() })),

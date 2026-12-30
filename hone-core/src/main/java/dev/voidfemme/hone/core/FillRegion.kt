@@ -24,9 +24,27 @@ class FillRegion(
     enum class No { OPEN, PICTURE, SMALL }
 
     /** What was found. [on]: the strokes seen in it, which it covers; [by]: those seen round it. In order. */
-    inner class Found internal constructor(private val inside: BooleanArray, val on: List<Int>, val by: List<Int>, private val share: Double) {
+    inner class Found internal constructor(private val inside: BooleanArray, private val free: BooleanArray, val on: List<Int>, val by: List<Int>, private val share: Double) {
         /** The one stroke it is all of, as far as that is seen: filling it again is giving that stroke another colour. */
         val whole: Int? get() = on.singleOrNull()?.takeIf { share >= ALL }
+
+        /** The widest place it was held shut though no line does: its left, top, right and bottom in pixels. Null when lines hold it all round. */
+        fun gap(): FloatArray? {
+            val been = BooleanArray(inside.size); var best: IntArray? = null; var most = 0; val line = IntList()
+            for (i in inside.indices) if (!been[i] && open(i)) {
+                line.clear(); line.add(i); been[i] = true; var k = 0
+                val b = intArrayOf(i % w, i / w, i % w, i / w)
+                while (k < line.size) {
+                    val j = line[k++]; val x = j % w; val y = j / w
+                    b[0] = minOf(b[0], x); b[1] = minOf(b[1], y); b[2] = maxOf(b[2], x); b[3] = maxOf(b[3], y)
+                    near(j, true) { if (!been[it] && open(it)) { been[it] = true; line.add(it) } }
+                }
+                if (line.size > most) { most = line.size; best = b }
+            }
+            return best?.let { floatArrayOf(it[0].toFloat(), it[1].toFloat(), it[2] + 1f, it[3] + 1f) }
+        }
+        /** On the picture's own edge it is open too: nothing drawn is further out. */
+        private fun open(i: Int) = inside[i] && (i % w == 0 || i % w == w - 1 || i < w || i >= w * (h - 1) || around(i) { free[it] && !inside[it] })
 
         /**
          * Its edges, in pixels. It goes in the pile before stroke [under]: there it reaches in under the
@@ -89,7 +107,7 @@ class FillRegion(
         if (size < 9) { no = No.SMALL; return null }
         val ons = (1..marks.size).filter { on[it] }.map { it - 1 }
         val share = if (ons.size == 1) size.toDouble() / seen.count { it == ons[0] + 1 } else 0.0
-        return Found(inside, ons, (1..marks.size).filter { by[it] }.map { it - 1 }, share)
+        return Found(inside, free, ons, (1..marks.size).filter { by[it] }.map { it - 1 }, share)
     }
 
     /** [from], or when that is on a line that isn't part of a patch of lines, the nearest place that is off it. */

@@ -74,6 +74,15 @@ class Feel(context: Context, private val view: View) {
         }
     }
 
+    /** Something was refused, or (HERE) this is where to go instead. */
+    fun refused(s: Refusals.Sound) {
+        if (haptics) view.performHapticFeedback(when (s) {
+            Refusals.Sound.STOP, Refusals.Sound.HERE -> HapticFeedbackConstants.CLOCK_TICK
+            else -> HapticFeedbackConstants.REJECT
+        })
+        play(s.file, REFUSED)
+    }
+
     private fun feel(k: CueKind) {
         if (!haptics) return
         val how = when (k) {
@@ -152,9 +161,11 @@ class Feel(context: Context, private val view: View) {
 
     private companion object {
         val OCTAVES = listOf("low", "high", "top")
-        val NAMES = listOf("connect", "part", "wall-on", "wall-off", "fold", "unfold", "taut", "loose", "lift", "set-down", "cursor") +
+        val NAMES = listOf("connect", "part", "wall-on", "wall-off", "fold", "unfold", "taut", "loose", "lift", "set-down", "cursor") + Refusals.Sound.entries.map { it.file } +
             listOf("note", "tick", "hum").flatMap { k -> OCTAVES.map { "$k-$it" } }
         const val CHORD = 0.6f
+        /** A refusal is quieter than anything that worked. */
+        const val REFUSED = 0.7f
         const val HUM = 0.5f
     }
 }

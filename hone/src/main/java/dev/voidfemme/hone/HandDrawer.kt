@@ -134,7 +134,7 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
         gen += 1; val g = gen; val heat = page.get("letters-heat-map") == "on"
         engine.run({ val l = list(); val n = name?.takeIf { n -> l.any { it.first == n } } ?: l.firstOrNull()?.first; Triple(l, n, n?.let { groups(it, heat) }.orEmpty()) }) { r ->
             if (g != gen) return@run
-            val (l, n, gs) = r.getOrNull() ?: return@run page.host.say("Couldn't read the $what collected.")
+            val (l, n, gs) = r.getOrNull() ?: return@run page.host.failed("Couldn't read the $what collected.")
             all = l; name = n; picked.clear(); fill(gs)
         }
     }
@@ -167,7 +167,7 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
         into.addView(Parts.words(context, "${these.size} picked", 13f, quiet = true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
         into.addView(Parts.keys(context, listOf(WordKey(context, "delete", "delete what is picked") { gone = these; change({ delete(these) }) },
             WordKey(context, "move", "move what is picked") { more.removeAllViews(); more.addView(Parts.note(context, "It is really")); more.addView(FieldRow(context, "really is", { name.orEmpty() }, { v ->
-                if (v.isNotBlank() && v != name) { var n = 0; engine.run({ n = move(these, v.trim()) }) { if (n > 0) name = v.trim(); page.host.say(if (n > 0) "Moved $n." else "Those can't go there."); load() } }; null })) }) + extra(these, more)))
+                if (v.isNotBlank() && v != name) { var n = 0; engine.run({ n = move(these, v.trim()) }) { if (n > 0) name = v.trim(); if (n > 0) page.host.say("Moved $n.") else page.host.wrong("Those can't go there."); load() } }; null })) }) + extra(these, more)))
         into.addView(more)
     }
 }
@@ -191,8 +191,8 @@ class LetterBrowser(page: HonePage, private val shut: () -> Unit) : Browser<Lett
     override fun move(these: List<LetterSample>, to: String) = engine.relabelSamples(these, to)
 
     override fun extra(these: List<LetterSample>, into: LinearLayout): List<View> = listOf(
-        WordKey(context, "merge", "merge what is picked into one") { if (these.size < 2) page.host.say("Pick two or more to merge them.") else change({ engine.mergeSamples(these) }) },
-        WordKey(context, "its word", "the word it came from") { if (these.size != 1) page.host.say("Pick one to see its word.") else origin(these[0], into) })
+        WordKey(context, "merge", "merge what is picked into one") { if (these.size < 2) page.host.wrong("Pick two or more to merge them.") else change({ engine.mergeSamples(these) }) },
+        WordKey(context, "its word", "the word it came from") { if (these.size != 1) page.host.wrong("Pick one to see its word.") else origin(these[0], into) })
 
     /** The word a sample was cut from, with its letter's two ends to move. */
     private fun origin(s: LetterSample, into: LinearLayout) = engine.run({ engine.findOrigin(s) }) { r ->
@@ -203,7 +203,7 @@ class LetterBrowser(page: HonePage, private val shut: () -> Unit) : Browser<Lett
             if (i == 0) from = at.coerceIn(0, to - 2) else to = at.coerceIn(from + 2, o.ink.size) }
         into.addView(Parts.note(context, "${s.char} ${o.where}. ${o.how} Drag a dot to where the letter begins or ends."))
         into.addView(ink, LayoutParams(-1, Parts.px(context, 168f)))
-        into.addView(Parts.keys(context, listOfNotNull(WordKey(context, "keep these ends") { var ok = false; engine.run({ ok = engine.saveTrim(o, from, to) != null }) { page.host.say(if (ok) "Cut again." else "That is too little ink."); load() } },
+        into.addView(Parts.keys(context, listOfNotNull(WordKey(context, "keep these ends") { var ok = false; engine.run({ ok = engine.saveTrim(o, from, to) != null }) { if (ok) page.host.say("Cut again.") else page.host.wrong("That is too little ink."); load() } },
             o.docId?.let { id -> WordKey(context, "open its page", "open the page with its word") { page.openAt(id, o.wordId); shut() } })))
     }
 }
@@ -238,7 +238,7 @@ private class Alike(private val page: HonePage) : LinearLayout(page.activity) {
         val pairs = Practice.LOOK_ALIKES.map { (a, b) -> if (a < b) a to b else b to a }.let { u -> u + on.filter { it !in u } }
         addView(Parts.keys(context, pairs.map { (a, b) -> WordKey(context, "$a = $b", "written alike: $a and $b", { (a to b) in on }) { set(a, b, (a to b) !in on) }.exactly() }))
         addView(Parts.note(context, "Or two letters of your own, side by side"))
-        addView(FieldRow(context, "two letters written alike", { "" }, { v -> val t = v.filter { !it.isWhitespace() && it != '=' }; if (t.length == 2 && t[0] != t[1]) set(t[0].toString(), t[1].toString(), true) else if (t.isNotEmpty()) page.host.say("Type just two different letters."); null }))
+        addView(FieldRow(context, "two letters written alike", { "" }, { v -> val t = v.filter { !it.isWhitespace() && it != '=' }; if (t.length == 2 && t[0] != t[1]) set(t[0].toString(), t[1].toString(), true) else if (t.isNotEmpty()) return@FieldRow "two different letters".also { page.host.say("Type just two different letters.") }; null }))
     }
     private fun set(a: String, b: String, on: Boolean): Unit = page.library.run({ page.library.setLookAlike(a, b, on) }) { load() }
 }
@@ -346,14 +346,14 @@ class PracticeCard(context: Context, private val page: HonePage, changed: () -> 
     }
 
     private fun mark() {
-        val ink = pad?.strokes.orEmpty(); if (ink.isEmpty()) return page.host.say("Draw the mark first.")
+        val ink = pad?.strokes.orEmpty(); if (ink.isEmpty()) return page.host.needs(pad?.let(Spot::of), "Draw the mark first.")
         practice.checkReturn(ink, Ui.dp(context, 40f).toDouble()) { known, _ -> practice.keepReturn(ink) { n -> page.host.say((if (known) "Known already, and kept. " else "Learned. ") + "$n of yours."); if (isOpen) again() } }
     }
 
     private fun look(): Unit {
-        val ink = pad?.strokes.orEmpty(); if (ink.isEmpty()) { page.host.say("Copy the line first."); return }
+        val ink = pad?.strokes.orEmpty(); if (ink.isEmpty()) { page.host.needs(pad?.let(Spot::of), "Copy the line first."); return }
         bar(Parts.words(context, "finding the letters…", quiet = true).apply { minHeight = Parts.px(context, 48f); gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(Parts.px(context, 12f), 0, 0, 0) }, key("stop") { again() })
-        practice.check(ink, text) { ok -> if (isOpen) { if (ok && practice.words.isNotEmpty()) show() else { page.host.say("The letters couldn't be found. Writing it larger helps."); again() } } }
+        practice.check(ink, text) { ok -> if (isOpen) { if (ok && practice.words.isNotEmpty()) show() else { page.host.wrong("The letters couldn't be found. Writing it larger helps."); again() } } }
     }
 
     private fun show(): Unit {
@@ -364,7 +364,7 @@ class PracticeCard(context: Context, private val page: HonePage, changed: () -> 
             row.addView(v, LinearLayout.LayoutParams((Ui.dp(context, 152f) * v.widthFor + Ui.dp(context, 56f)).toInt().coerceIn(Parts.px(context, 120f), Parts.px(context, 640f)), Parts.px(context, 208f)))
         }
         room?.addView(android.widget.HorizontalScrollView(context).apply { addView(row) })
-        bar(key("keep them", "keep these letters") { practice.accept { n -> if (n == null) page.host.say("Those couldn't be kept.") else { page.host.say("Kept $n samples."); index++; if (isOpen) ask() } } },
+        bar(key("keep them", "keep these letters") { practice.accept { n -> if (n == null) page.host.failed("Those couldn't be kept.") else { page.host.say("Kept $n samples."); index++; if (isOpen) ask() } } },
             key("write it again") { again() }, key("another", "another line to copy") { index++; ask() },
             Parts.note(context, "Drag a dot to where one letter ends and the next begins. ? marks a letter that wasn't sure.").apply { setPadding(Parts.px(context, 12f), 0, 0, paddingBottom) })
     }

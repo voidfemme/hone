@@ -158,7 +158,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     /** What the words were read as, and their ink. */
     private fun word(): List<View> {
         val ws = words; if (ws.isEmpty()) return emptyList()
-        fun put(t: String) = page.correct(ws, t) { wrong -> if (wrong != null) page.host.say(wrong); changed() }
+        fun put(t: String) = page.correct(ws, t) { wrong -> if (wrong != null) page.host.wrong(wrong); changed() }
         val out = ArrayList<View>()
         out.add(Parts.note(c, "What it says. A space cuts a word in two.").apply { setPadding(0, Parts.px(c, 8f), 0, 0) })
         out.add(FieldRow(c, "what it says", { said(ws) }, { put(it); null }))
@@ -206,12 +206,12 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     // ---------------------------------------------------------------- drawings
 
     private fun joinKey() = key("join", "join them") { page.joinDrawings(figures) }
-    private fun drawingKeys(): List<BladeKey> = (if (page.settings.tries(Trial.INK)) listOf(key("make pivots", "make pivots that draw this") { if (!page.trials.machines.ofInk(page.selectedLines())) page.host.say("Select one line whose ends meet, such as a loop or an outline.") }) else emptyList()) + listOf(copy(), cut(), delete(),
+    private fun drawingKeys(): List<BladeKey> = (if (page.settings.tries(Trial.INK)) listOf(key("make pivots", "make pivots that draw this") { if (!page.trials.machines.ofInk(page.selectedLines())) page.host.needs(Spot.SELECT, "Select one line whose ends meet, such as a loop or an outline.") }) else emptyList()) + listOf(copy(), cut(), delete(),
         BladeKey("colour", part = ::colour), BladeKey("turn", part = ::turn), BladeKey("place", part = ::place), BladeKey("layer", part = ::layer), BladeKey("link", part = ::link),
         BladeKey("motion", part = ::motion),
         BladeKey("more", part = { listOf(keysOf(size() + text.key("select all") { page.selectAll(); changed() }),
-            keysOf(listOf(text.key("join into one", "join the drawings into one") { if (figures.size < 2) page.host.say("Select two or more drawings to join them.") else page.joinDrawings(figures); changed() },
-                text.key("split", "split into its drawings") { figures.singleOrNull()?.let { page.splitDrawing(it) } ?: page.host.say("Select one drawing to split it."); changed() }))) }))
+            keysOf(listOf(text.key("join into one", "join the drawings into one") { if (figures.size < 2) page.host.needs(Spot.SELECT, "Select two or more drawings to join them.") else page.joinDrawings(figures); changed() },
+                text.key("split", "split into its drawings") { figures.singleOrNull()?.let { page.splitDrawing(it) } ?: page.host.needs(Spot.SELECT, "Select one drawing to split it."); changed() }))) }))
 
     /** What makes a drawing move: frames of its own that a flick plays, or something that it follows. */
     private fun motion(): List<View> = listOfNotNull(
@@ -228,7 +228,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
         val set = { v: Int -> page.colourFigures(figures, HexColor.withAlpha(v, 0xff)); changed() }
         var picker: ColourPicker? = null
         val another = ColourKey(c, "another", "pick another colour", { picker?.now ?: get() }, { picking }) { picking = !picking; blade.fill(); changed() }
-        val field = ColourField(c, "another", { picker?.now ?: get() }) { set(it); picker?.follow() }
+        val field = ColourField(page, "another", { picker?.now ?: get() }) { set(it); picker?.follow() }
         if (picking) picker = ColourPicker(page, get, set, field = field) { another.invalidate(); field.follow() }.apply { onOut = { page.pickingColour = it } }
         return listOfNotNull(keysOf(HonePage.INKS.map { (v, name) -> InkKey(c, name.lowercase(), "drawing: ${name.lowercase()}", { v ?: Ui.theme.doodleInk }, { lit(v) }) { page.colourFigures(figures, v); changed() } } + another), picker)
     }
@@ -258,7 +258,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             keysOf(listOf(text.key("stays where it is", lit = { figures.isNotEmpty() && figures.all { page.document.boxOf(it.id) != null } }) { inLine(false) },
                 text.key("in the line of text", lit = { figures.isNotEmpty() && figures.all { page.document.boxOf(it.id) == null } }) { inLine(true) })),
             SwitchRow(c, "text goes round it", "off: the text runs under it", { boxes().let { b -> b.isNotEmpty() && b.all { it.wrapText } } }) { on ->
-                if (boxes().isEmpty()) page.host.say("A drawing in the line of text has the text round it already.") else boxes().forEach { page.wrapText(it, on) }; changed() })
+                if (boxes().isEmpty()) page.host.end("A drawing in the line of text has the text round it already.") else boxes().forEach { page.wrapText(it, on) }; changed() })
     }
     /** What is selected stays selected, wherever it goes. */
     private fun inLine(on: Boolean) { val keep = page.selection; figures.forEach { page.inLine(it, on) }; page.selection = keep; changed() }
@@ -302,7 +302,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
     fun paste() {
         if (page.canPaste) return page.pasteInk()
         val said = c.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(c)?.toString().orEmpty()
-        if (said.isBlank()) page.host.say("Nothing has been copied.") else page.enqueueTyped(said)
+        if (said.isBlank()) page.host.end("Nothing has been copied.") else page.enqueueTyped(said)
     }
 
     // ---------------------------------------------------------------- writing it again

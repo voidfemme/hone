@@ -83,7 +83,7 @@ class PlaceKey(context: Context, private val sign: Sign, what: String, private v
         return true
     }
 
-    override fun performClick(): Boolean { super.performClick(); go(); return true }
+    override fun performClick(): Boolean { super.performClick(); Refusals.asked(this); go(); return true }
 }
 
 /**
@@ -93,10 +93,10 @@ class PlaceKey(context: Context, private val sign: Sign, what: String, private v
  */
 @SuppressLint("ViewConstructor")
 class PlacesRow(context: Context, private val page: HonePage, private val left: () -> Unit, private val moved: () -> Unit) : ViewGroup(context) {
-    private val back = PlaceKey(context, Sign.UNDO, "back to") { if (page.followBack()) left() else page.host.say("There is nothing to go back to.") }
+    private val back = PlaceKey(context, Sign.UNDO, "back to") { if (page.followBack()) left() else page.host.end("There is nothing to go back to.", -1) }
     private val name = PlaceKey(context, Sign.WRITE, "rename this page") { left(); rename() }
-    private val index = PlaceKey(context, Sign.INDEX, "opening page") { if (page.isRoot()) page.host.say("This is the opening page.") else { page.openRoot(); left() } }
-    private val hub = PlaceKey(context, Sign.HUB, "nearest hub") { near.let { if (it == null) page.host.say("No links lead from here to a page with many links.") else { page.openAt(it); left() } } }
+    private val index = PlaceKey(context, Sign.INDEX, "opening page") { if (page.isRoot()) page.host.end("This is the opening page.") else { page.openRoot(); left() } }
+    private val hub = PlaceKey(context, Sign.HUB, "nearest hub") { near.let { if (it == null) page.host.end("No links lead from here to a page with many links.") else { page.openAt(it); left() } } }
     private val keys = listOf(back, name, index, hub)
     private val paint = Paint()
 

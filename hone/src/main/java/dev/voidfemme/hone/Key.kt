@@ -145,12 +145,13 @@ class StepKey(context: Context, sign: Sign, label: String, private val outward: 
               private val step: (forward: Boolean) -> Boolean, private val tick: () -> Unit) : Key(context, sign, label) {
     private var x0 = 0f
     private var taken = 0
+    private var stopped = false
     private var pulling = false
 
     @Suppress("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { x0 = e.rawX; taken = 0; pulling = false; press(true) }
+            MotionEvent.ACTION_DOWN -> { x0 = e.rawX; taken = 0; stopped = false; pulling = false; press(true) }
             MotionEvent.ACTION_MOVE -> {
                 val out = (e.rawX - x0) * outward()
                 if (!pulling && abs(out) > slop) { pulling = true; parent?.requestDisallowInterceptTouchEvent(true) }
@@ -163,11 +164,12 @@ class StepKey(context: Context, sign: Sign, label: String, private val outward: 
     }
 
     private fun go(want: Int) {
-        while (taken < want) { if (!step(true)) break; taken++; tick() }
-        while (taken > want) { if (!step(false)) break; taken--; tick() }
+        // pulled past the last step it is refused once, not at every move of the finger
+        while (taken < want && !stopped) { Refusals.asked(this); if (!step(true)) { stopped = true; break }; taken++; tick() }
+        while (taken > want) { if (!step(false)) break; taken--; stopped = false; tick() }
     }
 
-    override fun performClick(): Boolean { super.performClick(); step(true); return true }
+    override fun performClick(): Boolean { super.performClick(); Refusals.asked(this); step(true); return true }
 
     companion object { const val NOTCH_DP = 28f }
 }
