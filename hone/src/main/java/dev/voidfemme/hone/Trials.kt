@@ -110,6 +110,7 @@ class Trials(private val page: HonePage) {
 
     /** The hands are off: where everything stands is where undo comes back to. */
     fun note() {
+        guides?.look()
         page.guests.sync()
         val m = moves ?: return
         if (page.pivots.inHand || engine.bounds == null || engines.any { it.isHeld }) return

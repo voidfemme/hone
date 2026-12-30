@@ -64,14 +64,17 @@ class Guides(private val page: HonePage) {
     private var put = 0
     private var failed = 0
     private var wrong: Throwable? = null
-    private val look = ViewTreeObserver.OnPreDrawListener { if (wanted() && now() != seen) plan(); true }
+    private val frame = ViewTreeObserver.OnPreDrawListener { look(); true }
     private val take = Runnable { due = false; page.penFirst.run(this) { shoot() } }
 
+    /** Before every frame, and when the hands are off: a piece just put down is not always followed by a frame. */
+    fun look() { if (watching != null && wanted() && now() != seen) plan() }
+
     /** Watches the page from now on. */
-    fun open() { if (watching == null) watching = page.inkView.viewTreeObserver.also { it.addOnPreDrawListener(look) } }
+    fun open() { if (watching == null) watching = page.inkView.viewTreeObserver.also { it.addOnPreDrawListener(frame) } }
     fun close() {
         val v = page.inkView
-        for (o in listOfNotNull(watching, v.viewTreeObserver)) if (o.isAlive) o.removeOnPreDrawListener(look)
+        for (o in listOfNotNull(watching, v.viewTreeObserver)) if (o.isAlive) o.removeOnPreDrawListener(frame)
         watching = null; v.removeCallbacks(take); due = false; page.penFirst.cancel(this); shader = null; seen = null
     }
 
