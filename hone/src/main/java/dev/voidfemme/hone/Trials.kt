@@ -40,6 +40,8 @@ enum class Trial(val key: String, val label: String, val does: String, val start
     TWO("two-apparatuses", "a second apparatus", "another one, with its own place on the rail"),
     ONE("one-joint", "move one joint at a time", "a joint of a chain moves by itself and every other stays pinned where it is; drag an arm to carry the whole chain"),
     PULL("pull-apart", "pull a joint apart", "an arrow's tip pulled off a dot, another tip or a curve comes off it; a tap on the red mark does the same. To move a dot, drag the dot"),
+    BACK("tap-sets-back", "tap a pivot to set it back", "a tap on the red dot of a pivot that is joined to nothing sets its arrow back as it came out, as the apparatus slides everything in"),
+    PEN("pen-only-draws", "the pen never moves a pivot's dot", "on a red dot the pen draws or writes as anywhere else; a finger carries it"),
     OVAL("oval-rails", "ellipses join the chain", "a pivot's tip or an ellipse's second arrow clicks onto another curve where they touch, and the pen goes on from one to the other"),
     SPIRAL("tipped-arrows", "tip an arrow for a spiral", "hold a pivot's arrow until it clicks, then slide: the triangle tips toward the finger, and the circle becomes a spiral"),
     FOLLOW("page-follows", "the page goes along with the line", "while a curve is drawn whose pivots are partly out of sight, the page slides gently toward them"),
@@ -73,6 +75,7 @@ class Trials(private val page: HonePage) {
         chain.tracks = if (on(Trial.CURVES) || on(Trial.OVAL)) (chain.tracks as? Curves ?: Curves(page)).also { it.lines = on(Trial.CURVES); it.ovals = on(Trial.OVAL) } else null
         chain.dropLost()
         chain.oneJoint = on(Trial.ONE); chain.pulls = on(Trial.PULL)
+        page.pivots.tapSetsBack = on(Trial.BACK); page.pivots.penDraws = on(Trial.PEN)
         chain.spirals = on(Trial.SPIRAL); page.pivots.tipping = if (on(Trial.SPIRAL)) page.pivots.tipping ?: Tipping(page.pivots) { page.snapping } else null
         chain.racks = on(Trial.RACK); chain.branches = on(Trial.BRANCH); chain.linkages = on(Trial.LINK)
         page.guests.turn(on(Trial.GUEST))
