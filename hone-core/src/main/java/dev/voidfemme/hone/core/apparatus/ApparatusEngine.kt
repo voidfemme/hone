@@ -173,6 +173,12 @@ class ApparatusEngine {
      * triangle turns to the far side of its tip, and from there the tip goes on in to the red dot.
      */
     var small = false
+    /** Its arrow's tip is on a dot or another tip, and stays there. */
+    var tipHeld: (() -> Boolean)? = null
+    /** A finger has some part of it. */
+    internal val inFinger get() = drag?.let { it.device != InputDevice.STYLUS } == true
+    /** Off a wall the legs are as they were on it: turned clear of an arrow whose tip stays where it is. */
+    internal fun legsClear() { val p = targetPose(); val q = keepClear(p); if (q.angle != p.angle) angle.target = normalizeAngle(q.angle) }
     /** Its arrow's tip is on a dot, which says how long it is. */
     var tipOn: (() -> Boolean)? = null
     var inside = false
@@ -188,6 +194,10 @@ class ApparatusEngine {
         val to = if (inside) 1f else 0f
         insideShown = if (abs(to - insideShown) < 0.01f) to else insideShown + (to - insideShown) * (dt * 20f).coerceAtMost(1f)
     }
+    /** While the dot is in the middle, a leg pulled out or in takes the other along; a finger sliding the dot clicks into the middle ([onMiddle]). */
+    var together = false
+    var onMiddle: (() -> Unit)? = null
+    private var inMiddle = false
     /** Its open legs are a ruler: the red dot runs on the line between them, and a pen on it draws that line. */
     var rules = false
     /** With no foot on a wall it lies on the page, which can be moved under it, also out of sight ([ApparatusPin]). */
@@ -234,6 +244,9 @@ class ApparatusEngine {
         var onLine = false
         /** [rules]: whether the finger on the dot slides it between the legs, or carries it all; null: not clear yet. */
         var slides: Boolean? = null
+
+        /** [together]: how far out the other leg was before this one took it along. */
+        var alone: Float? = null
 
         fun startExt(i: Int) = if (i == 0) startExt0 else startExt1
     }
@@ -289,6 +302,11 @@ class ApparatusEngine {
         if (bars.any { it.anchored } && arrowFree || clearsBars(p)) return p
         val rel = angleDelta(p.angle, p.triAngle)
         val toHome = angleDelta(rel, HALF_PI_F)
+        // its tip is on something: that stays true, and the legs turn out of the way
+        if (tipHeld?.invoke() == true) {
+            for (k in 1..90) p.copy(angle = p.angle - toHome * k / 90f).let { if (clearsBars(it)) return it }
+            return p.copy(angle = p.angle - toHome)
+        }
         for (k in 1..90) {
             val cand = p.copy(triAngle = p.angle + rel + toHome * k / 90f)
             if (clearsBars(cand)) return cand
@@ -1572,6 +1590,13 @@ class ApparatusEngine {
         // the drawn line goes from red tip to red tip, as long as the reading says; a finger leaves the dot between the legs
         val over = if (rules && d.device == InputDevice.STYLUS) kin.halfSep(1f) else 0f
         val s = (p - d.startPointer).dot(axis).coerceIn(-d.startExt0 - over, d.startExt1 + over)
+            .let { s ->
+                val middle = (d.startExt1 - d.startExt0) / 2f
+                val near = together && d.device != InputDevice.STYLUS && abs(s - middle) < MIDDLE
+                if (near && !inMiddle) onMiddle?.invoke()
+                inMiddle = near
+                if (near) middle else s
+            }
         pivot.target = d.startPivot + axis * s
         bars[0].ext.target = d.startExt0 + s
         bars[1].ext.target = d.startExt1 - s
@@ -1660,12 +1685,20 @@ class ApparatusEngine {
         if (desired < maxExt) ext = settleLeg(i, ext, maxExt) else tipSnaps[i] = null
         // A bar can't close in on the triangle past its gap.
         val here = bar.ext.target
-        fun poseWith(v: Float) = targetPose().withExt(i, v)
+        // with the dot in the middle the other leg goes along, as far as its wall
+        val j = 1 - i; val other = bars[j]; val pair = together && !other.anchored && abs(d.startExt0 - d.startExt1) < 0.5f
+        val room = if (!pair) 0f else (b.rayHit(pivot.target, axis * -1f).distance - kin.halfSep(unfold.target) - dims.barHalfWidth).coerceAtLeast(0f)
+        fun poseWith(v: Float) = targetPose().withExt(i, v).let { if (pair) it.withExt(j, min(v, room)) else it }
         if (!clearsBars(poseWith(ext))) {
             ext = if (clearsBars(poseWith(here))) approachValue(here, ext) { clearsBars(poseWith(it)) } ?: here else here
         }
         bar.ext.target = ext
-        if (desired >= maxExt && ext >= maxExt && ext >= Cfg.RETRACTED_THRESHOLD && canAnchor(i, hit)) anchor(i, hit)
+        if (pair) { if (d.alone == null) d.alone = other.ext.target; other.ext.target = min(ext, room) }
+        if (desired >= maxExt && ext >= maxExt && ext >= Cfg.RETRACTED_THRESHOLD && canAnchor(i, hit)) {
+            // on a wall it is one foot's doing: the other leg is back where it was
+            if (pair) other.ext.target = d.alone ?: 0f
+            anchor(i, hit)
+        }
     }
 
     /** The triangle's locked direction while one bar is anchored (State C): straight up the bars. */
@@ -2173,5 +2206,7 @@ class ApparatusEngine {
     private companion object {
         /** A finger this much past a leg, dp, pushes it all along. */
         const val PUSH = 12f
+        /** This near the middle between the legs, dp, a finger's dot clicks into it. */
+        const val MIDDLE = 6f
     }
 }

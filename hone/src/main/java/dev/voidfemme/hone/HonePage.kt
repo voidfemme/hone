@@ -1543,6 +1543,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** The calipers' width now, in the last unit used ([caliperUnit]); empty while they are not open. */
     fun caliperWidth(): String = active.caliperWidth()?.let { Calipers.format(it.toDouble(), caliperUnit, mmPerPx()) } ?: ""
+    fun caliperLength(px: Float): String = Calipers.format(px.toDouble(), caliperUnit, mmPerPx())
 
     /** Sets the calipers' width: "5 cm", "2 in", "300 px", or a number in the last unit used. False if it isn't a length. */
     fun setCaliperWidth(text: String): Boolean {

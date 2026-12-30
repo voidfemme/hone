@@ -38,6 +38,8 @@ enum class Trial(val key: String, val label: String, val does: String, val start
     PIN("page-pins", "pivots are pins in the page", "pivots move with the page, also out of sight, and so does the apparatus unless a foot is on a wall; a red triangle at the edge points to each one out of sight, larger the nearer it is, and a tap on it brings it back"),
     GUEST("apparatus-pivot", "the apparatus is a pivot", "wherever a pivot can go in a chain, so can the apparatus: tips, dots, gears and strings; a foot on a wall holds its dot to the glass, and the arrows between it and the pivots give"),
     RULER("open-calipers-rule", "open calipers are a ruler", "a finger slides the red dot along the line between the legs, and a pen on it draws that line, on no wall; pulled across the line, or pushed on past a leg, the finger carries it all"),
+    TOGETHER("legs-together", "legs open together", "while the red dot is in the middle, one leg pulls the other out or in with it; with the dot off the middle each leg moves alone. A finger sliding the dot feels the middle as a click"),
+    HALVES("dot-distances", "how far the dot is from each leg", "in the middle, both halves of the line between the legs bear the same tick; off the middle, each half says how long it is"),
     TWO("two-apparatuses", "a second apparatus", "another one, with its own place on the rail"),
     ONE("one-joint", "move one joint at a time", "a joint of a chain moves by itself and every other stays pinned where it is; drag an arm to carry the whole chain"),
     PULL("pull-apart", "pull a joint apart", "an arrow's tip pulled off a dot, another tip or a curve comes off it; a tap on the red mark does the same. To move a dot, drag the dot"),
@@ -62,6 +64,7 @@ class Trials(private val page: HonePage) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val word = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 13f }
     private val path = Path()
+    val halves = HalvesView { page.caliperLength(it) }
 
     /** The settings changed: each experiment comes in or goes. */
     fun apply() {
@@ -69,12 +72,13 @@ class Trials(private val page: HonePage) {
         page.secondApplied(); page.pins.turn(on(Trial.PIN))
         for (e in engines) {
             e.rules = on(Trial.RULER); e.small = on(Trial.SMALL)
+            e.together = on(Trial.TOGETHER); e.onMiddle = { click(false) }
             e.changeOfMind = if (on(Trial.CHANGE)) e.changeOfMind ?: ChangeOfMind() else null
             e.evenClicks = if (on(Trial.EVEN)) e.evenClicks ?: EvenClicks(::click) else null
         }
         val match = if (on(Trial.MATCH) && prefs.snapping) chain.reachMatch ?: ReachMatch(::circles) { page.feel?.cue(Cue(CueKind.RATIO, listOf(it))) } else null
         chain.reachMatch = match; for (e in engines) e.reachMatch = match
-        for (t in page.tools) t.over = if (on(Trial.TAP_SIGN)) { c -> drawTapSign(c, t.engine) } else null
+        for (t in page.tools) { val sign = on(Trial.TAP_SIGN); val show = on(Trial.HALVES); t.over = if (sign || show) { c -> if (show) halves.draw(c, t); if (sign) drawTapSign(c, t.engine) } else null }
         chain.tracks = if (on(Trial.CURVES) || on(Trial.OVAL)) (chain.tracks as? Curves ?: Curves(page)).also { it.lines = on(Trial.CURVES); it.ovals = on(Trial.OVAL) } else null
         chain.dropLost()
         chain.oneJoint = on(Trial.ONE); chain.pulls = on(Trial.PULL); chain.small = on(Trial.SMALL)

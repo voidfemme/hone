@@ -66,7 +66,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
             var p = piece
             if (p != null && p.guest !== this) { p.guest = this; trust() }
             if (p != null && wanted && walled && joined) chain.seatFirst(p)
-            if (!wanted || !free && !(walled && if (p != null) joined && (holding || !leads(p)) else hosting && (holding || chain.crowded))) {
+            if (!wanted || !free && !(walled && if (p != null) joined && (holding || !leads(p)) else hosting && (holding || fingered || chain.crowded))) {
                 // where it stands now, before it lets go of the piece
                 if (p != null && wanted && walled && joined) { hear(p); tell(p, riding) }
                 if (p != null) { leave(p); toldChain = true }
@@ -75,6 +75,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
             }
             if (p == null) { p = enter(hosting); toldChain = true }
             hear(p); tell(p, riding)
+            if (free && !engine.isHeld && engine.tipHeld?.invoke() == true) engine.legsClear()
             if (!engine.isHeld) stood = p.centre.target
             engine.quiet = joined
             seen = now()
@@ -87,11 +88,13 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
 
     init {
         engine.arrowJoined = { piece?.let { it.guest === this && (chain.linked(it) || chain.meets(it)) } == true }
+        engine.tipHeld = { piece?.let { it.guest === this && (it.next != null || chain.meets(it)) } == true }
         engine.tipOn = { piece?.next != null }
     }
 
-    /** Between two walls the dot runs on a track, and that turns or draws out what is joined to one end of it, as [PivotChain.host]. */
-    private fun leads(p: ChainPivot) = engine.mode == Mode.D && chain.hostable(p)
+    /** Between two walls the dot runs on a track, and the pen on it turns or draws out what is joined to one end of it, as [PivotChain.host]. A finger moves only what it holds, there as anywhere. */
+    private fun leads(p: ChainPivot) = engine.mode == Mode.D && !engine.inFinger && chain.hostable(p)
+    private val fingered get() = engine.mode == Mode.D && engine.inFinger
 
     private fun enter(hosting: Boolean): ChainPivot {
         val n = now()
