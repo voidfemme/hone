@@ -115,9 +115,9 @@ class ApparatusPin(val engine: ApparatusEngine) {
         private fun ApparatusEngine.Place.on(pose: Pose, out: List<Boolean>?) = ApparatusEngine.Place(kind, mode, pose, anchors, scale, dimsScale, bounds, out)
 
         /** A place taken with [place], on the glass again as the page lies now. */
-        fun seen(p: ApparatusEngine.Place, lie: PageLie, small: Boolean = false): ApparatusEngine.Place {
+        fun seen(p: ApparatusEngine.Place, lie: PageLie, small: Boolean = false, level: Boolean = false): ApparatusEngine.Place {
             val out = p.outOnPage ?: return p
-            val kin = ApparatusKinematics(ApparatusDims(p.dimsScale)); val q = p.pose
+            val kin = ApparatusKinematics(ApparatusDims(p.dimsScale, level)); val q = p.pose
             fun leg(i: Int) = if (out[i + 1]) max(ApparatusConfig.RETRACTED_THRESHOLD, (q.ext(i) + kin.halfSep(1f)) * lie.k - kin.halfSep(1f)) else q.ext(i)
             return p.on(q.copy(pivot = lie.out(q.pivot), triExt = if (out[0]) out((q.triExt + stem(kin)) * lie.k - stem(kin), small) else q.triExt, ext0 = leg(0), ext1 = leg(1)), null)
         }

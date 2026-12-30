@@ -101,7 +101,7 @@ class Pins(private val page: HonePage) : PivotLayer.Edge {
     // ---------- undo keeps places on the page, so moving the page is no move of theirs ----------
 
     fun place(t: ApparatusLayer): ApparatusEngine.Place = if (on) pin(t).place(lie) else t.engine.place()
-    fun seen(p: ApparatusEngine.Place): ApparatusEngine.Place = if (on) ApparatusPin.seen(p, lie, page.apparatus.engine.small) else p
+    fun seen(p: ApparatusEngine.Place): ApparatusEngine.Place = if (on) ApparatusPin.seen(p, lie, page.apparatus.engine.small, page.apparatus.engine.level) else p
     fun pieces(): ChainState = chain.state().let { if (on) it.through(lie.back) else it }
     fun seen(s: ChainState): ChainState = if (on) s.through(lie) else s
 

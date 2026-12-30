@@ -88,5 +88,7 @@ object Changes {
         "Open calipers are a ruler. Slide the red dot between the legs with a finger, and rule a line with the pen on it, up to the red tips or the very edge of the paper.",
         "While the red dot is in the middle, one leg pulls the other along. Off the middle, each half of the line says how long it is.",
         "Circles as small as you like: let go of an arrow close to its dot, and its triangle turns to the outside.",
+        "At rest the arrow is level with the red tips. Pull it out or push it in, and it clicks when it is back in line. The pen on it there rules that line.",
+        "Tap a red tip with the pen to leave a cross on the page. Dots, arrows and red tips settle on it, and it never becomes part of a drawing. Tap it again to take it away.",
     ))
 }

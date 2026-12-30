@@ -177,6 +177,8 @@ class PivotChain {
     var small = false
         set(value) { field = value; if (!value) for (p in list) if (p.parent == null) p.freeLength = max(p.least, p.freeLength) }
     private val shortest get() = if (small) SHORTEST else MIN_RADIUS
+    /** A place on the page that a dot or a tip carried there settles on ([PageMark]), or null. */
+    var aims: ((Vec2) -> Vec2?)? = null
     /** The piece whose arrow is in a hand: its triangle stays on the side it was taken by. */
     var inHand: ChainPivot? = null
     private fun turnsInside(p: ChainPivot) = small && p.guest == null && p.machine == null && p.next == null && !p.folded && !leans(p) && radius(p, true) < INSIDE
@@ -858,7 +860,7 @@ class PivotChain {
                         cue(CueKind.PART)
                     }
                     if ((branches || linkages) && seat(want)) return
-                    moveDot(piece, want)
+                    moveDot(piece, aims?.invoke(want) ?: want)
                 }
                 Part.TRIANGLE -> if (beyondTip == null) arrow(want) else {
                     // the hand goes round the dot further out than the tip, and in and out along with it
@@ -921,7 +923,7 @@ class PivotChain {
             val near = dotNear(want)
             val kiss = if (linked(p)) null else bestMeeting(p, want)
             if (near != null && (kiss == null || near.second <= kiss.distance)) { p.touch = null; link(p, near.first); made = true }
-            else catchNear(p, want)?.let { catch(p, it) } ?: run { letGo(p); aim(p, want) }
+            else catchNear(p, want)?.let { catch(p, it) } ?: run { letGo(p); aim(p, aims?.invoke(want) ?: want) }
         }
     }
 

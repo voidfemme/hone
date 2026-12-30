@@ -165,6 +165,8 @@ class ApparatusEngine {
     var tapped: (() -> Boolean)? = null
     /** A finger wants the arrow's tip there: whether it goes right there, out of its steps. */
     var tipPull: ((want: Vec2) -> Boolean)? = null
+    /** A place on the page that the arrow's tip carried there settles on ([PageMark]), or null. */
+    var aims: ((Vec2) -> Vec2?)? = null
     /** With a foot on a wall, whether its arrow is joined to something ([Guest]): then it isn't locked up the bars, and stays as it is. */
     var arrowJoined: (() -> Boolean)? = null
     private val arrowFree get() = arrowJoined?.invoke() == true
@@ -194,6 +196,15 @@ class ApparatusEngine {
         val to = if (inside) 1f else 0f
         insideShown = if (abs(to - insideShown) < 0.01f) to else insideShown + (to - insideShown) * (dt * 20f).coerceAtMost(1f)
     }
+    /**
+     * The arrow at rest is level with the legs' red tips, on their side of the dot, on walls too; carried to that line it clicks
+     * onto it ([onLevel]). Between open legs the pen on it rules that line. The red tips settle on [stuff] as well.
+     */
+    var level = false
+        set(v) { if (v != field) { field = v; kin = ApparatusKinematics(ApparatusDims(kin.dims.scale, v)) } }
+    var onLevel: (() -> Unit)? = null
+    /** Places that aren't on the page for the red tips to settle on: the pivots'. */
+    var stuff: (() -> List<Vec2>)? = null
     /** While the dot is in the middle, a leg pulled out or in takes the other along; a finger sliding the dot clicks into the middle ([onMiddle]). */
     var together = false
     var onMiddle: (() -> Unit)? = null
@@ -242,6 +253,8 @@ class ApparatusEngine {
         var travel = 0f
         /** The press was on a leg's measuring line, not on the leg itself. */
         var onLine = false
+        /** The pen is on the arrow, and rules with its tip ([rulesLevel]). */
+        var byTip = false
         /** [rules]: whether the finger on the dot slides it between the legs, or carries it all; null: not clear yet. */
         var slides: Boolean? = null
 
@@ -926,7 +939,7 @@ class ApparatusEngine {
             (mode != Mode.CURSOR || cursorDir < 0) && !parkAfterCursor && restoring == null && drag == null
         val oldScale = kin.dims.scale
         bounds = newBounds
-        kin = ApparatusKinematics(ApparatusDims(newBounds.apparatusScale * scale.value))
+        kin = ApparatusKinematics(ApparatusDims(newBounds.apparatusScale * scale.value, level))
         builtScale = scale.value
         // The saved pose is in dp: rescale its lengths so leaving cursor mode after a resize still fits.
         entry?.let { val r = kin.dims.scale / oldScale; entry = it.copy(triExt = it.triExt * r, ext0 = it.ext0 * r, ext1 = it.ext1 * r) }
@@ -962,7 +975,7 @@ class ApparatusEngine {
 
     private fun rebuildKin() {
         val b = bounds ?: return
-        kin = ApparatusKinematics(ApparatusDims(b.apparatusScale * scale.value))
+        kin = ApparatusKinematics(ApparatusDims(b.apparatusScale * scale.value, level))
         builtScale = scale.value
     }
 
@@ -1149,6 +1162,11 @@ class ApparatusEngine {
         reachesOut = roams && (mode == Mode.B || mode == Mode.B1) && bounds?.allows(kin.extentPoints(targetPose()) { true }, margin = -0.5f) == false
         if (mode == Mode.A && target != DragTarget.PIVOT) return false
         if (mode == Mode.C && target == DragTarget.TRIANGLE && !arrowFree) return false      // locked in C
+        // at rest it is on the line between the red tips, and the pen on it rules that
+        if (rulesLevel && target == DragTarget.TRIANGLE && device == InputDevice.STYLUS) {
+            drag = DragSession(DragTarget.PIVOT, device, mode, p, pivot.target - p, pivot.target, angle.target, triAngle.target, triExt.target, bars[0].ext.target, bars[1].ext.target, null).also { it.byTip = true }
+            return true
+        }
         if (mode == Mode.B1 && target == DragTarget.TRIANGLE && device == InputDevice.STYLUS) return false
         // Where the apparatus draws nothing a pen on the triangle is writing, not
         // turning it: in B a pen rotation swung the whole apparatus round and the stroke was lost.
@@ -1156,7 +1174,7 @@ class ApparatusEngine {
 
         val gesture = if (target != DragTarget.TRIANGLE) null else when {
             device == InputDevice.STYLUS -> TriangleGesture.STYLUS
-            mode == Mode.B1 -> TriangleGesture.ASSEMBLY
+            mode == Mode.B1 && !level -> TriangleGesture.ASSEMBLY
             else -> TriangleGesture.UNDECIDED
         }
         drag = DragSession(
@@ -1227,9 +1245,9 @@ class ApparatusEngine {
         drag = null
         snapped = null
         // the red dot lags the pen a little: the line goes on until it has caught up with where the pen lifted
-        if (inkSource == InkSource.PIVOT) inkTrail = true
+        if (inkSource == InkSource.PIVOT || d?.byTip == true && inkSource != null) inkTrail = true
         if (rules && mode == Mode.B1) { backBetween(); moved?.invoke() }
-        if (d != null && d.target == DragTarget.PIVOT && d.travel < Cfg.tapSlop(d.device) && pivotPressCanTap(d)) {
+        if (d != null && d.target == DragTarget.PIVOT && !d.byTip && d.travel < Cfg.tapSlop(d.device) && pivotPressCanTap(d)) {
             // pulled out, a tap puts everything away (the closed apparatus, mid-page; where it
             // [staysOpen], only its legs and arrow go in);
             // closed or in storage, a tap makes it the cursor; a tap on the cursor brings it back.
@@ -1460,6 +1478,7 @@ class ApparatusEngine {
             offer(m.along.first, true); offer(m.along.second, true)
             m.centre?.let { offer(it, true) }
         }
+        for (p in stuff?.invoke().orEmpty()) if (abs((p - tip).dot(out.perpendicular())) <= LEVEL_WIDTH) offer(p, true)
         targets.across(tip - out * reach, tip + out * reach, tip)?.let { offer(it, false) }
         tipSnaps[i] = best
         return ext + bestMove / pose.size
@@ -1469,13 +1488,14 @@ class ApparatusEngine {
     private fun settleTips(want: Vec2): Vec2 {
         val held = tipSnaps.any { it != null }
         tipSnaps.fill(null)
-        if (caliperSnap <= 0f || !snapping || compass || mode != Mode.B1) return want
+        if (caliperSnap <= 0f || !snapping || compass && (!level || snapped != null) || mode != Mode.B1) return want
         val targets = caliperTargets?.invoke() ?: return want
         val reach = caliperReach(held)
         val pose = targetPose().copy(pivot = want)
         val axis = Vec2.fromAngle(pose.angle)
         val marks = targets.marks(axis)
 
+        val others = stuff?.invoke().orEmpty()
         var best: Vec2? = null; var bestTip = 0; var bestSnap: TipSnap? = null; var bestCost = Float.MAX_VALUE
         fun offer(i: Int, tip: Vec2, move: Vec2, on: Vec2, guide: Boolean, pull: Float) {
             val cost = move.length() * pull
@@ -1491,6 +1511,7 @@ class ApparatusEngine {
                 // or level with where the legs would touch it
                 for (p in listOfNotNull(m.along.first, m.along.second, m.centre)) offer(i, tip, axis * (p - tip).dot(axis), p, true, 1f)
             }
+            for (p in others) offer(i, tip, p - tip, p, false, pointPull)
             targets.near(tip, reach)?.let { s ->
                 val p = Vec2(s.x, s.y)
                 offer(i, tip, p - tip, p, false, if (s.kind == LineSnapper.SnapKind.LINE) 1f else pointPull)
@@ -1511,15 +1532,18 @@ class ApparatusEngine {
             // compass mode: the pen carries it all (and draws); otherwise a pen slides the red dot along the bars
             Mode.B1 -> if (d.device == InputDevice.STYLUS && (!compass || rules) || rules && slides(d, p)) slideAlongBars(d, p) else translate(d, p)
             Mode.C -> swing(p)
-            Mode.D -> slideBetweenHinges(p)
+            Mode.D -> slideBetweenHinges(if (d.byTip) p + d.grabOffset else p)
         }
     }
+
+    /** At rest, level with the red tips, between open legs or two walls: the pen on the arrow rules the line they are on. */
+    val rulesLevel get() = level && rules && drawsInk && !arrowOut && !arrowFree && (mode == Mode.B1 || mode == Mode.D)
 
     /** The pen lifted over a leg: its line ends there, and the dot goes back beside the leg. */
     private fun backBetween() {
         val out = if (bars[0].ext.target < 0f) -bars[0].ext.target else if (bars[1].ext.target < 0f) bars[1].ext.target else return
         if (inkSource != null) {
-            ink.addPoint(pivot.target); ink.endStroke()
+            ink.addPoint(if (inkSource == InkSource.TIP) kin.tip(targetPose()) else pivot.target); ink.endStroke()
             if (tipInk.isOpen) tipInk.endStroke()
             inkSource = null; inkTrail = false
         }
@@ -1702,7 +1726,7 @@ class ApparatusEngine {
     }
 
     /** The triangle's locked direction while one bar is anchored (State C): straight up the bars. */
-    private fun downFrom(axisAngle: Float) = normalizeAngle(axisAngle - HALF_PI_F)
+    private fun downFrom(axisAngle: Float) = normalizeAngle(if (level) axisAngle + HALF_PI_F else axisAngle - HALF_PI_F)
 
     /** Where the triangle rests when it is free (States B and B.1): perpendicular to the axis, the way it folds. */
     private fun homeTriAngle(axisAngle: Float) = normalizeAngle(axisAngle + HALF_PI_F)
@@ -1780,9 +1804,11 @@ class ApparatusEngine {
     // ------------------------------------------------------------------
 
     private fun moveTriangle(d: DragSession, p: Vec2) {
-        d.gesture?.let { g -> changeOfMind?.moved(p, pivot.target, g) }?.let { g ->
+        // between open legs it turns with them, and with [level] it is pulled out from there too
+        fun turning(g: TriangleGesture) = if (g == TriangleGesture.ROTATIONAL && mode == Mode.B1 && level) TriangleGesture.ASSEMBLY else g
+        d.gesture?.let { g -> changeOfMind?.moved(p, pivot.target, if (g == TriangleGesture.ASSEMBLY && level) TriangleGesture.ROTATIONAL else g) }?.let { g ->
             rebaseline(d, p)
-            d.gesture = g
+            d.gesture = turning(g)
             evenClicks?.begin(triAngle.target); reachMatch?.clear()
         }
         if (d.gesture != TriangleGesture.STYLUS && d.gesture != TriangleGesture.UNDECIDED && pullTip(d, p)) return
@@ -1795,7 +1821,7 @@ class ApparatusEngine {
                 }
                 val g = classifyTriangleGesture(p - d.startPointer, radialDir)
                 if (g == TriangleGesture.UNDECIDED) return
-                d.gesture = g        // locked until release (§9)
+                d.gesture = turning(g)        // locked until release (§9)
                 changeOfMind?.begin(p); evenClicks?.begin(triAngle.target); reachMatch?.clear()
                 moveTriangle(d, p)
             }
@@ -1804,7 +1830,13 @@ class ApparatusEngine {
                 val max = maxTriangleExt(pivot.target, triAngle.target)
                 // pulled in from further out it stops at rest; pushed on from there it makes small circles
                 val least = if (!small || d.startTriExt >= Cfg.TRIANGLE_OUT) 0f else if (inside) shortestExt else -kin.triBase(1f)
-                triExt.target = settleOpening((d.startTriExt + along).coerceIn(least, max), max)
+                val raw = (d.startTriExt + along).coerceIn(least, max)
+                if (level && abs(raw) < Cfg.TRIANGLE_OUT) {
+                    if (triExt.target != 0f) onLevel?.invoke()
+                    settledOn = null; triExt.target = 0f
+                    return
+                }
+                triExt.target = settleOpening(raw, max)
                 if (settledOn == null && triExt.target >= 0f) matchReach(max)
             }
             TriangleGesture.ROTATIONAL -> rotateTriangleDetented(d, p)
@@ -1814,11 +1846,10 @@ class ApparatusEngine {
 
     /** The tip goes with the finger, any way at all, where there is something for it ([tipPull]); the legs turn with it. */
     private fun pullTip(d: DragSession, p: Vec2): Boolean {
-        val pull = tipPull ?: return false
         if (mode != Mode.B && mode != Mode.B1 && !(bars.any { it.anchored } && arrowFree)) return false
         val stem = kin.triBase(1f) + dims.triHeight
-        val want = d.startPivot + Vec2.fromAngle(d.startTriAngle) * (stem + d.startTriExt) + (p - d.startPointer)
-        if (!pull(want)) return false
+        var want = d.startPivot + Vec2.fromAngle(d.startTriAngle) * (stem + d.startTriExt) + (p - d.startPointer)
+        if (tipPull?.invoke(want) != true) want = aims?.invoke(want) ?: return false
         val v = want - pivot.target
         if (v.length() < (if (inside) PivotChain.SHORTEST else dims.triHeight)) return true
         val by = angleDelta(triAngle.target, v.angle())
@@ -2089,8 +2120,9 @@ class ApparatusEngine {
         if (d == null) {
             if (!inkTrail) return null
             if (pivot.value.distanceTo(pivot.target) < 0.1f && pivot.velocity.length() < 1f) { inkTrail = false; return null }
-            return InkSource.PIVOT
+            return inkSource ?: InkSource.PIVOT
         }
+        if (d.byTip) return InkSource.TIP
         if (d.device != InputDevice.STYLUS) return null
         if (rules && mode == Mode.B1 && d.target == DragTarget.PIVOT) return InkSource.PIVOT
         if (quiet && (mode == Mode.B || mode == Mode.B1)) return null
@@ -2208,5 +2240,7 @@ class ApparatusEngine {
         const val PUSH = 12f
         /** This near the middle between the legs, dp, a finger's dot clicks into it. */
         const val MIDDLE = 6f
+        /** A leg pulled along stops at a pivot this near its red tip's way, dp. */
+        const val LEVEL_WIDTH = 3f
     }
 }

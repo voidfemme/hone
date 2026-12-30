@@ -20,7 +20,7 @@ class LawTest {
     private inner class Table(val seed: Int, val rods: Boolean) {
         val dice = Random(seed); val said = ArrayList<String>()
         val chain = PivotChain().apply { oneJoint = true; branches = true; pulls = true; racks = true; small = true; linkages = rods; spirals = true }
-        val e = ApparatusEngine().apply { staysOpen = true; setWorkspace(area); roams = true; rules = true; small = true; together = true; cursorEnabled = false }
+        val e = ApparatusEngine().apply { staysOpen = true; setWorkspace(area); roams = true; rules = true; small = true; together = true; level = true; cursorEnabled = false }
         var riding = false
         val g = Guest(Guest.FIRST, chain, e)
         init { e.moved = { sync() }; e.tapped = { g.tap() != null }; e.tipPull = { g.pulls(it) } }

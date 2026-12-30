@@ -340,6 +340,8 @@ data class Doc(
     val controls: List<DocControl> = emptyList(),
     /** Lines of construction kept with it: measured and settled on, never ink (Locus.kt). */
     val kept: List<KeptLine> = emptyList(),
+    /** Marks pricked with the calipers: settled on, never ink (apparatus/Marks.kt). */
+    val marks: List<dev.voidfemme.hone.core.apparatus.PageMark> = emptyList(),
 ) {
 
     /** Every word and drawing: the flow in reading order, then free blocks' contents. */

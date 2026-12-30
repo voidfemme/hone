@@ -48,7 +48,8 @@ object ApparatusGeometry {
  * The same proportions measured from the red pivot (the apparatus's local origin), in dp.
  * Local x runs along the bar axis; local y runs down the bars.
  */
-class ApparatusDims(val scale: Float) {
+/** [level]: open and at rest, the triangle's tip is on the line between the legs' red tips. */
+class ApparatusDims(val scale: Float, val level: Boolean = false) {
     private fun u(v: Float) = v * scale
 
     val barHalfWidth = u(ApparatusGeometry.BAR_WIDTH / 2f)                                         // 6
@@ -66,7 +67,7 @@ class ApparatusDims(val scale: Float) {
     val triHalfBase = u(ApparatusGeometry.NIB_RIGHT_X - ApparatusGeometry.NIB_TIP_X)                  // 12
     val triHeight = u(ApparatusGeometry.NIB_TIP_Y - ApparatusGeometry.NIB_BASE_Y)                     // 29
     val triCompactBase = u(ApparatusGeometry.NIB_BASE_Y - ApparatusGeometry.PIVOT_CENTER_Y)           // 18
-    val triOpenBase = triCompactBase + u(ApparatusGeometry.TRIANGLE_DROP)
+    val triOpenBase = if (level) barBottom + barHalfWidth * kotlin.math.sqrt(3f) - triHeight else triCompactBase + u(ApparatusGeometry.TRIANGLE_DROP)
 
     /** The air the triangle keeps from both bars, always. */
     val triBarGap = u(ApparatusGeometry.TRIANGLE_BAR_GAP)

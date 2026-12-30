@@ -102,6 +102,7 @@ class ReadLayer(context: Context, private val page: HonePage, private val moved:
             val on = dashes[k.id]?.takeIf { it.of === k && it.k == scale } ?: Dashes(k, scale, k.locus.placed(Vec2.Zero, scale).dashes(5 * d, 4 * d)).also { dashes[k.id] = it }
             c.save(); c.translate(at.x, at.y); c.drawLines(on.xy, line); c.restore()
         }
+        page.marks.draw(c, d)
         val s = shown ?: return
         c.save(); c.translate(-left - page.surface.left.toFloat(), -top - page.surface.top.toFloat()); c.scale(d, d)
         line.color = Ui.theme.signal; line.strokeWidth = 2f

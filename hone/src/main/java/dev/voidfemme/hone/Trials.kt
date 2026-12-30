@@ -40,6 +40,8 @@ enum class Trial(val key: String, val label: String, val does: String, val start
     RULER("open-calipers-rule", "open calipers are a ruler", "a finger slides the red dot along the line between the legs, and a pen on it draws that line, on no wall; pulled across the line, or pushed on past a leg, the finger carries it all"),
     TOGETHER("legs-together", "legs open together", "while the red dot is in the middle, one leg pulls the other out or in with it; with the dot off the middle each leg moves alone. A finger sliding the dot feels the middle as a click"),
     HALVES("dot-distances", "how far the dot is from each leg", "in the middle, both halves of the line between the legs bear the same tick; off the middle, each half says how long it is"),
+    LEVEL("arrow-level", "the arrow lines up with the red tips", "at rest the arrow's tip is on the line between the legs' red tips, and pulled or pushed it clicks as it comes back there; the pen on it rules that line between open legs. The red tips settle on pivots too, also while the arrow is out"),
+    MARKS("pricked-marks", "mark the page with a red tip", "tap a red tip of the calipers with the pen: a small cross stays where it points, over everything, for pivots and the apparatus to settle on. It never joins what it lies on. Tap there again, or rub it out, and it is gone"),
     TWO("two-apparatuses", "a second apparatus", "another one, with its own place on the rail"),
     ONE("one-joint", "move one joint at a time", "a joint of a chain moves by itself and every other stays pinned where it is; drag an arm to carry the whole chain"),
     PULL("pull-apart", "pull a joint apart", "an arrow's tip pulled off a dot, another tip or a curve comes off it; a tap on the red mark does the same. To move a dot, drag the dot"),
@@ -72,6 +74,8 @@ class Trials(private val page: HonePage) {
         page.secondApplied(); page.pins.turn(on(Trial.PIN))
         for (e in engines) {
             e.rules = on(Trial.RULER); e.small = on(Trial.SMALL)
+            e.level = on(Trial.LEVEL); e.onLevel = { click(false) }; e.stuff = if (on(Trial.LEVEL)) ::pivotPlaces else null
+            e.aims = if (on(Trial.MARKS)) page.marks::near else null
             e.together = on(Trial.TOGETHER); e.onMiddle = { click(false) }
             e.changeOfMind = if (on(Trial.CHANGE)) e.changeOfMind ?: ChangeOfMind() else null
             e.evenClicks = if (on(Trial.EVEN)) e.evenClicks ?: EvenClicks(::click) else null
@@ -81,6 +85,7 @@ class Trials(private val page: HonePage) {
         for (t in page.tools) { val sign = on(Trial.TAP_SIGN); val show = on(Trial.HALVES); t.over = if (sign || show) { c -> if (show) halves.draw(c, t); if (sign) drawTapSign(c, t.engine) } else null }
         chain.tracks = if (on(Trial.CURVES) || on(Trial.OVAL)) (chain.tracks as? Curves ?: Curves(page)).also { it.lines = on(Trial.CURVES); it.ovals = on(Trial.OVAL) } else null
         chain.dropLost()
+        chain.aims = if (on(Trial.MARKS)) page.marks::near else null; for (t in page.tools) t.onPrick = if (on(Trial.MARKS)) { i -> page.marks.prick(t, i) } else null
         chain.oneJoint = on(Trial.ONE); chain.pulls = on(Trial.PULL); chain.small = on(Trial.SMALL)
         page.pivots.tapSetsBack = on(Trial.BACK); page.pivots.penDraws = on(Trial.PEN)
         chain.spirals = on(Trial.SPIRAL); page.pivots.tipping = if (on(Trial.SPIRAL)) page.pivots.tipping ?: Tipping(page.pivots) { page.snapping } else null
@@ -156,6 +161,9 @@ class Trials(private val page: HonePage) {
         page.feel?.cue(Cue(CueKind.RATIO, if (strong) listOf(1.0, 2.0) else listOf(1.0)))
         if (strong && prefs.haptics) page.apparatus.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
+
+    /** The pivots' dots, and the tips that nothing holds. */
+    private fun pivotPlaces(): List<Vec2> = chain.pivots.filter { it.guest == null }.flatMap { p -> if (p.folded || chain.linked(p) || p.parent != null) listOf(p.centre.value) else listOf(p.centre.value, chain.tip(p)) }
 
     /** Every circle a reach can match: the pivots' own, and the apparatus's while it shows one. */
     private fun circles(): List<ReachMatch.Circle> {
