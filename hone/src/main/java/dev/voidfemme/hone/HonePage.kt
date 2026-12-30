@@ -188,10 +188,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     interface Host {
         /** A short sentence about what just happened, or why nothing did. */
         fun say(text: String) {}
-        /** The same for the second apparatus ([Trial.TWO]). */
-        fun secondStorage(): View? = null
         /** The view in whose bounds the folded apparatus is kept; null while there is none. */
         fun storage(): View? = null
+        /** The same for the second apparatus ([Trial.TWO]). */
+        fun secondStorage(): View? = null
         /** The view that folded chains kept on the rail are taken from; null while there is none. */
         fun shelf(): View? = null
         /** A folded chain's name tapped: its keys are wanted. Null: the ones on the rail. */
@@ -460,6 +460,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     val surface: PalmGuard
     /** The Hone apparatus: folded in storage, or the instrument on the page. As large as the window. */
     lateinit var apparatus: ApparatusLayer
+        private set
     /** The second one (an experiment: [Trial.TWO]), just under it: gone from the screen while its switch is off. */
     lateinit var second: ApparatusLayer
         private set
@@ -913,12 +914,17 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     internal val hostTool: ApparatusLayer get() {
         val all = tools
         if (all.size < 2) return apparatus
-        fun ready(t: ApparatusLayer) = t.engine.chainRail() != null
+        fun ready(t: ApparatusLayer) = t.engine.chainRail() != null && !guests.takes(t)
         fun walled(t: ApparatusLayer) = ready(t) && (t.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.C || t.engine.mode == dev.voidfemme.hone.core.apparatus.Mode.D)
         hosting?.let { if (::pivots.isInitialized && (pivots.chain.hostJoined || pivots.chain.hostNext != null) && it in all && ready(it)) return it }
         val order = listOf(active) + all.filter { it !== active }
         return (order.firstOrNull { it.engine.isHeld && ready(it) } ?: order.firstOrNull(::walled) ?: order.firstOrNull(::ready) ?: active).also { hosting = it }
     }
+
+    /** Whether [t] is the one the pivots joined last. */
+    internal fun hosts(t: ApparatusLayer) = tools.size < 2 || hosting === t
+    /** An apparatus as one of the pivots (an experiment: [Trial.GUEST]). */
+    internal val guests by lazy { Guests(this) }
 
     /** [second] comes, or is put away and goes, with its switch; and what is one hand's of a two-handed touch. */
     internal fun secondApplied() {
@@ -946,6 +952,37 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         return dev.voidfemme.hone.core.apparatus.PageLie(Vec2(v.left + zoomX * (1 - k) + zoomDx - shownAcross * k, v.top + zoomY * (1 - k) + zoomDy - shownScroll * k) / density, shownZoom * k)
     }
     private var shownZoom = 1f
+
+    // the page going along while the pen draws ([Alongside]): laying anything out waits for the pen, so the ink and the
+    // paper slide at once, and what lies over them is carried along as it stands until the page is next shown
+
+    internal val follows by lazy { Alongside(this) }
+    /** No fingers hold the page larger or smaller. */
+    internal val still get() = zoomScale == 1f && zoomDx == 0f && zoomDy == 0f && rub == null
+    /** The least and the most the page can slide from here, dp. Down there is no end to it. */
+    internal fun slideRoom(): Box { val (a, b) = sidewaysReach; val d = density.toDouble(); return Box(minOf(0f, a - across) / d, -scroll / d, maxOf(0f, b - across) / d, 1e6) }
+    internal fun slide(by: Vec2) {
+        if (by == Vec2.Zero) return
+        scroll = (scroll + by.y * density).coerceAtLeast(0f); across += by.x * density; slidTo = scroll
+        paper.scroll = scroll; paper.across = across; docInk.setScroll(scroll, across)
+        carryOver()
+        pivots.invalidate(); tools.forEach { it.invalidate() }
+    }
+    /** How far down the pen has taken it: the end of the document doesn't pull it back. */
+    private var slidTo = 0f
+    private var carriedOver = false
+    private fun carryOver() {
+        val x = shownAcross - across; val y = shownScroll - scroll
+        if (x == 0f && y == 0f && !carriedOver) return
+        carriedOver = x != 0f || y != 0f
+        for (v in listOf(penFrame, wordLayer, controlLayer) + (0 until surface.childCount).map { surface.getChildAt(it) }.filterIsInstance<LooseCursor>()) { v.translationX = x; v.translationY = y }
+    }
+    /** The pen lifted: everything is where the page has gone to. */
+    internal fun slid(show: Boolean = true) {
+        slideWaitingInk(scroll - shownScroll, across - shownAcross)
+        shownScroll = scroll; shownAcross = across; carryOver()
+        if (show) { pins.follow(); displayNow(null) }
+    }
     /** The open document has been read. */
     internal val opened get() = loading == null
     /** The ink's px to one of the instruments' dp, as it is seen now. */
@@ -991,13 +1028,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         onInk = { pts -> apparatusStroke(pts) }
         onSay = { s -> say(s) }
         // the apparatus is one more pivot: on a wall, between walls, or as a compass
-        hostRail = { hostTool.engine.chainRail() }
-        hostDot = { hostTool.engine.pinDot() }
+        hostRail = { hostTool.let { if (guests.takes(it)) null else it.engine.chainRail() } }
+        hostDot = { hostTool.let { if (guests.takes(it)) null else it.engine.pinDot() } }
+        together = { if (::pivots.isInitialized) guests.sync() }
         hostTurned = { hostTool.engine.let { e -> e.dragTarget == dev.voidfemme.hone.core.apparatus.DragTarget.TRIANGLE ||
             pivots.chain.racks && e.mode == dev.voidfemme.hone.core.apparatus.Mode.D && e.isHeld } }
         // the pen on the circle of an apparatus that leads gears turns them, rather than its own arrow
         // the pen is the pivots' there, or, on the cursor, the word's it stands by
-        for (t in listOf(apparatus, second)) t.penIsPivots = { at -> leadsUnder(at) }
+        for (t in listOf(apparatus, second)) t.penIsPivots = { at -> leadsUnder(at) || guests.penRides(t, Vec2(at.x / density, at.y / density)) }
         onLines = { parts -> apparatusLines(parts) }
         onNumberTap = { p -> host.speedTapped(p) }
         flickHomeSpeed = prefs.flickHomeSpeed
@@ -1196,9 +1234,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     // ---------- drawn lines as rails (an experiment: [Trial.CURVES]) ----------
 
     internal val density get() = activity.resources.displayMetrics.density
-    /** Where the ink's own (0, 0) is, in the instruments' dp. */
     internal val inkView get() = docInk
     internal val zoomNow get() = zoom.toFloat()
+    /** Where the ink's own (0, 0) is, in the instruments' dp. */
     internal fun inkCorner(): Vec2 { if (pins.on) return pins.lie.at; val o = rectIn(docInk); return Vec2(o.left - across, o.top - scroll) / density }
     private var strokesOf: PageLines? = null
     private var strokesById: Map<Long, InkStroke> = emptyMap()
@@ -1942,12 +1980,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val anchor = if (sameDoc && !jumped && !zoomed && prevLaid !== l) anchorShift(prevLaid!!, l, h) else 0f
         scroll += anchor
         val shown = if (zoomed) scroll else shownScroll + anchor
-        scroll = scroll.coerceIn(0f, maxOf(0f, docHeight - h * 0.5f, minOf(scroll, shown)))
+        scroll = scroll.coerceIn(0f, maxOf(0f, docHeight - h * 0.5f, minOf(scroll, maxOf(shown, slidTo)))); slidTo = 0f
         // ink still waiting on screen moves with the page when it scrolls, so it goes in where you wrote it
         val (least, most) = sideways(l, width.toFloat())
         across = across.coerceIn(least, most)
         if (sameDoc) slideWaitingInk(scroll - shown, if (zoomed) 0f else across - shownAcross)
-        shownScroll = scroll; shownAcross = across; shownZoom = zoom
+        shownScroll = scroll; shownAcross = across; shownZoom = zoom; carryOver()
         shownDoc = l.doc.id
         paper.scroll = scroll; paper.across = across
 

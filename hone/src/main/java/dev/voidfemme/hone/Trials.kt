@@ -72,6 +72,7 @@ class Trials(private val page: HonePage) {
         chain.dropLost()
         chain.oneJoint = on(Trial.ONE)
         chain.racks = on(Trial.RACK); chain.branches = on(Trial.BRANCH); chain.linkages = on(Trial.LINK)
+        page.guests.turn(on(Trial.GUEST))
         val folds = on(Trial.FOLD) || on(Trial.INK)
         page.pivots.over = if (match != null || folds || on(Trial.LINK)) { c -> drawBraces(c); if (match != null) drawMatch(c); if (folds) machines.draw(c) } else null
         page.pivots.hand = if (on(Trial.FOLD)) machines else null
@@ -81,6 +82,7 @@ class Trials(private val page: HonePage) {
         if (!on(Trial.UNDO)) moves = null else if (moves == null) moves = Moves({ page.undoTop }, { page.redoTop }).also { note() }
         guides = if (on(Trial.GUIDE)) (guides ?: Guides(page)).also { it.open() } else { guides?.close(); null }
         page.pivots.guides = guides; for (t in page.tools) t.guides = guides
+        page.pivots.slide = if (on(Trial.FOLLOW) && on(Trial.PIN)) page.follows else null
         page.tools.forEach { it.invalidate() }; page.pivots.invalidate()
     }
 
@@ -102,14 +104,15 @@ class Trials(private val page: HonePage) {
     var drew = false
     private var resting = true
 
-    private fun now() = Moves.State(page.pins.place(page.apparatus), page.pins.pieces(), page.tools.getOrNull(1)?.let { page.pins.place(it) })
+    private fun now() = Moves.State(page.pins.place(page.apparatus), page.pins.pieces(), page.tools.getOrNull(1)?.takeIf { it.engine.bounds != null }?.let { page.pins.place(it) })
     /** The page moved something the hands didn't: undo starts from how it is now. */
     fun settled() { moves?.settle(now()) }
 
     /** The hands are off: where everything stands is where undo comes back to. */
     fun note() {
+        page.guests.sync()
         val m = moves ?: return
-        if (page.pivots.inHand || engines.any { it.isHeld || it.bounds == null }) return
+        if (page.pivots.inHand || engine.bounds == null || engines.any { it.isHeld }) return
         // the apparatus's own line comes a moment after the pen lifts, and belongs to the same move
         if (!resting && !engines.all { it.atRest() }) return
         resting = true
@@ -126,7 +129,10 @@ class Trials(private val page: HonePage) {
     }
 
     private fun go(s: Moves.State) {
-        engine.glideTo(page.pins.seen(s.place)); page.tools.getOrNull(1)?.let { t -> s.second?.let { t.engine.glideTo(page.pins.seen(it)) } }; page.pivots.apparatusMoved(); chain.restore(page.pins.seen(s.chain))
+        page.guests.restoring {
+            engine.glideTo(page.pins.seen(s.place)); page.tools.getOrNull(1)?.let { t -> s.second?.let { t.engine.glideTo(page.pins.seen(it)) } }
+            page.pivots.apparatusMoved(); chain.restore(page.pins.seen(s.chain))
+        }
         page.tools.forEach { it.wake() }; page.pivots.wake()
     }
     fun undo(doc: () -> Boolean) = moves?.undo(::go, doc) ?: doc()
@@ -139,7 +145,7 @@ class Trials(private val page: HonePage) {
 
     /** Every circle a reach can match: the pivots' own, and the apparatus's while it shows one. */
     private fun circles(): List<ReachMatch.Circle> {
-        val out = chain.pivots.filter { !it.folded }.mapTo(ArrayList()) { ReachMatch.Circle(it.centre.value, chain.radius(it, true), it.id) }
+        val out = chain.pivots.filter { !it.folded && it.guest == null }.mapTo(ArrayList()) { ReachMatch.Circle(it.centre.value, chain.radius(it, true), it.id) }
         for (e in engines) if (e.compass) out += ReachMatch.Circle(e.pivot.value, e.kin.tipDistance(e.targetPose()), e)
         return out
     }

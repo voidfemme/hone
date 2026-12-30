@@ -190,6 +190,10 @@ After Android has ended and reopened Hone: the page, ink still on its way in, th
 | A second apparatus with its own place on the rail, one in each hand if you like; what has a width, a picture under its legs or folds away is the one last touched | a second apparatus | `TwoTest` |
 | A joint of a chain moves by itself and every other stays pinned, the last tip too; a finger on an arm, or dragging its red mark, carries the whole chain | move one joint at a time | `JointsTest`, `OneJointTest` |
 | A pivot's tip clicks onto the ellipse of a string, a circle that is fitted already onto a second ellipse (its string gives way), and the pen draws through all of them in one line | ellipses join the chain | `OvalTest`, `OvalRailsTest` |
+| Pivots, and the apparatus with no foot on a wall, are pins in the page: they move and grow with it, also out of sight. A red triangle at the edge points to each, larger the nearer it is; a tap brings it back. Each page keeps its own while Hone runs | pivots are pins in the page | `PinsTest` (both of them) |
+| While a line is drawn along pivots that are partly out of sight, the page slides gently with it | the page goes along with the line | `AlongsideTest`, `FollowTest` |
+| The apparatus goes wherever a pivot can in a chain: tips, dots, gears and strings | the apparatus is a pivot | `GuestTest` |
+| The page slides gently along while a curve is drawn whose pivots are partly out of sight | the page goes along with the line | `AlongsideTest` |
 | All of them on at once | every switch | `TrialsTest.everythingOnTogether` |
 | Clicks every 15 degrees at every reach, stronger at 30, 45, 60 and 90 | the same clicks at every reach | `TrialsTest.theSameClicksAtEveryReach`, `FeelsTest` |
 | The pivots' thin lines, and the apparatus's circle, stand out from what is behind them: same hue, a deeper or paler shade | guides stand out from the page | `GuidesTest`, `GuideColourTest` |

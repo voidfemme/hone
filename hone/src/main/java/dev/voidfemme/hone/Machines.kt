@@ -61,7 +61,7 @@ class Machines(private val page: HonePage) : PivotLayer.Hand {
     override fun moved(d: PivotChain.Drag, at: Vec2) {
         val p = d.piece
         val lead = chain.leadOf(p)
-        val there = d.part == PivotChain.Part.TRIANGLE && lead !== p && p.next == null && !p.folded && lead.id != chain.hostNext && lead.centre.target.distanceTo(chain.tip(p, true)) <= REACH
+        val there = d.part == PivotChain.Part.TRIANGLE && lead !== p && p.next == null && !p.folded && lead.id != chain.hostNext && chain.from(lead).none { it.guest != null } && lead.centre.target.distanceTo(chain.tip(p, true)) <= REACH
         if (!there) { leave(); return }
         if (over !== lead) { leave(); over = lead; since = android.os.SystemClock.uptimeMillis(); page.pivots.postDelayed(done, HOLD); page.host.say("Hold it here to fold the chain into one pivot.") }
     }
@@ -143,7 +143,9 @@ class Machines(private val page: HonePage) : PivotLayer.Hand {
         }
         val m = shelf.firstOrNull() ?: return; val r = page.shelfRect() ?: return
         val d = page.activity.resources.displayMetrics.density
-        c.save(); c.translate(r.centerX() / d, r.centerY() / d)
+        // the rail stays where it is, also while the page slides under the pen
+        val o = page.follows.gone
+        c.save(); c.translate(r.centerX() / d + o.x, r.centerY() / d + o.y)
         val s = picture(m, 22f); c.drawPath(s.path, line.apply { strokeWidth = 1f })
         fill.color = HexColor.withAlpha(Ui.theme.text, 0xff)
         val g = s.tip.angle(); c.save(); c.translate(s.tip.x, s.tip.y); c.rotate(Math.toDegrees(g.toDouble()).toFloat())

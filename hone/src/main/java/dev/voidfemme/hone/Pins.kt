@@ -37,7 +37,7 @@ class Pins(private val page: HonePage) : PivotLayer.Edge {
         private set
 
     fun turn(to: Boolean) {
-        for (t in page.tools) { t.engine.roams = to; t.within = if (to) { -> cut(t) } else null }
+        for (t in page.tools) { t.engine.roams = to; t.within = if (to) { -> cut(t) } else null; t.slid = if (to) { -> if (pin(t).free) page.follows.gone else Vec2.Zero } else null }
         page.pivots.pinned = to; page.pivots.edge = if (to) this else null
         if (to == on) return
         on = to; docId = null
@@ -45,7 +45,7 @@ class Pins(private val page: HonePage) : PivotLayer.Edge {
             // nothing stays where it can't be reached
             glide?.cancel()
             val v = view()
-            if (v != null) for (p in chain.pivots.toList()) { val c = p.centre.target; if (!has(v, c)) chain.moveDot(p, Vec2(c.x.coerceIn(v.left, v.right), c.y.coerceIn(v.top, v.bottom))) }
+            if (v != null) for (p in chain.pivots.toList()) if (p.guest == null) { val c = p.centre.target; if (!has(v, c)) chain.moveDot(p, Vec2(c.x.coerceIn(v.left, v.right), c.y.coerceIn(v.top, v.bottom))) }
             for (t in page.tools) { t.engine.allInSight(); if (pin(t).free && v != null && !has(v, t.engine.pivot.target)) t.engine.goHome(); t.wake() }
             page.pivots.wake()
         }
@@ -62,6 +62,8 @@ class Pins(private val page: HonePage) : PivotLayer.Edge {
     /** The page is shown elsewhere, larger, or is another one: the pins go with it. */
     fun follow() {
         if (!on) return
+        // the pen is on their rails, and the page goes along with it: they get their places when it lifts
+        if (page.follows.riding) { if (docId == page.document.id) return; page.follows.drop() }
         val to = page.pageLie() ?: return
         val id = page.document.id
         if (docId != id) { leave(); docId = id; coming = true }
@@ -78,6 +80,7 @@ class Pins(private val page: HonePage) : PivotLayer.Edge {
         val parted = !pin(page.hostTool).free && chain.partFromHost()
         for (t in page.tools) pin(t).slide(lie, to)
         chain.slide(m); lie = to
+        page.guests.trust()
         page.pivots.apparatusMoved(); page.pivots.tracksMoved(); page.pivots.invalidate()
         for (t in page.tools) t.invalidate()
         if (parted) { page.host.say("The pivots went with the page. The apparatus stays on its wall."); page.trials.settled() }
@@ -104,21 +107,23 @@ class Pins(private val page: HonePage) : PivotLayer.Edge {
     /** The page's part of the window, dp. */
     private fun view(): RectF? { val d = page.density; return page.viewRect()?.let { RectF(it.left / d, it.top / d, it.right / d, it.bottom / d) } }
     /** Whether [p] (the instruments' dp) is where the page shows; always, while they aren't pins. */
-    fun sees(p: Vec2) = !on || view()?.let { has(it, p) } != false
+    fun sees(p: Vec2) = !on || view()?.let { has(it, p - page.follows.gone) } != false
+    /** Whether [t] lies on the page. */
+    fun free(t: ApparatusLayer) = pin(t).free
 
     /** What an apparatus is cut off at: the page's edge, but whole on its way to and from the rail. */
     private fun cut(t: ApparatusLayer): RectF? {
         val e = t.engine
         if (!pin(t).free) return null
         val here = if (e.isHeld) e.reachesOut && sees(e.pivot.value) else e.pivot.value.distanceTo(e.pivot.target) < 1f
-        return if (here) page.viewRect() else null
+        return if (here) page.viewRect()?.apply { val o = page.follows.gone; offset(o.x * page.density, o.y * page.density) } else null
     }
 
     private class Sign(val mark: EdgeMark, val off: Float, val at: () -> Vec2?, val legs: Boolean)
     private fun signs(): List<Sign> {
-        val v = view() ?: return emptyList(); val out = ArrayList<Sign>()
-        fun add(p: Vec2, legs: Boolean, at: () -> Vec2?) { EdgeMark.of(p, v.left, v.top, v.right, v.bottom)?.let { out += Sign(it, p.distanceTo(it.at), at, legs) } }
-        for (p in chain.pivots) if (!page.pivots.holds(p)) add(p.centre.value, false) { p.centre.value.takeIf { chain.byId(p.id) != null } }
+        val v = view() ?: return emptyList(); val gone = page.follows.gone; val out = ArrayList<Sign>()
+        fun add(p: Vec2, legs: Boolean, at: () -> Vec2?) { EdgeMark.of(p - gone, v.left, v.top, v.right, v.bottom)?.let { out += Sign(it, (p - gone).distanceTo(it.at), at, legs) } }
+        for (p in chain.pivots) if (p.guest == null && !page.pivots.holds(p)) add(p.centre.value, false) { p.centre.value.takeIf { chain.byId(p.id) != null } }
         for (t in page.tools) { val e = t.engine; if (pin(t).free && !e.isHeld) add(e.pivot.value, true) { e.pivot.value.takeIf { pin(t).free } } }
         // the nearest, the largest, on top
         return out.sortedByDescending { it.off }

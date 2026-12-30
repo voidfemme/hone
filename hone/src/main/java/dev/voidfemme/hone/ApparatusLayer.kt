@@ -1051,6 +1051,17 @@ class ApparatusLayer(context: Context) : View(context) {
     var share: ((MotionEvent) -> Boolean)? = null
     /** What it is cut off at, this view's px, while it lies partly out of sight: nothing past it is seen or touched. Null: it is whole. */
     var within: (() -> RectF?)? = null
+    /** How much further on the page is than the apparatus on it knows, dp, while it slides under the pen (an experiment, see [Alongside]). */
+    var slid: (() -> Vec2)? = null
+    override fun draw(canvas: Canvas) {
+        val o = slid?.invoke() ?: Vec2.Zero
+        if (o == Vec2.Zero) return super.draw(canvas)
+        canvas.save(); canvas.translate(-o.x * density, -o.y * density); super.draw(canvas); canvas.restore()
+    }
+    /** Whether the circle its arrow sweeps shows: not while a chain turns it. */
+    var sweeps: () -> Boolean = { true }
+    /** Whether a finger there takes a pivot that sits on its red dot. */
+    var fingerIsPivots: (at: PointF) -> Boolean = { false }
     /** Whether something else that a hand takes hold of is under ([x], [y]), for a mouse's pointer. */
     var beneath: ((x: Float, y: Float) -> Boolean)? = null
 
@@ -1072,7 +1083,9 @@ class ApparatusLayer(context: Context) : View(context) {
                 }
                 if (cursorAway()) return false
                 if (within?.invoke()?.contains(e.x, e.y) == false) return false
+                if (slid?.invoke()?.let { it != Vec2.Zero } == true) return false
                 if (device == InputDevice.STYLUS && penIsPivots(PointF(e.x, e.y))) return false
+                if (device != InputDevice.STYLUS && fingerIsPivots(PointF(e.x, e.y))) return false
                 // only a tap on the cursor itself turns it back; a near miss is a tap in the text beside it
                 nearMiss = besideCursor(e.x, e.y)
                 // the red dot's tap is cursor mode, and only that: it needs somewhere to put the cursor
@@ -1652,7 +1665,7 @@ class ApparatusLayer(context: Context) : View(context) {
             ring.alpha = 0xff
         }
         // compass ring with its detents, while the triangle is out in State B
-        if (shown == Mode.B && engine.triExt.value > 4f) {
+        if (shown == Mode.B && engine.triExt.value > 4f && sweeps()) {
             val r = kin.tipDistance(pose)
             val count = engine.detentCount
             line.strokeWidth = 0.6f

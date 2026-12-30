@@ -19,7 +19,7 @@ import kotlin.math.abs
  * Places on the page are in the frame everything had when the pen came down. Since then the page has slid by
  * [gone]: what was at p is seen at p - [gone], and a pen seen at q is on the page at q + [gone].
  */
-class Follow(private val view: Box) {
+class Follow(private val view: Box, /** The least and the most the page can slide ([gone]); null: as far as you like. */ reach: Box? = null) {
     /** Something the curve runs on: where it is on the page, all of it and its [dot]. */
     class Rail(val id: Int, val box: Box, val dot: Vec2)
 
@@ -28,8 +28,8 @@ class Follow(private val view: Box) {
     /** The page is sliding by itself. */
     val pushing get() = x.speed != 0f || y.speed != 0f
 
-    private val x = Axis(view.minX.toFloat(), view.maxX.toFloat())
-    private val y = Axis(view.minY.toFloat(), view.maxY.toFloat())
+    private val x = Axis(view.minX.toFloat(), view.maxX.toFloat(), reach?.minX?.toFloat(), reach?.maxX?.toFloat())
+    private val y = Axis(view.minY.toFloat(), view.maxY.toFloat(), reach?.minY?.toFloat(), reach?.maxY?.toFloat())
     private val wanted = LinkedHashMap<Int, Rail>()
 
     /**
@@ -55,7 +55,7 @@ class Follow(private val view: Box) {
     private fun slid(dx: Float, dy: Float): Vec2 { val v = Vec2(dx, dy); gone += v; return v }
 
     /** One direction of the page, across or down. */
-    private class Axis(val from: Float, val to: Float) {
+    private class Axis(val from: Float, val to: Float, val least: Float?, val most: Float?) {
         private var low = Float.POSITIVE_INFINITY; private var high = Float.NEGATIVE_INFINITY
         private var last = Float.NaN
         /** Which way the pen goes (1, -1, or 0 before it has), how far it has gone that way, and how far back since. */
@@ -66,7 +66,9 @@ class Follow(private val view: Box) {
 
         /** How much of the rails is out of sight on the side the pen goes to, with a little air round it. */
         private fun hidden(gone: Float): Float {
-            val h = if (way > 0) high + AIR - gone - to else from - (low - AIR - gone)
+            var h = if (way > 0) high + AIR - gone - to else from - (low - AIR - gone)
+            // no further than the page can go
+            if (way > 0) most?.let { h = minOf(h, it - gone) } else least?.let { h = minOf(h, gone - it) }
             return if (h.isFinite()) h.coerceAtLeast(0f) else 0f
         }
         /** The pen's way to that side. */

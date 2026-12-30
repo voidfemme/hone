@@ -77,4 +77,10 @@ class FollowTest {
     @Test fun onlyTheSideWhenThePenTurnsGears() {
         val f = follow(rail(2, 800.0, 400.0, 150.0)); for (i in 0..50) f.pen(Vec2(350f + 4 * i, 400f), along = false); assertEquals(Vec2.Zero, f.gone)
     }
+
+    @Test fun noFurtherThanThePageGoes() {
+        val f = Follow(view, Box(0.0, -50.0, 30.0, 1e6)).apply { rails(listOf(rail(1, 500.0, 400.0, 150.0), rail(2, 800.0, -200.0, 150.0))) }
+        val s = f.go(Vec2(350f, 400f), Vec2(660f, 100f), 200); repeat(300) { f.step(1 / 60f) }
+        assertEquals(30f, f.gone.x, 0.5f); assertTrue(f.gone.y in -50f..0f && f.gone.y < -30f); assertTrue(s.all { it.x < 0.6f })
+    }
 }

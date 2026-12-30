@@ -35,6 +35,9 @@ class Way(raw: List<Vec2>) {
     /** Which way it goes at [s], over a few dp of it: a hand's tremble doesn't turn it. */
     fun toward(s: Float): Vec2 = (at(s + SMOOTH) - at(s - SMOOTH)).normalized()
 
+    /** From the least to the most it reaches, across and down. */
+    val span: Pair<Vec2, Vec2> by lazy { Vec2(at.minOf { it.x }, at.minOf { it.y }) to Vec2(at.maxOf { it.x }, at.maxOf { it.y }) }
+
     /** How far along it is nearest [q], and how far off that is. */
     fun nearest(q: Vec2): Pair<Float, Float> {
         var best = Float.MAX_VALUE; var s = 0f
