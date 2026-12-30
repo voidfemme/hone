@@ -73,6 +73,12 @@ class Machines(private val page: HonePage) : PivotLayer.Hand {
     private val done = Runnable { over?.let(::fold) }
     private fun leave() { over = null; page.pivots.removeCallbacks(done) }
 
+    /** The chain [p] is in, folded at once, without its last tip on its first dot. */
+    fun foldNow(p: ChainPivot) {
+        val lead = chain.leadOf(p)
+        if (lead === chain.from(lead).last()) { page.host.wrong("A chain of two or more folds.", at = page.dotOf(p)); return }
+        before = null; fold(lead)
+    }
     private fun fold(lead: ChainPivot) {
         leave()
         // the arrow was pulled to the first dot to say so: it folds as it was

@@ -1551,8 +1551,13 @@ class ApparatusEngine {
         bars[0].ext.target += out; bars[1].ext.target -= out
     }
 
+    /** From its red dot to where it is kept, or null. */
+    fun homeFrom(): Vec2? = bounds?.let { homePosition(it) - pivot.value }
+    /** A finger on the dot carries it all, open legs or not ([GestureMap]). */
+    var carries = false
     /** Whether a finger on the dot slides it along the line between the legs: when it set off along that line, and until it pushes on past a leg, which then goes along with everything. */
     private fun slides(d: DragSession, p: Vec2): Boolean {
+        if (carries) return false
         val axis = Vec2.fromAngle(angle.target); val v = p - d.startPointer; val on = v.dot(axis)
         if (d.slides == null) d.slides = abs(on) > abs(v.dot(axis.perpendicular()))
         if (d.slides == true && (on > d.startExt1 + PUSH || on < -d.startExt0 - PUSH)) {

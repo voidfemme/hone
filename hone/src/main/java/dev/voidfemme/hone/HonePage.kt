@@ -986,6 +986,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     internal fun hosts(t: ApparatusLayer) = tools.size < 2 || hosting === t
     /** An apparatus as one of the pivots (an experiment: [Trial.GUEST]). */
     internal val guests by lazy { Guests(this) }
+    /** Gestures that do something else than they came with. */
+    internal val hands by lazy { Hands(this) }
 
     /** [second] comes, or is put away and goes, with its switch; and what is one hand's of a two-handed touch. */
     internal fun secondApplied() {

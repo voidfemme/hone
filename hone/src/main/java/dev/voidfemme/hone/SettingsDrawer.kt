@@ -17,13 +17,11 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
         Quick("write with", Halves("left", "right") { !on("left-handed") }) { flip("left-handed") },
         Quick("colours", Halves("day", "night") { Ui.theme.dark }) { page.setNight(!Ui.theme.dark); changed() },
         Quick("hold page", Halves.onOff { on("hold-page") }) { flip("hold-page") },
-        Quick("palm", section = ::palm),
         Quick("fit to you", section = ::fit),
+        Quick("gestures", section = ::gestures, wide = true),
         Quick("theme", section = ::theme),
         Quick("machine", section = ::machine),
-    ), first = 4)
-
-    private fun palm() = listOf(Parts.heading(c, "palm"), setting("palm-guard", "ignore fingers near the pen"), setting("palm-size", "size of a palm"))
+    ), first = 3)
 
     private fun fit() = listOf(
         Parts.heading(c, "fit to you"),
@@ -35,9 +33,15 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
             WordKey(c, "night", "night colours", { Ui.theme.dark }) { page.setNight(true); changed() }))),
         setting("hold-page", "hold the page still"), setting("glide", "words glide into place"),
         setting("letter-size", "text size"),
+        Parts.heading(c, "palm"), setting("palm-guard", "ignore fingers near the pen"), setting("palm-size", "size of a palm"),
         Parts.heading(c, "sound and touch"), setting("sound-volume", "sound"), setting("vibration", "vibration"), setting("show-refusals", "show what went wrong"),
         Parts.note(c, "Text size, and whether things move, follow Android's own settings."),
     )
+
+    private val board = GestureBook()
+    private fun gestures(): List<View> = listOf(Parts.heading(c, "gestures"),
+        Parts.note(c, "What each gesture does. Drag a block from one square to another, or up from the ones below, or tap it and then the square. What you change on the pivot changes on the apparatus too, unless it has its own."),
+        GestureBoard(page, board, changed))
 
     private fun put(t: Theme) { page.setTheme(t); changed() }
 
