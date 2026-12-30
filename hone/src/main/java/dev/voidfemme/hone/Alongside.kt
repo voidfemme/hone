@@ -72,6 +72,8 @@ class Alongside(private val page: HonePage) : PivotLayer.Slide {
             when (val r = chain.railOf(id)) {
                 is PivotChain.Rail.Circle -> listOf(circle(id, r))
                 // a line on the page has no dot: its middle stands for one. One that goes on for ever ends nowhere to go to
+                // a spiral goes on out: as far as its next turn
+                is dev.voidfemme.hone.core.apparatus.Coil -> listOfNotNull(box(r.outline())?.let { Drift.Rail(id, it, r.c) })
                 is Track -> if (r.open) emptyList() else box(r.way.span.toList().map { it + r.off })!!.let { b -> listOf(Drift.Rail(id, b, Vec2(b.centerX.toFloat(), b.centerY.toFloat()))) }
                 else -> emptyList()
             }

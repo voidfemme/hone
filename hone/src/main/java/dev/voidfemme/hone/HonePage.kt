@@ -1099,7 +1099,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         onNumberTap = { p -> host.speedTapped(p) }
         flickHomeSpeed = prefs.flickHomeSpeed
         onRide = { path -> practice?.note(dev.voidfemme.hone.core.apparatus.tutorial.Event.Ride(path)); followChapter() }
-        onChanged = { trials.note(); followChapter() }
+        onChanged = { trials.note(); val at = practice?.at; followChapter(); practice?.let { if (it.at == at && it.letGo(active.engine, chain)) host.chapterChanged() } }
         feel = Feel(activity, this).also { it.volume = prefs.soundVolume / 100f; it.haptics = prefs.haptics }
         onCue = { c -> feel?.cue(c) }
         onRing = { n -> feel?.hum(n) }

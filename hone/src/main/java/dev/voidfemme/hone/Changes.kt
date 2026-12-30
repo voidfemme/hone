@@ -74,5 +74,10 @@ object Changes {
         "Ellipses join the chain: a pivot's tip clicks onto one, and the pen goes on from it to the circle and back.",
         "Draw along pivots that are partly out of sight and the page slides gently with the pen.",
         "The pivots' thin lines take their colour from what is behind them, so they show on any colour. Each of these has a switch in tools, width.",
+    ), listOf(
+        "Two ellipses can touch. Pull an ellipse's second arrow onto another ellipse, a circle or a line: it clicks where they touch, and the pen goes on from one to the other.",
+        "A new lesson, a straight line from two circles: two arrows of the same length, turning against each other, draw a line. Circles and ellipses click onto it.",
+        "Spirals. Hold a pivot's arrow until it clicks, then slide away: the triangle points at your finger, and the further off you are the finer it turns. Lift without sliding for right, left, outward.",
+        "The lessons after the first minute notice again when a step is done.",
     ))
 }

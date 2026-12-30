@@ -94,7 +94,7 @@ internal fun PivotChain.rimNear(p: ChainPivot, want: Vec2): RimMeeting? {
     if (w.distanceTo(want) > 2 * PivotChain.JOIN_REACH) return null
     return all.near(w, PivotChain.JOIN_REACH).flatMap { t ->
         val l = byId(all.lead(t.id)) ?: return@flatMap emptyList()
-        if (l.rim != null || p.parent == t.id || leansOn(p, false, null, l)) return@flatMap emptyList()
+        if (l.rim != null || p.parent == t.id || leansOn(p, false, null, l) || pivots.any { it.touch != null } && relies(listOf(p), from(l))) return@flatMap emptyList()
         val pins = pins(l, true)
         listOf(false, true).mapNotNull { inside ->
             val (at, long) = touch(pins, c, r, a.toDouble(), inside); val spot = c + Vec2.fromAngle(at.toFloat()) * r
@@ -116,6 +116,7 @@ internal fun PivotChain.restsOn(p: ChainPivot) {
 /** Some lines are no longer rails (a switch went off): what was on them lets go and stays as it is. */
 fun PivotChain.dropLost() {
     for (l in pivots) if (l.rim != null && rimTrack(l) == null) l.rim = null
+    for (p in pivots) if (p.touch.let { it != null && it < PivotChain.HOST && tracks?.track(it) == null }) letGo(p)
     for (p in pivots) p.parent?.takeIf { it < PivotChain.HOST && tracks?.track(it) == null }?.let { unhang(p) }
 }
 
@@ -126,5 +127,6 @@ fun PivotChain.jointAt(at: Vec2, reach: Float = PivotChain.HIT_SLOP): PivotChain
 /** Undoes meeting [j]: both stay as they are, free. */
 fun PivotChain.part(j: PivotChain.Joint) {
     val l = pivots.firstOrNull { it.rim == j.from && rimTrack(it)?.id == j.to }
-    if (l != null) { l.rim = null; onCue?.invoke(Cue(CueKind.PART)) } else byId(j.from)?.let { part(it) }
+    val p = pivots.firstOrNull { it.touch == j.to && tracks?.curve(leadOf(it).id) == j.from }
+    if (p != null) letGo(p) else if (l != null) { l.rim = null; onCue?.invoke(Cue(CueKind.PART)) } else byId(j.from)?.let { part(it) }
 }

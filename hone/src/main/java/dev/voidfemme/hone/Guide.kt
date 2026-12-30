@@ -101,7 +101,7 @@ class Guide(context: Context, private val page: HonePage, private val changed: (
         val s = l.step
         line(l.lesson.title, l.at, l.steps.size)
         if (s != null) say(s.title, OURS[s.id] ?: s.hint, l.said, l.reading)
-        else say("Done", "That is all of it. Any step can be done again.", null, l.reading)
+        else say("Done", l.lesson.finish ?: "That is all of it. Any step can be done again.", null, l.reading)
         keys(listOfNotNull(if (s == null) l.next?.let { n -> key("next: ${n.title}") { page.startPractice(n.id) } } else null,
             if (l.at > 0) key("step back", "the step before") { l.go(l.at - 1) } else null, if (s != null) key("skip", "skip this step") { l.go(l.at + 1) } else null),
             places())
@@ -133,7 +133,8 @@ class Guide(context: Context, private val page: HonePage, private val changed: (
         private val OURS = mapOf(
             "first.unfold" to "Drag the red dot off the rail onto the page.",
             "first.flick" to "Take the apparatus out, then flick the red dot toward its place on the rail: it flies home.",
-            "pivots.place" to "Drag two pivots onto the page. They come from the rail, just under the apparatus.")
+            "pivots.place" to "Drag two pivots onto the page. They come from the rail, just under the apparatus.",
+            "straight.place" to "Drag two pivots from the rail onto the page. Leave about three fingers between them.")
     }
 }
 

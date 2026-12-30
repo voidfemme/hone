@@ -6,7 +6,7 @@ Distances are in dp. "Finger" means finger or mouse unless said otherwise.
 
 > **In Hone Next the apparatus is never the text cursor.** `HonePage` sets `instrumentOnly`, and the cursor is `LooseCursor`. Everything below about cursor mode (CURSOR) describes what the layer can still do by itself, which the recordings check. With `staysOpen` on, a tap on the red dot only slides the legs and the arrow in.
 
-> **With the experiments on** (voidfemme, 12/29; each has a switch, see `DONE.md`), some of what follows is different. The pivots, and the apparatus while no foot is on a wall, are pins in the page: they move with it, also out of sight, where a red triangle at the edge points to them. The apparatus can take any pivot's place in a chain, its red dot included. There are two apparatuses. A joint is carried by itself while every other stays pinned, and an arm carries the whole chain. An ellipse can meet a pivot's tip. With the switches off, everything is as written here.
+> **With the experiments on** (voidfemme, 12/29; each has a switch, see `DONE.md`), some of what follows is different. The pivots, and the apparatus while no foot is on a wall, are pins in the page: they move with it, also out of sight, where a red triangle at the edge points to them. The apparatus can take any pivot's place in a chain, its red dot included. There are two apparatuses. A joint is carried by itself while every other stays pinned, and an arm carries the whole chain. An ellipse can meet a pivot's tip, and the second of two linked arrows can meet another curve. Holding a pivot's arrow and sliding away tips its triangle, and its circle becomes a spiral. With the switches off, everything is as written here.
 
 ## The apparatus
 
@@ -126,7 +126,7 @@ Parts make short, dry sounds as they click, and vibrate where the tablet can. A 
 
 ## Lessons
 
-`hone-core/.../apparatus/tutorial/` holds practice lessons as data: a title, one sentence, and a goal the engine itself checks. `Tutorial` follows a person through them (`frame` each frame, `note` for what only the page sees). How they are shown is yours to design. Don't edit the file. If a sentence doesn't suit where you have put things, show your own wording for that step's id.
+`hone-core/.../apparatus/tutorial/` holds practice lessons as data: a title, one sentence, and a goal the engine itself checks. `Tutorial` follows a person through them (`frame` each frame, `note` for what only the page sees). How they are shown is yours to design. Don't edit the file. If a sentence doesn't suit where you have put things, show your own wording for that step's id. `StraightLine.kt` beside it is one more lesson of the same kind, which `LessonRun.all` adds.
 
 ## Constructions
 

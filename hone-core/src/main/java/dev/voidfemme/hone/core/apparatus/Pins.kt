@@ -25,7 +25,7 @@ data class PageLie(val at: Vec2, val k: Float = 1f) {
 fun PivotChain.slide(m: PageLie) {
     for (p in pivots) {
         carry(p.centre, m); carry(p.arm.shown, m)
-        p.freeLength *= m.k
+        p.freeLength *= m.k; p.spot = if (p.touch == null) p.spot * m.k else m.out(p.spot); p.pole = m.out(p.pole)
         p.loop = p.loop?.times(m.k)
     }
 }
@@ -33,7 +33,7 @@ fun PivotChain.slide(m: PageLie) {
 internal fun carry(f: Vec2Follower, m: PageLie) { f.value = m.out(f.value); f.target = m.out(f.target); f.velocity = f.velocity * m.k }
 
 /** The same pieces, seen through [m]. */
-fun ChainState.through(m: PageLie) = ChainState(pieces.map { it.copy(at = m.out(it.at), length = it.length * m.k, loop = it.loop?.times(m.k)) }, hostNext)
+fun ChainState.through(m: PageLie) = ChainState(pieces.map { it.copy(at = m.out(it.at), spot = it.spot * m.k, length = it.length * m.k, loop = it.loop?.times(m.k)) }, hostNext)
 
 /** Without the apparatus: what was joined to it stands free. */
 fun ChainState.alone(): ChainState {
@@ -41,7 +41,7 @@ fun ChainState.alone(): ChainState {
     fun Int?.stays() = takeIf { it != null && (it < PivotChain.HOST || it in ids) }
     // a string that went round an apparatus's dot is loose
     fun whole(p: ChainState.Piece): Boolean { var at = p; repeat(pieces.size) { val n = at.next ?: return true; at = here.firstOrNull { it.id == n } ?: return false }; return true }
-    return ChainState(here.map { p -> p.copy(parent = p.parent.stays(), next = p.next.stays(), stem = p.stem.stays(), hold = p.hold.stays(), rim = p.rim.stays(), loop = p.loop.takeIf { whole(p) }) }, null)
+    return ChainState(here.map { p -> p.copy(parent = p.parent.stays(), next = p.next.stays(), stem = p.stem.stays(), hold = p.hold.stays(), rim = p.rim.stays(), touch = p.touch.stays(), loop = p.loop.takeIf { whole(p) }) }, null)
 }
 
 val ChainState.empty get() = pieces.isEmpty()

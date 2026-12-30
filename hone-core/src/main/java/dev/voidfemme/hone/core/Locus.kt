@@ -2,6 +2,8 @@ package dev.voidfemme.hone.core
 
 import dev.voidfemme.hone.core.apparatus.StringLoop
 import dev.voidfemme.hone.core.apparatus.Vec2
+import dev.voidfemme.hone.core.apparatus.Way
+import dev.voidfemme.hone.core.apparatus.angleDelta
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -75,6 +77,16 @@ sealed class Locus {
             for (a in arms) { val g = a.angle + a.turn * t; x += a.reach * cos(g); y += a.reach * sin(g) }
             return Vec2(x.toFloat(), y.toFloat())
         }
+        /** Two arrows of one length turning against each other at one speed go nowhere but to and fro: the ends of that straight line, or null. */
+        val ends: Pair<Vec2, Vec2>? get() {
+            val (a, b) = arms.takeIf { it.size == 2 } ?: return null
+            if (abs(a.reach - b.reach) > FLAT || abs(a.turn + b.turn) > 1e-9) return null
+            // half way between the two arrows
+            val u = Vec2.fromAngle(a.angle + angleDelta(a.angle, b.angle) / 2) * (a.reach + b.reach)
+            return (c - u) to (c + u)
+        }
+        /** As a rail: a flat one is one line there, not one there and one back on top of it. */
+        fun way(): Way = Way(ends?.toList() ?: points(Way.GAP))
         override fun points(gap: Float, stray: Double): List<Vec2> {
             // no faster than every arm turning the same way, and no more bent than all of them bending together
             val fast = arms.sumOf { it.reach * abs(it.turn) }.coerceAtLeast(1e-6); val bend = arms.sumOf { it.reach * it.turn * it.turn }.coerceAtLeast(1e-6)
@@ -84,6 +96,7 @@ sealed class Locus {
         }
         override fun placed(by: Vec2, k: Float) = Chain((c + by) * k, arms.map { it.copy(reach = it.reach * k) }, turns, closed)
         override val anchor get() = c
+        private companion object { /** So nearly one length that nobody could see it is not, dp. */ const val FLAT = 0.15f }
     }
 
     /** A loop of string this [long] round [pins] and the pen. */

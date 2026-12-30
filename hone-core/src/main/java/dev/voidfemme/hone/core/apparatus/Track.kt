@@ -128,4 +128,7 @@ interface Tracks {
     /** The curve of the string whose first pin is [lead], as a rail ([StringRails]), or null; and which string a rail is, or null. */
     fun loop(lead: Int): Track? = null
     fun lead(id: Int): Int? = null
+    /** The number of the rail that is what the linked chain from [lead] on draws, or null; and which chain draws a rail, or null. */
+    fun curve(lead: Int): Int? = null
+    fun turns(id: Int): Int? = null
 }

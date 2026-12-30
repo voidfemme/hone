@@ -189,7 +189,7 @@ class Guest(val id: Int, private val chain: PivotChain, val engine: ApparatusEng
     fun penRides(at: Vec2): Boolean {
         val p = piece ?: return false
         if (!joined) return false
-        if (chain.linked(p)) return chain.gripAt(at) != null || chain.stringAt(at) != null
+        if (chain.linked(p)) return chain.gripAt(at) != null || chain.stringAt(at) != null || chain.curveUnder(at, PivotChain.RAIL_REACH, null) != null
         val rail = chain.railAt(at)?.let { chain.railOf(it) } ?: return false
         return rail.distance(at) < at.distanceTo(p.centre.value) - dot
     }

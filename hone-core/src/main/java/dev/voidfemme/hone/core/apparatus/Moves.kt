@@ -12,14 +12,14 @@ class ChainState internal constructor(internal val pieces: List<Piece>, internal
     internal data class Piece(
         val id: Int, val at: Vec2, val angle: Float, val length: Float, val parent: Int?, val side: Int, val beyond: Boolean?,
         val next: Int?, val speed: Speed, val reverse: Boolean, val folded: Boolean, val loop: Double?, val machine: Machine?, val phase: Double, val stem: Int?, val hold: Int?,
-        val rim: Int? = null, val rimAt: Double = 0.0, val rimIn: Boolean = false,
+        val rim: Int? = null, val rimAt: Double = 0.0, val rimIn: Boolean = false, val touch: Int? = null, val tilt: Float = 0f, val spot: Vec2 = Vec2.Zero,
     )
 
     /** Whether they stand as in [o], but for less than anyone can see. */
     fun same(o: ChainState): Boolean = hostNext == o.hostNext && pieces.size == o.pieces.size && pieces.sortedBy { it.id }.zip(o.pieces.sortedBy { it.id }).all { (a, b) ->
         a.at.distanceTo(b.at) < NEAR && abs(angleDelta(a.angle, b.angle)) * maxOf(a.length, 1f) < NEAR && abs(a.length - b.length) < NEAR &&
             (a.loop == null) == (b.loop == null) && abs((a.loop ?: 0.0) - (b.loop ?: 0.0)) < NEAR &&
-            a.copy(at = b.at, angle = b.angle, length = b.length, beyond = b.beyond, loop = b.loop, phase = b.phase, rimAt = b.rimAt) == b
+            abs(a.tilt - b.tilt) < 0.005f && a.copy(tilt = b.tilt, spot = b.spot, at = b.at, angle = b.angle, length = b.length, beyond = b.beyond, loop = b.loop, phase = b.phase, rimAt = b.rimAt) == b
     }
     internal companion object { const val NEAR = 0.5f }
 }
@@ -105,7 +105,7 @@ class Moves(private val top: () -> Any?, private val topAhead: () -> Any?) {
 
 /** Every pivot as it stands now (where it is going, not on the way there). */
 fun PivotChain.state() = ChainState(pivots.map { p ->
-    ChainState.Piece(p.id, p.centre.target, angle(p, true), radius(p, true), p.parent, p.side, p.beyond, p.next, p.speed, p.reverse, p.folded, p.loop, p.machine, p.phase, p.stem, p.hold, p.rim, p.rimAt, p.rimIn)
+    ChainState.Piece(p.id, p.centre.target, angle(p, true), radius(p, true), p.parent, p.side, p.beyond, p.next, p.speed, p.reverse, p.folded, p.loop, p.machine, p.phase, p.stem, p.hold, p.rim, p.rimAt, p.rimIn, p.touch, p.tilt, if (p.parent == null) Vec2.Zero else p.spot)
 }, hostNext)
 
 /** Back to [s]: pieces that are still there glide, others appear or go. */
@@ -114,7 +114,7 @@ fun PivotChain.restore(s: ChainState) {
         val p = byId(o.id) ?: ChainPivot(o.id, o.at, o.angle, o.length)
         p.centre.target = o.at; p.arm.angle = o.angle; p.freeLength = o.length
         p.parent = o.parent; p.side = o.side; p.beyond = o.beyond; p.next = o.next
-        p.speed = o.speed; p.reverse = o.reverse; p.folded = o.folded; p.loop = o.loop; p.machine = o.machine; p.phase = o.phase; p.stem = o.stem; p.hold = o.hold; p.rim = o.rim; p.rimAt = o.rimAt; p.rimIn = o.rimIn
+        p.speed = o.speed; p.reverse = o.reverse; p.folded = o.folded; p.loop = o.loop; p.machine = o.machine; p.phase = o.phase; p.stem = o.stem; p.hold = o.hold; p.rim = o.rim; p.rimAt = o.rimAt; p.rimIn = o.rimIn; p.touch = o.touch; p.tilt = o.tilt; p.spot = o.spot
         p
     }, s.hostNext)
 }

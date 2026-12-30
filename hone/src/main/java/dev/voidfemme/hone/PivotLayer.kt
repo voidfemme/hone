@@ -21,6 +21,7 @@ import dev.voidfemme.hone.core.apparatus.PivotChain
 import dev.voidfemme.hone.core.apparatus.armAt
 import dev.voidfemme.hone.core.apparatus.carryWhole
 import dev.voidfemme.hone.core.apparatus.jointAt
+import dev.voidfemme.hone.core.apparatus.leans
 import dev.voidfemme.hone.core.apparatus.part
 import dev.voidfemme.hone.core.apparatus.StringLoop
 import dev.voidfemme.hone.core.apparatus.Vec2
@@ -85,7 +86,7 @@ class PivotLayer(context: Context) : View(context) {
     }
 
     /** The page moved or changed under pieces whose tips are on its lines. */
-    fun tracksMoved() { if (chain.pivots.any { p -> p.parent.let { it != null && it < PivotChain.HOST } }) { chain.tracksMoved(); wake() } }
+    fun tracksMoved() { if (chain.pivots.any { p -> p.parent.let { it != null && it < PivotChain.HOST } || p.touch != null }) { chain.tracksMoved(); wake() } }
 
     /** An apparatus may be one of the pieces (an experiment, see [Guests]): makes the two of them one again after either moved. */
     var together: (() -> Unit)? = null
@@ -331,6 +332,7 @@ class PivotLayer(context: Context) : View(context) {
                 if (drag == null && ride == null && parting == null && numbered == null && unlinking == null && loosening == null && tapped == null && carrying == null) return false
                 dotSeen = drag?.let { d -> val c = chain.centre(chain.byId(d.piece.next).takeIf { d.part == PivotChain.Part.TRIANGLE } ?: d.piece); page?.contains(c.x * density, c.y * density) } != false
                 hand?.began(drag)
+                tipping?.began(drag.takeIf { !pen }, at)
                 movedFar = false
                 pointerId = e.getPointerId(0)
                 downAt = PointF(e.x, e.y); lastAt = at
@@ -368,6 +370,8 @@ class PivotLayer(context: Context) : View(context) {
     private var movedFar = false
     /** A finger down on a meeting's red line: a tap there undoes the meeting. */
     private var parting: PivotChain.Joint? = null
+    /** An arrow held to tip its triangle, while that is on. */
+    var tipping: Tipping? = null
     /** A whole chain in a finger, by an arm or a red mark. */
     private var carrying: dev.voidfemme.hone.core.apparatus.Carry? = null
     private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
@@ -378,6 +382,7 @@ class PivotLayer(context: Context) : View(context) {
         if (d != null) {
             // a press on the ring that hasn't gone anywhere yet leaves the speed as it is
             if (d.part == PivotChain.Part.RING && !movedFar) return
+            if (tipping?.moved(at, movedFar) == true) return
             val was = d.piece.speed
             d.move(at)
             hand?.moved(d, at)
@@ -395,6 +400,7 @@ class PivotLayer(context: Context) : View(context) {
         val flicked = !cancel && drag?.let { flicksHome(it, pointerId) } == true
         pointerId = -1
         hand?.lifted()
+        tipping?.lifted(cancel)
         // the page went along: everything gets its new place first, and then the line goes in there
         val ended = ride != null && gone != Vec2.Zero
         if (ended) ride?.end()
@@ -422,6 +428,10 @@ class PivotLayer(context: Context) : View(context) {
         } else if (d0 != null && d0.part == PivotChain.Part.DOT && d0.piece !== fresh && !cancel && !movedFar && chain.inRods(d0.piece)) {
             chain.moveDot(d0.piece, dotAt)
             onSay?.invoke(chain.turnHold(d0.piece) + ".")
+        }
+        else if (d0 != null && d0.part == PivotChain.Part.TRIANGLE && !cancel && !movedFar) chain.joints().firstOrNull { it.pole != null && d0.piece.touch == it.to && it.at.distanceTo(chain.tip(d0.piece)) < 1f }?.let {
+            // an ellipse's second arrow never leaves the red line it is joined at, so a tap there is a tap on that
+            chain.part(it); onSay?.invoke("Meeting undone")
         }
         onRing?.invoke(null)
         // the ring moves no piece; an arrow on a dot moves that dot
@@ -457,6 +467,7 @@ class PivotLayer(context: Context) : View(context) {
             if (!cancel && movedFar) onRide?.invoke(r.path)
         }
         (ride as? PivotChain.Ride)?.let { r ->
+            if (!ended) r.end()
             if (!cancel && r.points.size >= 2) onInk?.invoke(there(r.points).map { PointF(it.x * density, it.y * density) })
             if (!cancel && r.points.size >= 2) onRide?.invoke(r.path.toList())
         }
@@ -591,6 +602,7 @@ class PivotLayer(context: Context) : View(context) {
             val c = p.centre.value
             if (p.id == riding || p.folded || chain.linked(p)) continue
             if (p.guest?.let { !it.joined || it.showsCircle } == true) continue
+            if (chain.leans(p)) { (chain.railOf(p.id) as? dev.voidfemme.hone.core.apparatus.Coil)?.let { drawRail(canvas, it) }; continue }
             canvas.drawCircle(c.x, c.y, chain.radius(p), hair)
         }
         // the apparatus's rail, once a piece hangs off it (in compass mode the apparatus shows its own circle already)
@@ -608,6 +620,11 @@ class PivotLayer(context: Context) : View(context) {
     private fun drawRail(canvas: Canvas, r: PivotChain.Rail) = when (r) {
         is PivotChain.Rail.Circle -> canvas.drawCircle(r.c.x, r.c.y, r.r, hair)
         is PivotChain.Rail.Line -> canvas.drawLine(r.a.x, r.a.y, r.b.x, r.b.y, hair)
+        is dev.voidfemme.hone.core.apparatus.Coil -> {
+            path.reset()
+            r.outline().forEachIndexed { i, q -> if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }
+            canvas.drawPath(path, hair)
+        }
         // its own line is on the page already
         is dev.voidfemme.hone.core.apparatus.Track -> {}
     }
@@ -619,8 +636,8 @@ class PivotLayer(context: Context) : View(context) {
         hair.color = red.color
         hair.strokeWidth = 1f
         for (j in chain.joints()) {
-            val from = chain.byId(j.from) ?: continue
-            val d = (j.at - from.centre.value).normalized()
+            val from = j.pole ?: chain.byId(j.from)?.centre?.value ?: continue
+            val d = (j.at - from).normalized()
             if (d == Vec2.Zero) continue
             val a = j.at - d * MEETING_HALF; val b = j.at + d * MEETING_HALF
             canvas.drawLine(a.x, a.y, b.x, b.y, hair)

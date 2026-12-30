@@ -17,7 +17,7 @@ internal fun PivotChain.moveJoint(p: ChainPivot, to: Vec2) {
     if (!linked(p)) yields(p)
     val here = mates(p)
     // the arrow that ends nowhere keeps its tip where it is
-    val held = if (linked(p)) here.filter { it.next == null && !it.folded && it.machine == null }.map { it to tip(it, true) } else emptyList()
+    val held = if (linked(p)) here.filter { it.next == null && !it.folded && it.machine == null && it.touch == null }.map { it to tip(it, true) } else emptyList()
     val ends = (reaching(p).map { it.centre.target to it.least } + here.mapNotNull { q -> linkedTip(q, true)?.let { it to q.least } } + held.map { it.second to it.first.least }).distinct()
     val lead = leadOf(p)
     // a string that rests on a circle has no length of its own to keep to
@@ -97,10 +97,10 @@ fun PivotChain.whole(p: ChainPivot): List<ChainPivot>? {
     while (todo.isNotEmpty()) {
         val a = todo.removeFirst(); if (!out.add(a)) continue
         if (a.next == PivotChain.HOST || a.parent == PivotChain.HOST || a.id == hostNext) return null
-        todo += web(a); todo += pivots.filter { it.parent == a.id || it.rim == a.id }
+        todo += web(a); todo += pivots.filter { it.parent == a.id || it.rim == a.id || it.touch == a.id }
         byId(a.parent)?.let { todo += it }; byId(a.rim)?.let { todo += it }
-        a.parent?.takeIf { it < PivotChain.HOST }?.let { t -> byId(tracks?.lead(t))?.let { todo += it } }
-        tracks?.loop(a.id)?.let { t -> todo += pivots.filter { it.parent == t.id } }
+        for (t in listOfNotNull(a.parent, a.touch)) if (t < PivotChain.HOST) byId(tracks?.lead(t) ?: tracks?.turns(t))?.let { todo += it } else byId(t)?.let { todo += it }
+        for (t in listOfNotNull(tracks?.loop(a.id)?.id, tracks?.curve(a.id))) todo += pivots.filter { it.parent == t || it.touch == t }
     }
     return out.toList()
 }
