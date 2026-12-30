@@ -72,5 +72,16 @@ class StrokePainter {
         const val LONG = 8
     }
 
-    fun stroke(canvas: Canvas, s: InkStroke) = points(canvas, s.points, s.color, s.width)
+    fun stroke(canvas: Canvas, s: InkStroke) = if (s.filled) shape(canvas, s) else points(canvas, s.points, s.color, s.width)
+
+    private fun shape(canvas: Canvas, s: InkStroke) {
+        path.rewind()
+        path.fillType = Path.FillType.EVEN_ODD
+        s.points.forEachIndexed { i, p -> if (i == 0 || p.pressure <= 0f) { if (i > 0) path.close(); path.moveTo(p.x, p.y) } else path.lineTo(p.x, p.y) }
+        path.close()
+        paint.style = Paint.Style.FILL; paint.color = s.color
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.STROKE
+        path.fillType = Path.FillType.WINDING
+    }
 }

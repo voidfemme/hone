@@ -107,12 +107,25 @@ class FlipBook(val fig: DocFigure, val part: String?) {
         return fig.copy(strokes = fig.strokes.toMutableList().apply { addAll(if (last < 0) size else last + 1, ink.map(::owned)) })
     }
 
+    /** [s], in the drawing's own coordinates, put into frame [at] just over its stroke [over]; null: under all of them. */
+    fun put(at: Int, s: InkStroke, over: Long?): DocFigure {
+        if (at > 0) return with(live.copy(frames = live.frames.mapIndexed { i, f -> if (i != at - 1) f else f.toMutableList().apply { add(indexOfFirst { it.id == over } + 1, s.withPoints(s.points, s.tags - JoinDrawings.PART - Detailing.DETAIL)) } }))
+        val i = if (over == null) fig.strokes.indexOfFirst(live::governs).coerceAtLeast(0) else fig.strokes.indexOfFirst { it.id == over } + 1
+        return fig.copy(strokes = fig.strokes.toMutableList().apply { add(i, owned(s)) })
+    }
+    /** Stroke [id] of frame [at] as [to] makes it. */
+    fun repainted(at: Int, id: Long, to: (InkStroke) -> InkStroke): DocFigure {
+        fun all(l: List<InkStroke>) = l.map { if (it.id == id) to(it) else it }
+        return if (at == 0) fig.copy(strokes = all(fig.strokes)) else with(live.copy(frames = live.frames.mapIndexed { i, f -> if (i == at - 1) all(f) else f }))
+    }
+
     /**
      * Frame [at] without the stretches in [gone] (by stroke id). With nothing left of the first frame the next
      * one that has something in it is the first; null when none has and nothing else is left of the drawing.
+     * [cut]: what is left of the filled shapes it went over, as in [Doc.rubbed].
      */
-    fun rubbed(at: Int, gone: Map<Long, List<ClosedRange<Double>>>): DocFigure? {
-        val left = ink(at).associate { s -> s.id to (gone[s.id]?.let { Rubbing.left(s, it) } ?: listOf(s)) }
+    fun rubbed(at: Int, gone: Map<Long, List<ClosedRange<Double>>>, cut: Map<Long, InkStroke?> = emptyMap()): DocFigure? {
+        val left = ink(at).associate { s -> s.id to (if (s.id in cut) listOfNotNull(cut[s.id]) else gone[s.id]?.let { Rubbing.left(s, it) } ?: listOf(s)) }
         if (at > 0) return with(live.copy(frames = live.frames.mapIndexed { i, f -> if (i == at - 1) left.values.flatten() else f }))
         // each stroke's pieces go where it was, so what lay over it still does
         if (left.values.any { it.isNotEmpty() }) return fig.copy(strokes = fig.strokes.flatMap { left[it.id] ?: listOf(it) })

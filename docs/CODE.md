@@ -37,6 +37,7 @@ What to call, by subject. The file is in the same order:
 - Styles: `target()` gives what to act on, then `style`, `heading`, `quote`, `setList`, `indent`, `clearStyle`, `wrapSelection`
 - Drawings and layers: `colourFigure`, `scaleFigure`, `rotateFigure`, `inLine`, `wrapText`, `toFront`, `addLayer`, `lockLayer`, `showLayer`, `moveLayer`, `joinDrawings`, `splitDrawing`
 - Details: ink drawn on a drawing joins it (`detail`, `detailOf`; the rules are in `core/Detailing.kt`). `PageInk.Content.piled` says the page has coloured ink or a picture: drawings are then painted into the coloured layer, so their order shows
+- Filled shapes: `fill` (a tap), `poured` (its outcome). A fill is one stroke of its drawing, tagged `fill`, whose points are its edges (`core/Fills.kt`); `core/FillRegion.kt` finds the region, `FillInk.kt` paints, cuts and places it
 - Tables: `tableCands` (drawings that look like tables), `openTable`, `makeTable`, `tableAt`, `addRow`, `alignColumn`, `floatTable`
 - Links, tags, details: `setLink`, `linkToNew`, `openLink`, `followBack`, `backlinks`, `tags`, `addTags`, `writeTags`, `setDetails`
 - Paper and export: `paperSizes`, `setPaper`, `export`, `exportPdf`
@@ -68,7 +69,7 @@ Beside `HonePage`:
 
 `core/Follow.kt` is what a live drawing follows. `Following.at` turns a `Dial` (how far along, or where a hand points) into a `Pose`. `HonePage.reading` finds the `Dial` for a `Binding`: a new source is a new `Binding` and a line there. `Ticker.kt` wakes the page on whole seconds or minutes, only while something shown needs it. `liveAt` finds a drawing where it is shown, not where it was drawn.
 
-`core/FlipBook.kt` is a drawing's frames: what is done to them (`FlipBook`) and which one shows at a moment (`Play`, worked out from the time). Frame 0 is the drawing's own ink; the rest are in `Live.frames`. While `HonePage.frames` is set, the pen and the eraser work on that frame only.
+`core/FlipBook.kt` is a drawing's frames: what is done to them (`FlipBook`) and which one shows at a moment (`Play`, worked out from the time). Frame 0 is the drawing's own ink; the rest are in `Live.frames`. While `HonePage.frames` is set, the pen, the eraser and fill work on that frame only (`HonePage.pourInto`, which also fills a drawing where it is shown when that isn't where it was drawn).
 
 ## Rules of the code
 

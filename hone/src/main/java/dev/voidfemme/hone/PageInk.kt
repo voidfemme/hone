@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import dev.voidfemme.hone.core.Damage
 import dev.voidfemme.hone.core.Deco
+import dev.voidfemme.hone.core.Fills
 import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.Rubbing
 import dev.voidfemme.hone.core.Tags
@@ -30,14 +31,17 @@ class PageInk {
                   val faded: Set<Long>, val hidden: Set<Long>, val width: Float,
                   /** How near the sheet is, and how wide it is then, px. */ val zoom: Float = 1f, val across: Float = 0f,
                   /** The strokes that are drawings, not writing. */ val drawn: Set<Long> = emptySet(),
-                  /** What the eraser has taken of them so far ([Damage.Page.gone]). */ val gone: Map<Long, List<ClosedRange<Double>>> = emptyMap()) {
+                  /** What the eraser has taken of them so far ([Damage.Page.gone]). */ val gone: Map<Long, List<ClosedRange<Double>>> = emptyMap(),
+                  /** And of filled shapes ([Damage.Page.cut]). */ val cut: Map<Long, Damage.Cut> = emptyMap()) {
         /**
          * There is coloured ink on the page. The coloured layer lies over the masks, so drawings in the
          * theme's ink are painted into it too, each in its place in the pile: on top of the coloured
          * ink they were drawn on, not behind it.
          */
-        internal val piled = drawn.isNotEmpty() && strokes.any { it.tags.containsKey(Tags.INK) && !it.tags.containsKey(Tags.DECO) || it.tags[Tags.KIND] == Tags.PICTURE }
-        internal val page = Damage.Page(strokes, tops, bottoms, faded, hidden, if (piled) drawn else emptySet(), gone)
+        internal val piled = drawn.isNotEmpty() && strokes.any { it.tags.containsKey(Tags.INK) && !it.tags.containsKey(Tags.DECO) || it.tags[Tags.KIND] == Tags.PICTURE || it.filled }
+        /** What is painted into the coloured layer whatever its colour: the drawings, and writing on what is filled. */
+        internal val pile = if (piled) drawn + Fills.written(strokes, drawn) else emptySet()
+        internal val page = Damage.Page(strokes, tops, bottoms, faded, hidden, pile, gone, cut)
     }
 
     /**
@@ -84,7 +88,7 @@ class PageInk {
 
     /** Whether [st] is painted into a mask in the theme's ink (its own strokes, underlines and strikes without a colour of their own). */
     private fun inMask(c: Content, st: InkStroke): Boolean {
-        if (c.piled && st.id in c.drawn) return false
+        if (st.id in c.pile) return false
         if (st.tags.containsKey(Tags.INK) || st.tags[Tags.KIND] == Tags.PICTURE) return false
         val d = st.tags[Tags.DECO] ?: return true
         return d == Deco.UNDERLINE || d == Deco.STRIKE || d == Deco.QUOTE || d == Deco.TODO
@@ -220,15 +224,11 @@ class PageInk {
             val decor = st.tags[Tags.KIND] == Tags.DECOR
             if (!mask && (cc == null || decor && st.tags[Tags.DECO] !in COLOURED_DECOR)) continue
             if (decor) pen.strokeWidth = maxOf(c.width, st.width) else {
-                // about as heavy as the canvas draws it: the stroke's width, thicker where you pressed harder
-                var pr = 0f
-                for (p in st.points) pr += p.pressure
-                pr /= st.points.size
-                pen.strokeWidth = maxOf(c.width, st.width * (0.55f + 0.9f * pr.coerceIn(0f, 1f)))
+                pen.strokeWidth = heavy(st, c.width)
             }
             // faded (being rewritten) or muted (a ticked to-do's line)
             val faded = st.id in c.faded || st.tags[Deco.MUTED] == "1"
-            if (mask) pen.color = 0xff000000.toInt() else pen.color = st.tags[Tags.INK]?.toIntOrNull()?.let { HexColor.withAlpha(it, 0xff) } ?: if (st.tags[Tags.KIND] == Tags.DOODLE) theme.doodleInk else theme.ink
+            if (mask) pen.color = 0xff000000.toInt() else pen.color = st.tags[Tags.INK]?.toIntOrNull()?.let { HexColor.withAlpha(it, 0xff) } ?: if (st.tags[Tags.KIND] == Tags.DOODLE || st.filled) theme.doodleInk else theme.ink
             pen.alpha = if (faded) 0x38 else 0xff
             if (!decor && st.points.size >= 3 && st.tags[Tags.FONT] != null) {
                 val target = when { !mask -> cc!!; st.tags[Tags.KIND] == Tags.DOODLE -> cd!!; else -> ci }
@@ -242,11 +242,23 @@ class PageInk {
             }
             flushFill()
             val target = when { !mask -> cc!!; st.tags[Tags.KIND] == Tags.DOODLE -> cd!!; else -> ci }
+            if (st.filled) { shape(c, st, band, top, target, pen.color); continue }
             if (left != null) { for (r in left) line(Rubbing.stretch(st.points, r.start, r.endInclusive), top, target, pen, faded); continue }
             if (faded || st.points.size <= InkStroke.RUN + 1) line(st.points, top, target, pen, faded) else inBand(st, band, top, target, pen)
         }
         flushFill()
         return missing
+    }
+
+    /** A filled shape, without what the eraser is taking of it just now. */
+    private fun shape(c: Content, st: InkStroke, band: Damage.Band, top: Float, target: Canvas, colour: Int) {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour }
+        val cut = c.cut[st.id]
+        if (cut == null) return target.drawPath(FillInk.path(st, 0f, top), fill)
+        target.saveLayer(band.left, band.top - top, band.right, band.bottom - top, null)
+        target.drawPath(FillInk.path(st, 0f, top), fill)
+        FillInk.rub(target, cut, 0f, top)
+        target.restore()
     }
 
     /** The parts of a long line that reach into [band]: a drawing's shading can be one line all over it, and mostly not where something was added. */
@@ -275,12 +287,19 @@ class PageInk {
         target.drawPath(path, pen)
     }
 
-    private companion object {
+    companion object {
+        /** How thick a line is painted: about as heavy as the canvas draws it, the stroke's width, thicker where you pressed harder; never less than [least]. */
+        fun heavy(st: InkStroke, least: Float): Float {
+            var pr = 0f
+            for (p in st.points) pr += p.pressure
+            pr /= maxOf(1, st.points.size)
+            return maxOf(least, st.width * (0.55f + 0.9f * pr.coerceIn(0f, 1f)))
+        }
         /** More of the stretch than this to paint again, and it is all painted: the copy wouldn't pay. */
-        const val MOST_AGAIN = 0.7
+        private const val MOST_AGAIN = 0.7
         /** Most points of a line painted in one go. */
-        const val STRETCH = 1000
+        private const val STRETCH = 1000
         /** Coloured decorations drawn with the coloured ink. */
-        val COLOURED_DECOR = setOf(Deco.UNDERLINE, Deco.STRIKE)
+        private val COLOURED_DECOR = setOf(Deco.UNDERLINE, Deco.STRIKE)
     }
 }

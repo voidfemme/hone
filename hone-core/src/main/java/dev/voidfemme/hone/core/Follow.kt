@@ -55,7 +55,8 @@ data class Dial(val share: Double, val points: Double? = null) {
 /** [follow] for the ink [own] (as it is kept, or laid out with [Follow.about] there too): what is the same at every moment is worked out once. */
 class Following(val follow: Follow, private val own: List<InkStroke>, private val frames: Int) {
     private val foot: Vec? by lazy { inkBox(own)?.let { Vec(it.centerX, it.maxY) } }
-    private val about: Vec? get() = follow.about ?: foot
+    /** The point it turns about: its foot when nobody said. */
+    val about: Vec? get() = follow.about ?: foot
     /** Which way it points as it was drawn: from the point it turns about to the far end of its ink, degrees clockwise from straight up. */
     val drawn: Double by lazy { about?.let { drawnAngle(own, it) } ?: 0.0 }
 
@@ -117,6 +118,14 @@ internal fun filled(strokes: List<InkStroke>, share: Double): List<InkStroke> {
     val top = (b.maxY - b.height * share).toFloat()
     return strokes.flatMap { s ->
         if (s.points.all { it.y >= top }) return@flatMap listOf(s)
+        if (s.filled) {
+            // a shape is cut straight across: where an edge goes over the line there is a corner
+            val rings = Fills.rings(s).map { r -> r.indices.flatMap { i ->
+                val a = r[i]; val c = r[(i + 1) % r.size]
+                listOfNotNull(a.takeIf { it.y >= top }, if ((a.y >= top) == (c.y >= top)) null else Vec(a.x + (c.x - a.x) * (top - a.y) / (c.y - a.y), top.toDouble()))
+            } }.filter { it.size >= 3 }
+            return@flatMap if (rings.isEmpty()) emptyList() else listOf(Fills.stroke(rings, null, s.color, s.tags))
+        }
         val out = ArrayList<List<dev.voidfemme.ink.InkPoint>>(); var run = ArrayList<dev.voidfemme.ink.InkPoint>()
         s.points.forEachIndexed { i, p ->
             val a = s.points.getOrNull(i - 1)

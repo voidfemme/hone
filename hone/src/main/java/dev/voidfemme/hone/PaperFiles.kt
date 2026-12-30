@@ -106,6 +106,11 @@ object PaperFiles {
                 var a = Float.MAX_VALUE; var b = -Float.MAX_VALUE
                 for (p in s.points) { if (p.y < a) a = p.y; if (p.y > b) b = p.y }
                 if (b < top - X || a > bottom + X) continue
+                if (s.filled) {
+                    fill.color = s.tags[Tags.INK]?.toIntOrNull()?.let { it or 0xff000000.toInt() } ?: 0xff1a1a1a.toInt()
+                    cv.drawPath(FillInk.path(s), fill)
+                    continue
+                }
                 // a picture: the picture itself in its frame (as on screen and in the SVG), not its frame's outline
                 if (s.tags[Tags.KIND] == Tags.PICTURE) {
                     var x0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE

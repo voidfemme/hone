@@ -219,7 +219,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
         if (figures.size != 1 || figures[0].imageFile != null) null else Parts.note(c, "Draw it again and again, a little further each time. A flick plays it."),
         FollowPart(page, { figures }, changed))
 
-    private fun inkOf(f: DocFigure): Set<Int?> = f.strokes.filter { it.tags[Tags.KIND] != Tags.PICTURE }.mapTo(HashSet()) { it.tags[Tags.INK]?.toIntOrNull() }
+    private fun inkOf(f: DocFigure): Set<Int?> = dev.voidfemme.hone.core.Fills.recoloured(f).mapTo(HashSet()) { it.tags[Tags.INK]?.toIntOrNull() }
     /** The compass is out, for a colour that isn't among the keys. It stays out from one drawing to the next. */
     private var picking = false
     private fun colour(): List<View> {

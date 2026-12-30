@@ -19,7 +19,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * What fingers do on the page, and the pen while [penSelects]. It lies on top of the page's own
+ * What fingers do on the page, and the pen while [penSelects], [penErases] or [penFills]. It lies on top of the page's own
  * layers, under its palm guard, and lets through what isn't its own: the pen's writing and
  * touches on placed controls.
  *
@@ -37,10 +37,13 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
     /** The pen rubs out instead of writing. Its own button does that whatever this says. */
     var penErases = false
 
+    /** The pen fills the shape it taps. */
+    var penFills = false
+
     /** The next touch is the pen with its button held, whatever the touch itself says. */
     var buttonHeld = false
 
-    private enum class Doing { NOTHING, MAYBE, SCROLL, CARRY, EXTEND, AREA, TWO, ZOOM, LASSO, RUB, SPENT }
+    private enum class Doing { NOTHING, MAYBE, SCROLL, CARRY, EXTEND, AREA, TWO, ZOOM, LASSO, RUB, FILL, SPENT }
     private var doing = Doing.NOTHING
     /** Something is being selected or carried just now. */
     val choosing get() = doing == Doing.CARRY || doing == Doing.EXTEND || doing == Doing.AREA || doing == Doing.LASSO
@@ -110,6 +113,7 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
                 page.rubAlong(e.x, e.y, e.x, e.y); page.rubShow(); invalidate()
                 return true
             }
+            if (pen && penFills) { doing = Doing.FILL; x0 = e.x; y0 = e.y; return true }
             if (pen && !penSelects) return false
             if (!pen && page.controlAt(e.x, e.y) != null) return false
             x0 = e.x; y0 = e.y; lastX = x0; lastY = y0; downAt = e.eventTime; was = page.lie
@@ -128,6 +132,12 @@ class PageFingers(context: Context, private val page: HonePage) : View(context) 
         }
         if (doing == Doing.LASSO) { lassoed(e); return true }
         if (doing == Doing.RUB) { rubbed(e); return true }
+        if (doing == Doing.FILL) {
+            // slid away from where it came down, it fills nothing
+            if (e.actionMasked == MotionEvent.ACTION_MOVE && hypot(e.x - x0, e.y - y0) > 3 * slop) doing = Doing.SPENT
+            if (e.actionMasked == MotionEvent.ACTION_UP) { page.fill(x0, y0); end() } else if (e.actionMasked == MotionEvent.ACTION_CANCEL) end()
+            return true
+        }
         // Android's own palm rejection takes a finger back by lifting it as "canceled"
         val takenBack = e.flags and CANCELED != 0 && (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_POINTER_UP)
         if (e.actionMasked == MotionEvent.ACTION_CANCEL || takenBack) {

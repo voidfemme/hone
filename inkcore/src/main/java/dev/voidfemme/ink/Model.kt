@@ -43,6 +43,9 @@ class InkStroke(
         floatArrayOf(a, b, c, d)
     }
 
+    /** Its points are the edges of a filled shape, not a line; a point of no pressure begins another ring of them. */
+    val filled: Boolean get() = tags["kind"] == "fill"
+
     /**
      * The box round each [RUN] pieces of the line, one after another, four numbers each as in [extent], worked out once:
      * whoever looks for the part of a long line that is near something need not look at all of it.

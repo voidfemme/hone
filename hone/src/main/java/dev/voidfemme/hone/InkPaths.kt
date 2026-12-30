@@ -19,7 +19,8 @@ internal object InkPaths {
                     Path().apply { fillType = Path.FillType.EVEN_ODD } to Paint(paintOf(st)).apply { style = Paint.Style.FILL_AND_STROKE; strokeWidth *= 0.5f }
                 }
                 FontInk.addTo(p, st)
-            } else out.add(pathOf(st) to paintOf(st))
+            } else if (st.filled) out.add(FillInk.path(st) to paintOf(st).apply { style = Paint.Style.FILL })
+            else out.add(pathOf(st) to paintOf(st))
         }
         out.addAll(fills.values)
         return out
@@ -35,7 +36,7 @@ internal object InkPaths {
         pr /= maxOf(1, st.points.size)
         strokeWidth = maxOf(1f, st.width * (0.55f + 0.9f * pr.coerceIn(0f, 1f)))
         color = st.tags[Tags.INK]?.toIntOrNull()?.let { HexColor.withAlpha(it, 0xff) }
-            ?: if (st.tags[Tags.KIND] == Tags.DOODLE) Ui.theme.doodleInk else Ui.theme.ink
+            ?: if (st.tags[Tags.KIND] == Tags.DOODLE || st.filled) Ui.theme.doodleInk else Ui.theme.ink
         if (st.tags[Deco.MUTED] == "1") alpha = 0x50
     }
 }

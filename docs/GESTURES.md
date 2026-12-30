@@ -30,6 +30,7 @@ Pulling a caliper leg off a side wall starts at that wall and moves inward, whic
 | Touch | Does |
 |---|---|
 | Pen | writes, draws, selects or erases, as the lit key says |
+| Pen, tap in a shape with fill lit | fills it; sliding away first calls it off |
 | Pen with its button held | erases, only the ink under it |
 | One finger, drag | moves the page, unless the page is held still |
 | One finger, tap | check box: tick. link: open. elsewhere: cursor there |
@@ -40,7 +41,7 @@ Pulling a caliper leg off a side wall starts at that wall and moves inward, whic
 | Two / three fingers, tap | undo / redo |
 | Finger on a name, pull out, slide to a key, let go | does that key; back to the start cancels |
 | Finger on undo or redo, pull sideways | runs through changes (if it proves smooth enough) |
-| Finger tap on write, draw, select, erase | stays in that mode |
+| Finger tap on write, draw, select, erase, fill | stays in that mode |
 | Finger holding one of those keys | that mode only while held |
 
 Everything on or beside the instrument keeps the meaning in `APPARATUS.md`.

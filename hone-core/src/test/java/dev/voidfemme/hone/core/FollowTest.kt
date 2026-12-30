@@ -15,6 +15,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -126,5 +127,14 @@ class FollowTest {
         val whole = Live(follow = Follow(Binding.Count(1), Follow.How.FILL)); val part = Live("1", whole.follow)
         val f = DocFigure(1, listOf(a, b), live = listOf(whole, part))
         assertEquals(listOf(a), f.inkOf(whole)); assertEquals(listOf(b), f.inkOf(part))
+    }
+
+    /** A filled shape shown from its foot up, for an export: cut straight across, its hole too, and still one shape. */
+    @Test fun aFilledShapeIsCutAcross() {
+        fun square(a: Double, b: Double) = listOf(Vec(a, a), Vec(b, a), Vec(b, b), Vec(a, b))
+        val s = Fills.stroke(listOf(square(0.0, 100.0), square(25.0, 75.0).reversed()), 7, 0)
+        val half = filled(listOf(s), 0.5).single()
+        assertTrue(half.filled); assertEquals(s.tags, half.tags); assertEquals(100.0 * 50 - 50 * 25, Fills.area(Fills.rings(half)), 1e-3)
+        assertFalse(Fills.holds(half, 10.0, 40.0)); assertTrue(Fills.holds(half, 10.0, 60.0)); assertFalse(Fills.holds(half, 50.0, 60.0)); assertTrue(Fills.holds(half, 50.0, 90.0))
     }
 }

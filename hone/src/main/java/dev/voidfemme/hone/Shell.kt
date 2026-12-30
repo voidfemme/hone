@@ -114,13 +114,15 @@ class Shell(context: Context, private val page: HonePage) : ViewGroup(context) {
         if (made) { put(supply, railL, y, cx, y + sup); put(shelf, cx, y, railL + col, y + sup) }
         else put(supply, cx - sup / 2, y, cx + sup / 2, y + sup)
         y += sup + px(8f)
-        val half = col / 2; val kh = px(56f)
+        val half = col / 2; val rows = (slots.size + 1) / 2
+        // on its side the tablet is short: the keys give a little, so all seven names stay
+        val kh = ((bottom - y - rule - 7 * px(48f)) / maxOf(1, rows)).coerceIn(px(48f), px(56f))
         slots.forEachIndexed { i, k ->
             if (k == null) return@forEachIndexed
             val c = i % 2; val top = y + i / 2 * kh
             put(k, railL + c * half, top, railL + (c + 1) * half, top + kh)
         }
-        y += (slots.size + 1) / 2 * kh + rule
+        y += rows * kh + rule
         val row = ((bottom - y) / 7).coerceIn(px(48f), px(56f))
         nameSlots.forEachIndexed { i, n -> if (n != null) put(n, railL, y + i * row, railL + col, y + (i + 1) * row) }
         val top = pageT + rule; val low = bottom - rule

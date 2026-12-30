@@ -1767,6 +1767,12 @@ private fun Doc.svgInk(sb: StringBuilder, laid: FlowResult, xHeight: Double, col
             continue
         }
         flushFont()
+        if (Fills.isFill(s)) {
+            sb.append("<path stroke=\"none\" fill-rule=\"evenodd\" fill=\"").append(s.tags[Tags.INK]?.toIntOrNull()?.let { Markdown.css(it) } ?: color).append("\" d=\"")
+            for (r in Fills.rings(s)) { r.forEachIndexed { i, v -> sb.append(if (i == 0) 'M' else 'L').append(f(v.x.toFloat())).append(' ').append(f(v.y.toFloat())).append(' ') }; sb.append("Z ") }
+            sb.append("\"/>\n")
+            continue
+        }
         sb.append("<path")
         s.tags[Tags.INK]?.toIntOrNull()?.let { sb.append(" stroke=\"").append(Markdown.css(it)).append('"') }
         if (s.tags[Deco.MUTED] == "1") sb.append(" stroke-opacity=\"0.35\"")
