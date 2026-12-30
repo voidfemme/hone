@@ -22,7 +22,7 @@ class TextKeys(private val page: HonePage, private val changed: () -> Unit) {
 
     fun act(what: (Set<Long>) -> Unit) {
         val ids = page.target()
-        if (ids.isEmpty()) page.host.say("Select some words first, or put the cursor in a paragraph.") else { what(ids); changed() }
+        if (ids.isEmpty()) page.host.needs(Spot.SELECT, "Select some words first, or put the cursor in a paragraph.") else { what(ids); changed() }
     }
     private fun words(): List<DocWord> { val ids = page.target(); return if (ids.isEmpty()) emptyList() else page.document.words.filter { it.id in ids } }
     private fun all(f: (WordStyle) -> Boolean): Boolean { val w = words(); return w.isNotEmpty() && w.all { f(it.style) } }

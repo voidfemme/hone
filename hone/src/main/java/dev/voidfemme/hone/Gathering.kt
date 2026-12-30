@@ -325,10 +325,10 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
             if (t === d) error("That box isn't there any more")
             if (d.changesLocked(t)) error("That's on a locked layer of “${d.title()}”")
             // on this thread, so what is read next is this
-            DocIo.save(engine.store, t) { page.host.say("Couldn't save the tick: ${it.message}") }
+            DocIo.save(engine.store, t) { page.host.failed("Couldn't save the tick: ${it.message}") }
         }) { r ->
             r.exceptionOrNull()?.let { e ->
-                page.host.say("Not ticked. ${e.message}.")
+                page.host.failed("Not ticked. ${e.message}.")
                 if (mine == openings) { if (was == null) ticks.remove(at) else ticks[at] = was; version++; shown() }
             }
         }

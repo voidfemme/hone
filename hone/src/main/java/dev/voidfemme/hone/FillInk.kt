@@ -63,7 +63,7 @@ object FillInk {
         /** All of a shape already filled, to have the new colour. */
         class Again(val figure: Long, val stroke: Long) : Got()
         /** [why]: what to say; null when there is nothing to say, as it is that colour already. */
-        class Nothing(val why: String?) : Got()
+        class Nothing(val why: String?, /** Where the shape is open, on the sheet, when it is only open too wide. */ val open: RectF? = null) : Got()
     }
 
     /**
@@ -83,7 +83,10 @@ object FillInk {
         val marks = near.map { s -> FillRegion.Mark(shown(s), !s.filled, if (s.filled) 0f else PageInk.heavy(s, dp) * k / 2, s.tags[Tags.KIND] == Tags.PICTURE) }
         val region = FillRegion(seen(near, all, k, w, h, dp), w, h, marks)
         val got = region.at((x - all.left) * k, (y - all.top) * k, 4 * dp * k, minOf(3 * dp, gap) * k, gap * k)
-            ?: return when (region.no) { FillRegion.No.PICTURE -> Got.Nothing("A picture can't be filled."); FillRegion.No.SMALL -> Got.Nothing("That is too small to fill. Go nearer first."); else -> open }
+            ?: return when (region.no) { FillRegion.No.PICTURE -> Got.Nothing("A picture can't be filled."); FillRegion.No.SMALL -> Got.Nothing("That is too small to fill. Go nearer first.")
+                // what would close it, were wider gaps let be: the widest opening is the one to see to
+                else -> region.at((x - all.left) * k, (y - all.top) * k, 4 * dp * k, minOf(3 * dp, gap) * k, maxOf(3 * gap, SEEN_GAP * dp) * k)?.gap()?.let { g ->
+                    Got.Nothing(open.why, RectF(all.left + g[0] / k, all.top + g[1] / k, all.left + g[2] / k, all.top + g[3] / k)) } ?: open }
 
         val owner = HashMap<Long, DocFigure>()
         for (f in doc.allFigures()) for (s in f.strokes) owner[s.id] = f
@@ -138,4 +141,6 @@ object FillInk {
     /** The same when a shape is cut, which the screen waits for. */
     private const val CUT_PIXELS = 1_000_000f
     private const val STRETCH = 1000
+    /** An opening up to this wide, dp, is pointed at when it is why nothing was filled. */
+    private const val SEEN_GAP = 150f
 }

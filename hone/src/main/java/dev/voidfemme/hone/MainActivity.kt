@@ -120,7 +120,8 @@ class MainActivity : ComponentActivity() {
         places = PlacesRow(this, page, { drawer.close() }, ::refresh)
         shell.strip.title.setOnClickListener { drawer.close(); places.rename() }
         val names = listOf(tools, text, insert, about, map, hand, SettingsDrawer(page, { drawer.close(); alone(trying) }, ::refresh).pulls).map { p -> p?.let { NameKey(this, it, drawer, out) } }
-        shell.assemble(listOf(write, draw, select, erase, undo, redo, fill, null), names, drawer, blade, typist, guide, words, lows, LooseCursor(this, page.settings, FieldSpot(page.host::fieldTextSize)), places)
+        shell.assemble(listOf(write, draw, select, erase, undo, redo, fill, null), names, drawer, blade, typist, guide, words, lows, LooseCursor(this, page.settings, FieldSpot(page.host::fieldTextSize)), places,
+            Refusals(this, page, { r -> shell.strip.say(r.why, long = r.kind == Refusal.Kind.FAILED) }) { feel?.refused(it) })
         // Android's back: the drawer goes in, then the selection goes, then the page before this one comes, then the app goes
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -173,6 +174,7 @@ class MainActivity : ComponentActivity() {
     /** One change back, or on again. False when there is none. */
     private fun step(back: Boolean): Boolean {
         val can = if (back) page.canUndo else page.canRedo
+        if (!can) Refusals.asked(if (back) undo else redo)
         if (back) page.undoLast() else page.redoLast()
         // what is open about it (a drawing's colour) shows it as it is again
         refresh()
@@ -244,6 +246,7 @@ class MainActivity : ComponentActivity() {
 
     private inner class Around : HonePage.Host {
         override fun say(text: String) { if (::shell.isInitialized) shell.strip.say(text) }
+        override fun refuse(r: Refusal) { if (::shell.isInitialized && ::drawer.isInitialized) shell.refusals.refuse(r) else say(r.why) }
         override fun storage(): View? = if (::shell.isInitialized) shell.home else null
         override fun secondStorage(): View? = if (::shell.isInitialized) shell.second else null
         override fun supply(): View? = if (::shell.isInitialized) shell.supply else null

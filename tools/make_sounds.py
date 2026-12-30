@@ -5,6 +5,7 @@
 
 Every sound is a small mono WAV worked out here from scratch. To use a recording instead, put a
 .wav with the same name in the app's files/sounds folder (or in assets/sounds, and build).
+stop, wrong, not-yet, here and failed are for what can't be done (Refusals in the app).
 The note, tick and hum files come in three: -low, -high and -top are the lead's note times 1/2, 2
 and 4. The app speeds each up or slows it down by at most an octave to reach any other pitch.
 """
@@ -105,6 +106,13 @@ def main():
         # half a second is a whole number of waves, so it loops with no seam
         n = RATE // 2
         save("hum-" + name, [math.sin(2 * math.pi * f * i / RATE) + 0.18 * math.sin(4 * math.pi * f * i / RATE) for i in range(n)], level * 0.4)
+
+    # what can't be done, softer than all the rest. Down for what is wrong, up for the way on.
+    save("stop", add(struck(180, 90, 60, WOOD, 1.2), 0, tap(18, 300, 0.9), 0.7), 0.5)
+    save("wrong", add(struck(LEAD, 110, 38, WOOD, 2), 95, struck(LEAD * 3 / 4, 170, 26, WOOD, 2)), 0.42)
+    save("not-yet", struck(LEAD, 150, 28, WOOD, 2), 0.4)
+    save("here", struck(LEAD * 3 / 2, 260, 16, BAR, 2), 0.4)
+    save("failed", struck(LEAD / 2, 420, 9, BAR, 4), 0.55)
 
 
 if __name__ == "__main__":

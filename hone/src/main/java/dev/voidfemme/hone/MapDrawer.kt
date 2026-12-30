@@ -11,10 +11,10 @@ class MapDrawer(private val page: HonePage, private val drawer: () -> Drawer, pr
 
     val pulls = Pulls("map", listOf(
         Quick("here", section = ::here),
-        Quick("back", act = { if (!page.followBack()) page.host.say("There is nothing to go back to.") else drawer().close() }),
+        Quick("back", act = { if (!page.followBack()) page.host.end("There is nothing to go back to.", -1) else drawer().close() }),
         Quick("find", section = ::find),
         Quick("new", act = { page.openNew(""); drawer().close() }),
-        Quick("index", act = { if (page.isRoot()) page.host.say("This is the opening page.") else { page.openRoot(); drawer().close() } }),
+        Quick("index", act = { if (page.isRoot()) page.host.end("This is the opening page.") else { page.openRoot(); drawer().close() } }),
         Quick("whole", section = ::whole, wide = true),
         Quick("loose", section = ::loose),
     ), first = 0)
@@ -62,8 +62,8 @@ class MapDrawer(private val page: HonePage, private val drawer: () -> Drawer, pr
         if (to.isEmpty()) into.put(Parts.note(c, "No links on it yet. Select words and press link to make a page of them."))
         for (t in to) into.put(row(g.title(t), "", "leads to: ${g.title(t)}") { walk(t) })
         into.put(Parts.heading(c, "in order"), Parts.keys(c, listOf(
-            WordKey(c, "previous", "previous page") { if (page.stepDoc(-1)) drawer().close() else page.host.say("This is the first page.") },
-            WordKey(c, "next", "next page") { if (page.stepDoc(1)) drawer().close() else page.host.say("This is the last page.") })),
+            WordKey(c, "previous", "previous page") { if (page.stepDoc(-1)) drawer().close() else page.host.end("This is the first page.", -1) },
+            WordKey(c, "next", "next page") { if (page.stepDoc(1)) drawer().close() else page.host.end("This is the last page.", 1) })),
             Parts.setting(page, "start-on-index", "start on the opening page"),
             WordKey(c, "what changed in hone") { page.openChanges(); drawer().close() })
     }

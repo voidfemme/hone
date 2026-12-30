@@ -270,3 +270,15 @@ Press **fill** on the rail, or hold it, and tap inside a shape with the pen. It 
 - Pictures and table cells are not filled.
 
 Tested by touch in `FillPageTest` and `FillKeySidewaysTest`; finding the region in `FillTest`. Not tried on a tablet.
+
+## When something can't be done
+It used to be only a line of text under the page. Now what refused reacts where it is, with a quiet sound, and the way on is shown (voidfemme, 12/29). `BAUHAUS.md` says what each looks like.
+
+- Everything goes through one place: `HonePage.Host.refuse`, with `end`, `wrong`, `needs` and `failed` as the short ways to say it. Whoever refuses gives what it knows of where (`Spot`); `Refusals` draws and `Feel.refused` sounds it. A new refusal needs one line. `say` is only for what went well.
+- A field that is given something that can't be shows what was typed struck out beside what fits, whichever field it is.
+- Fill that finds a shape open marks the opening itself.
+- A pivot's tip let go where it can't be joined is marked, and when a meeting is in the way, so is its red line (`PivotLayer.onRefuse`).
+- The next touch ends it. A finger that keeps pushing is told once. With Android's animations off nothing travels.
+- **settings, fit to you**: **show what went wrong** turns it off, and **sound** sets how loud it is. The sounds are `stop`, `wrong`, `not-yet`, `here` and `failed` in `tools/make_sounds.py`, and can be replaced like the others.
+
+Tested by touch in `RefusalTest`, `RefusalSidewaysTest` and `RefusalPivotTest`. Not tried on a tablet, and the sounds have not been heard on one.

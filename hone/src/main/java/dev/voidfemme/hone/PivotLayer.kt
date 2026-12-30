@@ -213,6 +213,8 @@ class PivotLayer(context: Context) : View(context) {
     var onLines: ((parts: List<List<PointF>>) -> Unit)? = null
     /** Something worth a word ("joined", "put away"). */
     var onSay: ((String) -> Unit)? = null
+    /** A tip was let go where it can't be joined, and why. Without this it is only said. */
+    var onRefuse: ((p: ChainPivot, why: String) -> Unit)? = null
 
     /** A pen stroke rode the rails: the rails it was handed along, in order. */
     var onRide: ((List<Int>) -> Unit)? = null
@@ -520,7 +522,8 @@ class PivotLayer(context: Context) : View(context) {
                 else if (chain.winds(p)) "Linked: slide the red dot between its walls with the pen, and it winds a spiral"
                 else if (string) "A string round the dots: touch the page with the pen to set its length"
                 else "Linked: go round the first circle with the pen, or pull any arrow's tip, and the last arrow draws")
-            else -> chain.refusal(p)?.let { onSay?.invoke(it) } ?: if (chain.pulls && chain.links().size < linkedAtDown) onSay?.invoke("Pulled apart") else {}
+            else -> chain.refusal(p)?.let { why -> onRefuse?.invoke(p, why) ?: onSay?.invoke(why) }
+                ?: if (chain.pulls && chain.links().size < linkedAtDown) onSay?.invoke("Pulled apart") else {}
         }
     }
 

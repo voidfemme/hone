@@ -77,7 +77,7 @@ class Machines(private val page: HonePage) : PivotLayer.Hand {
         leave()
         // the arrow was pulled to the first dot to say so: it folds as it was
         before?.let { chain.restore(it); chain.settleNow() }
-        Folding.refusal(chain, lead)?.let { page.pivots.letGo(); if (it.isNotEmpty()) page.host.say("$it."); return }
+        Folding.refusal(chain, lead)?.let { page.pivots.letGo(); if (it.isNotEmpty()) page.host.wrong("$it.", at = page.dotOf(lead)); return }
         val p = Folding.fold(chain, lead, freeName()) ?: return page.pivots.letGo()
         page.feel?.cue(Cue(CueKind.FOLD))
         if (prefs.haptics) page.pivots.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
@@ -104,7 +104,7 @@ class Machines(private val page: HonePage) : PivotLayer.Hand {
     private fun stray(m: Machine, at: Vec2, l: List<Vec2>) = String.format(java.util.Locale.ROOT, "%.1f dp", InkMachine.stray(m, at, l))
     fun useArms(p: ChainPivot, n: Int) {
         val m = p.machine ?: return
-        if (n !in 1..m.all.size) { page.host.say(if (n < 1) "One arm is the fewest." else "These are all the arms it has."); return }
+        if (n !in 1..m.all.size) { page.host.end(if (n < 1) "One arm is the fewest." else "These are all the arms it has.", if (n < 1) -1 else 1); return }
         p.useArms(n); page.pivots.wake()
         val ink = lastInk?.takeIf { it.first == p.id && it.second.distanceTo(p.centre.target) < 0.5f }
         page.host.say("${if (n == 1) "1 arm" else "$n arms"}${ink?.let { ", within ${stray(p.machine!!, it.second, it.third)}" }.orEmpty()}.")
@@ -179,7 +179,7 @@ class MachineKeys(private val page: HonePage, private val tick: () -> Unit, priv
     private val made get() = page.trials.machines
     private fun key(word: String, name: String = word, lit: () -> Boolean = { false }, act: () -> Unit) = BladeKey(word, view = { WordKey(c, word, name, lit) { act(); changed() } })
     private fun name(what: String, get: () -> String, set: (String) -> Unit) = BladeKey("", view = {
-        FieldRow(c, what, get, { v -> val n = v.trim().take(24); if (n.isEmpty()) "It needs a name.".also { page.host.say(it) } else { set(n); changed(); null } })
+        FieldRow(c, what, get, { v -> val n = v.trim().take(24); if (n.isEmpty()) "a name".also { page.host.say("It needs a name.") } else { set(n); changed(); null } })
             .also { it.minWidth = Parts.px(c, 104f); it.setPadding(Parts.px(c, 12f), 0, 0, 0) } })
 
     fun placed(p: ChainPivot): List<BladeKey> {

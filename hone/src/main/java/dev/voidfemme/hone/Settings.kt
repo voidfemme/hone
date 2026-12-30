@@ -144,7 +144,7 @@ object Settings {
         Setting("slant-by-hand", "pull toward this slant in degrees, or off (off, or -10 to 45)", { p -> p.tuning.target.manualSlantDeg?.let { f(it) } ?: "off" },
             { p, v -> if (bool(v) == false) { p.tuning = p.tuning.copy(target = p.tuning.target.copy(manualSlantDeg = null)); null }
                 else num(v, -10.0, 45.0)?.let { p.tuning = p.tuning.copy(target = p.tuning.target.copy(manualSlantDeg = it)); OK } ?: "off, or a number from -10 to 45" }, Effect.CLEANUP),
-        Setting("sound-volume", "how loud the apparatus and the pivots are; 0 is silent, and so is a muted tablet (0 to 100)", { it.soundVolume.toString() },
+        Setting("sound-volume", "how loud the apparatus, the pivots and what can't be done are; 0 is silent, and so is a muted tablet (0 to 100)", { it.soundVolume.toString() },
             { p, v -> v.toIntOrNull()?.takeIf { it in 0..100 }?.let { p.soundVolume = it; OK } ?: "a whole number from 0 to 100" }, Effect.NONE, ValueSpec.Number(0.0, 100.0, whole = true)),
         boolSetting("spell-guess", "spell check when guessing misread words (word list and words you've added)", { it.spellGuess }, { p, v -> p.spellGuess = v }, Effect.NONE),
         boolSetting("read-construction", "tap a circle, track or curve the instruments show and its measures come out; keep it as a thin dashed line, which is never ink, or ink it", { it.readConstruction }, { p, v -> p.readConstruction = v }, Effect.NONE),
@@ -153,6 +153,7 @@ object Settings {
             { it.snapping }, { p, v -> p.snapping = v }, Effect.NONE),
         floatSetting("eraser-size", "how wide the eraser is, dp", 4.0, 60.0, { it.eraserDp }, { p, v -> p.eraserDp = v }, Effect.NONE),
         floatSetting("fill-gap", "how wide a gap in a shape's outline fill still closes, dp", 0.0, 60.0, { it.fillGapDp }, { p, v -> p.fillGapDp = v }, Effect.NONE),
+        boolSetting("show-refusals", "when something can't be done, what refused moves or lights up, and points to what would work; off, the line under the page says so and nothing else does", { it.showsRefusals }, { p, v -> p.showsRefusals = v }, Effect.NONE),
         floatSetting("stroke-width", "width of your pen's line, dp", 0.5, 12.0, { it.strokeWidthDp }, { p, v -> p.strokeWidthDp = v }, Effect.RENDERER),
         Setting("text-width", "fixed width of the text in letter heights; 0 fills the screen (0, or 8 to 90)", { f(it.docColumn) },
             { p, v -> num(v, 0.0, 90.0)?.let { p.docColumn = if (it < 8) 0f else it.toFloat(); OK } ?: "0, or a number from 8 to 90" }),

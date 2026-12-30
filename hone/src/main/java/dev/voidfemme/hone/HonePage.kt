@@ -205,6 +205,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     interface Host {
         /** A short sentence about what just happened, or why nothing did. */
         fun say(text: String) {}
+        /** Something asked for that isn't done: why, where, and what would make it work. */
+        fun refuse(r: Refusal) { say(r.why) }
         /** The view in whose bounds the folded apparatus is kept; null while there is none. */
         fun storage(): View? = null
         /** The same for the second apparatus ([Trial.TWO]). */
@@ -234,7 +236,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         /** [mark] was drawn at [at] (the page's px). True: it's dealt with. False: it goes in as ink. */
         fun drew(mark: InkMark, at: RectF): Boolean = false
         /** Letters that can't be written yet, because no sample of them has been. */
-        fun lettersMissing(letters: Set<Char>) { say("Not in your letters yet: " + letters.joinToString(" ")) }
+        fun lettersMissing(letters: Set<Char>) { needs(Spot.LETTERS, "Not in your letters yet: " + letters.joinToString(" ")) }
         /** The apparatus's red dot held still at [at] ([HonePage.apparatus]'s px). */
         fun apparatusHeld(at: PointF) {}
         /** The folded apparatus tapped. */
@@ -563,7 +565,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     /** The letter size, live: the page and the cursor (whose height is the text's) follow. */
     fun letterSize(dp: Float) {
-        if (doc.meta.page != null) return say("On paper, the paper sets the letter size")
+        if (doc.meta.page != null) return host.needs(Spot.PAPER, "On paper, the paper sets the letter size", at = Spot.cursor(this))
         val v = (Math.round(dp * 2f) / 2f).coerceIn(4f, 48f)
         if (v == prefs.docXhDp) return
         prefs.docXhDp = v
@@ -778,7 +780,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** What control [id] sets: a value on this page, or a setting. */
     fun bindControl(id: Long, b: Binding) {
         if (doc.control(id) == null) return
-        if (!doc.controlMovable(id)) return say("That control is on a locked layer. Unlock it to change what it sets.")
+        if (!doc.controlMovable(id)) return host.needs(Spot.LAYERS, "That control is on a locked layer. Unlock it to change what it sets.", at = Spot.page(this) { controlRect(id) })
         edit {
             doc = doc.updateControl(id) { old ->
                 val spec = when (b) { is Binding.Setting -> settingSpec(b.key); is Binding.Time, is Binding.Count -> ValueSpec.Text; else -> old.spec ?: DocControl.defaultSpec(old.kind) }
@@ -1086,6 +1088,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         storageArea = { host.pivotReturn()?.takeIf { it.width > 0 }?.let { rectIn(it) } }
         onInk = { pts -> apparatusStroke(pts) }
         onSay = { s -> say(s) }
+        onRefuse = { p, why -> host.wrong(why, at = tipOf(p), cure = meetingBy(p)) }
         // the apparatus is one more pivot: on a wall, between walls, or as a compass
         hostRail = { hostTool.let { if (guests.takes(it)) null else it.engine.chainRail() } }
         hostDot = { hostTool.let { if (guests.takes(it)) null else it.engine.pinDot() } }
@@ -1379,7 +1382,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val f = read() ?: return
         val r = rectIn(penFrame); val d = activity.resources.displayMetrics.density
         val parts = dev.voidfemme.hone.core.apparatus.PageCut.cut(f.locus.points(1.5f, 0.02), r.left / d, r.top / d, r.right / d, r.bottom / d, PivotLayer.PIECE)
-        if (parts.isEmpty()) return say("None of it is on the page as it stands.")
+        if (parts.isEmpty()) return host.wrong("None of it is on the page as it stands.")
         apparatusLines(parts.map { p -> p.map { android.graphics.PointF(it.x * d, it.y * d) } })
     }
 
@@ -1564,7 +1567,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The clipboard's picture under the calipers' legs. */
     fun pasteUnderLegs() {
         val legs = active.underLegs() ?: return
-        clipboardPicture()?.let { addPicture(it, legs) } ?: say("There's no picture to paste")
+        clipboardPicture()?.let { addPicture(it, legs) } ?: host.end("There's no picture to paste")
     }
 
     /** Choose a picture to go under the calipers' legs. */
@@ -1587,10 +1590,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun indentParagraph(delta: Int) {
         putInWriting()
         Perf.input("indent", "by" to delta)
-        val p = cursorParagraph() ?: return say("Nothing to indent yet")
+        val p = cursorParagraph() ?: return host.end("Nothing to indent yet")
         val before = doc.paragraphs[p].indent
         val after = (before + delta).coerceIn(0, MAX_INDENT)
-        if (after == before) return say(if (delta > 0) "Indented as far as it goes" else "Already at the margin")
+        if (after == before) return host.end(if (delta > 0) "Indented as far as it goes" else "Already at the margin", delta)
         edit { doc = doc.withIndent(p, delta) }
         say(if (after == 0) "At the margin" else "Indented $after level${if (after == 1) "" else "s"}")
     }
@@ -1607,15 +1610,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (deleteTyped(behind)) return
         val c = caret?.takeIf { doc.find(anchorOf(it)) != null }
         if (c == null) {
-            if (!behind) return say("Nothing ahead: the cursor is at the end")
+            if (!behind) return host.end("Nothing ahead: the cursor is at the end", 1, Spot.cursor(this))
             if (returns > 0) { returns--; say("One ↵ taken away"); stateChanged(); display(); return }
-            val last = doc.paragraphs.lastOrNull()?.items?.lastOrNull() ?: return say("Nothing to delete")
+            val last = doc.paragraphs.lastOrNull()?.items?.lastOrNull() ?: return host.end("Nothing to delete", -1, Spot.cursor(this))
             edit { doc = doc.remove(setOf(last.id)) }
             return
         }
         // in a table's cell: only that cell's words (never the table itself)
         doc.tableOf(anchorOf(c))?.let { t ->
-            if (c is Where.InCell) return say("The cell is empty")
+            if (c is Where.InCell) return host.end("The cell is empty", if (behind) -1 else 1, Spot.cursor(this))
             val ci = t.cellOf(anchorOf(c))
             val list = t.cells.getOrNull(ci) ?: return
             val at = list.indexOfFirst { it.id == anchorOf(c) }
@@ -1642,8 +1645,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         // at a paragraph's edge: the line break itself
         val q = if (behind) p else p + 1
-        val para = doc.paragraphs.getOrNull(q) ?: return say(if (behind) "Nothing behind: the start of the document" else "Nothing ahead: the end of the document")
-        if (q == 0) return say("Nothing behind: the start of the document")
+        val para = doc.paragraphs.getOrNull(q) ?: return host.end(if (behind) "Nothing behind: the start of the document" else "Nothing ahead: the end of the document", if (behind) -1 else 1, Spot.cursor(this))
+        if (q == 0) return host.end("Nothing behind: the start of the document", -1, Spot.cursor(this))
         if (para.blank > 0) edit { doc = doc.addBlank(para.items.first().id, -1) }
         else edit { doc = doc.joinWithPrevious(q) }
         say(if (para.blank > 0) "An empty line taken away" else "Joined onto the line above")
@@ -2053,7 +2056,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 revealWord = null; revealForce = false
                 val w = keyOf(id)
                 val p = w?.let { k -> l.flow.placed.firstOrNull { it.key == k } }
-                if (p != null) { scroll = maxOf(0f, p.box.minY.toFloat() - h / 3f); inSight(p.box.minX.toFloat() - across, p.box.maxX.toFloat() - across); jumped = true } else if (w == null) say("That spot isn't there any more")
+                if (p != null) { scroll = maxOf(0f, p.box.minY.toFloat() - h / 3f); inSight(p.box.minX.toFloat() - across, p.box.maxX.toFloat() - across); jumped = true } else if (w == null) host.failed("That spot isn't there any more")
             }
         }
         // The page never moves by itself. A new layout (a word going in, the tidy-up arriving,
@@ -2379,8 +2382,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The frames of [fig] open: of its one part that has some, or, with none yet, of all of it. */
     fun openFrames(fig: DocFigure) {
         val parts = FlipBook.parts(fig)
-        if (fig.imageFile != null) return say("A picture has no frames. Draw one.")
-        if (parts.size > 1) return say("More than one part of this drawing has frames. Split it to open one.")
+        if (fig.imageFile != null) return host.wrong("A picture has no frames. Draw one.")
+        if (parts.size > 1) return host.needs(Spot.named("split"), "More than one part of this drawing has frames. Split it to open one.")
         putInWriting()
         val part = parts.firstOrNull()
         val at = shownWords.firstOrNull { it.key == Flow.figureKey(fig.strokes) }?.box
@@ -2413,14 +2416,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The frame that shows is taken out. */
     fun takeFrame() {
         val n = frameCount
-        if (n < 2) return say("This is the only frame.")
-        if (!changeFrames({ f, b -> b.taken(f.at)?.also { f.at = f.at.coerceAtMost(n - 2) } })) say("The next frame is empty. Draw in it first, and it can be the first.")
+        if (n < 2) return host.end("This is the only frame.")
+        if (!changeFrames({ f, b -> b.taken(f.at)?.also { f.at = f.at.coerceAtMost(n - 2) } })) host.needs(Spot.named("the next frame"), "The next frame is empty. Draw in it first, and it can be the first.")
     }
     /** The frame that shows goes [by] places on (or back), and still shows. */
     fun moveFrame(by: Int) {
         val f = frames ?: return
-        if (f.at + by !in 0 until frameCount) return say(if (by < 0) "This is the first frame." else "This is the last frame.")
-        if (!changeFrames({ _, b -> b.moved(f.at, by)?.also { f.at += by } })) say("An empty frame can't be the first.")
+        if (f.at + by !in 0 until frameCount) return host.end(if (by < 0) "This is the first frame." else "This is the last frame.", by)
+        if (!changeFrames({ _, b -> b.moved(f.at, by)?.also { f.at += by } })) host.wrong("An empty frame can't be the first.")
     }
     /** How it plays; kept with the drawing once it has a second frame. */
     fun setTurning(how: Turning) {
@@ -2434,7 +2437,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun changeFrames(change: (Frames, FlipBook) -> DocFigure?, then: (DocFigure) -> DocFigure = { it }): Boolean {
         val f = frames ?: return false
         putInWriting(); stopPlaying()
-        if (!doc.isEditable(f.id)) { say("That's on a locked layer. Unlock it to change it."); return true }
+        if (!doc.isEditable(f.id)) { host.needs(Spot.LAYERS, "That's on a locked layer. Unlock it to change it.", at = Spot.page(this) { framesRect() }); return true }
         val made = change(f, book() ?: return false)?.let(then) ?: return false
         edit { doc = doc.redrawn(f.id, made, letterOnPage()) }
         stateChanged()
@@ -2446,7 +2449,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun inkFrame(ink: List<InkStroke>): Boolean {
         val f = frames ?: return false
         val fig = doc.find(f.id) as? DocFigure ?: return false
-        if (!doc.isEditable(f.id)) { say("That's on a locked layer. Unlock it to change it."); display(); return true }
+        if (!doc.isEditable(f.id)) { host.needs(Spot.LAYERS, "That's on a locked layer. Unlock it to change it.", at = Spot.page(this) { framesRect() }); display(); return true }
         val place = sheetPlace(fig) ?: return false
         val own = onSheet(ink).map { s -> InkStroke(s.points.map { p -> place.back(dev.voidfemme.hone.core.Vec(p.x.toDouble(), p.y.toDouble())).let { p.copy(x = it.x.toFloat(), y = it.y.toFloat()) } }, s.color, (s.width / place.k).toFloat(), s.id, s.tags) }
         stopPlaying()
@@ -2540,7 +2543,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val f = frames ?: return
         putInWriting()
         if (playingFrames) { stopPlaying(); return stateChanged() }
-        if (frameCount < 2) return say("There is only one frame yet.")
+        if (frameCount < 2) return host.needs(Spot.named("new frame"), "There is only one frame yet.")
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) { stepFrame(if (f.at == frameCount - 1) -f.at else 1); return }
         play(f.id to f.part, Play(frameCount, turning, rounds = 2)); stateChanged()
     }
@@ -3182,7 +3185,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun openLink(link: String) {
         val target = WordStyle.linkedDoc(link)
         if (target != null) {
-            if (!exists(target)) return say("That document isn't there any more")
+            if (!exists(target)) return host.failed("That document isn't there any more")
             val word = WordStyle.linkedWord(link)
             if (target == doc.id) return word?.let { showWord(it) } ?: Unit
             trail.add(doc.id to scroll / zoom)
@@ -3197,15 +3200,15 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             // a file you picked: whatever app opens its kind, allowed to read it
             intent.setDataAndType(uri, activity.contentResolver.getType(uri) ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val readable = runCatching { activity.contentResolver.openInputStream(uri)?.close() }.isSuccess
-            if (!readable) return say("That file can't be opened any more (moved, deleted, or the permission was taken back)")
+            if (!readable) return host.failed("That file can't be opened any more (moved, deleted, or the permission was taken back)")
         }
         // any app that takes the address: a browser, mail, maps, another app's link
-        runCatching { activity.startActivity(intent) }.onFailure { say("No app here opens that kind of link") }
+        runCatching { activity.startActivity(intent) }.onFailure { host.failed("No app here opens that kind of link") }
     }
 
     /** Scrolls so word [id] is in view, a third of the way down. */
     fun showWord(id: Long) {
-        val key = keyOf(id) ?: return say("That spot isn't there any more")
+        val key = keyOf(id) ?: return host.failed("That spot isn't there any more")
         val p = lastFlow?.placed?.firstOrNull { it.key == key } ?: return
         val h = canvas?.view?.height ?: return
         scroll += p.box.minY.toFloat() - h / 3f
@@ -3254,7 +3257,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         linkFileFor = ids
         runCatching {
             pickLinkFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
-        }.onFailure { say("No app here offers files") }
+        }.onFailure { host.failed("No app here offers files") }
     }
 
     /** Every document (id, title, headings and links in it), for choosing where a link goes. */
@@ -3288,7 +3291,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val last = sorted.last()
         Perf.input("format", "what" to "wrap", "mark" to open)
         busy.run(engine, "Wrapping…", { engine.wrap(first, last, open, close) }, name = "engine.wrap") { r ->
-            val (a, b) = r.getOrNull() ?: return@run say("Couldn't draw that mark")
+            val (a, b) = r.getOrNull() ?: return@run host.failed("Couldn't draw that mark")
             edit {
                 doc = doc.update(a.id) { a }
                 if (b.id != a.id) doc = doc.update(b.id) { b }
@@ -4054,7 +4057,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val row = rows.minByOrNull { r ->
             val top = r.minOf { it.box.minY }; val bottom = r.maxOf { it.box.maxY }
             if (y in top..bottom) 0.0 else minOf(kotlin.math.abs(y - top), kotlin.math.abs(y - bottom))
-        } ?: return say("Nothing to add a line to yet")
+        } ?: return host.end("Nothing to add a line to yet")
         val sorted = row.sortedBy { it.box.minX }
         if (!below) {
             val first = itemIdForKey(sorted.first().key) ?: return
@@ -4085,7 +4088,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val top = r.minOf { it.box.minY }; val bottom = r.maxOf { it.box.maxY }
             if (y in top..bottom) 0.0 else minOf(kotlin.math.abs(y - top), kotlin.math.abs(y - bottom))
         }?.sortedBy { it.box.minX } ?: return
-        val none = { say(if (below) "No empty line below" else "No empty line above") }
+        val none = { host.end(if (below) "No empty line below" else "No empty line above") }
         if (!below) {
             val first = itemIdForKey(row.first().key) ?: return
             val (p, i) = doc.position(first) ?: return none()
@@ -4433,7 +4436,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             undo.removeLastOrNull()
             redo.addAll(ahead)   // nothing changed, so what was undone can still come back
             Perf.input("locked_refused")
-            say("That's on a locked layer. Unlock it to change it.")
+            host.needs(Spot.LAYERS, "That's on a locked layer. Unlock it to change it.", at = Spot.page(this) { selectedRect() })
             display()
             return
         }
@@ -4487,7 +4490,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun undoLast() {
         // words still held on screen go in first, so undo takes back the last of them
         putInWriting()
-        if (!trials.undo(::undoDoc)) say("Nothing to undo")
+        if (!trials.undo(::undoDoc)) host.end("Nothing to undo", -1)
     }
     private fun undoDoc(): Boolean {
         val back = undo.removeLastOrNull() ?: return false
@@ -4504,7 +4507,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** What [undoLast] took back, put back. Writing still waiting is a new change, so then there is nothing to put back. */
     fun redoLast() {
         putInWriting()
-        if (!trials.redo(::redoDoc)) say("Nothing to redo")
+        if (!trials.redo(::redoDoc)) host.end("Nothing to redo", 1)
     }
     private fun redoDoc(): Boolean {
         val on = redo.removeLastOrNull() ?: return false
@@ -4548,7 +4551,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val error = res.exceptionOrNull()
             if (error != null) {
                 android.util.Log.e("HONE_CLEANUP", "Cleanup failed", error)
-                return@run say("Cleanup failed: ${error.message}")
+                return@run host.failed("Cleanup failed: ${error.message}")
             }
             val r = res.getOrThrow()
             if (gen != cleanGen) return@run
@@ -4591,10 +4594,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private fun onRead(res: Result<Engine.ReadResult>, read: Doc) {
-        val r = res.getOrNull() ?: return say("Reading failed: ${res.exceptionOrNull()?.message}")
+        val r = res.getOrNull() ?: return host.failed("Reading failed: ${res.exceptionOrNull()?.message}")
         if (read.id != doc.id || loading != null) return
         if (engine.mlKit && engine.modelStatus.values.none { it == "ready" }) {
-            return say("Recognition models aren't ready: ${engine.modelStatus}")
+            return host.failed("Recognition models aren't ready: ${engine.modelStatus}")
         }
         var d = doc
         // only words still there, unconfirmed, and with the ink that was read: a dot or cross
@@ -4659,7 +4662,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Selects every word and drawing on the document (all pages), but nothing on a locked or hidden layer. */
     fun selectAll() {
         val keys = SelectAll.keys(wordLayer.words.map { it.key }, wordLayer.passThrough)
-        if (keys.isEmpty()) return say("Nothing to select")
+        if (keys.isEmpty()) return host.end("Nothing to select")
         Perf.input("select_all", "n" to keys.size)
         wordLayer.selected = keys
     }
@@ -4672,7 +4675,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun moveSelectionToLayer(items: List<DocItem>, layer: Int) {
         val ids = items.map { it.id }
         val flowing = items.filter { doc.holderOf(it.id).let { h -> h == null || h is dev.voidfemme.hone.core.Layered.Flow } }
-        if (flowing.isNotEmpty() && doc.meta.page != null) { say("Writing on paper is in boxes: select the box"); return }
+        if (flowing.isNotEmpty() && doc.meta.page != null) { host.needs(Spot.SELECT, "Writing on paper is in boxes: select the box"); return }
         val sel = wordLayer.words.filter { it.key in wordLayer.selected }
         edit {
             if (flowing.isNotEmpty() && sel.isNotEmpty()) {
@@ -4779,7 +4782,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Dots and crosses that ended up as items of their own go back into their words. */
     fun tidyMarks() {
         val (tidy, n) = Perf.span("tidy_marks") { doc.tidyStrayMarks() }
-        if (n == 0) return say("No stray dots or crosses found")
+        if (n == 0) return host.end("No stray dots or crosses found")
         wordLayer.selected = emptySet()
         edit { doc = tidy }
         say("Put $n dot(s) and cross(es) back into their words. Undo puts them back out.")
@@ -5103,7 +5106,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (laid?.doc !== doc) displayNow(null)
         val l = laid
         if (l == null || l.doc !== doc || loading != null) { pours.clear(); return }
-        if (l.flow.tables.values.any { t -> t.cellAt(at.x.toDouble(), at.y.toDouble()) != null }) { say("Fill is for drawings: a table's cells can't be filled yet."); return poured() }
+        if (l.flow.tables.values.any { t -> t.cellAt(at.x.toDouble(), at.y.toDouble()) != null }) { host.wrong("Fill is for drawings: a table's cells can't be filled yet.", at = tapped(at)); return poured() }
         frames?.let { f -> return pourInto(l, FlipAt(f.id, f.part, f.at), at, tries, null) }
         turnedAt(l, at)?.let { (of, own) -> return pourInto(l, of, own, tries) { pourPage(l, at, tries) } }
         pourPage(l, at, tries)
@@ -5150,8 +5153,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                 }
                 is FillInk.Got.Again -> edit { doc = doc.update(got.figure) { f -> (f as DocFigure).copy(strokes = f.strokes.map { s ->
                     if (s.id != got.stroke) s else s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }) } }
-                is FillInk.Got.Nothing -> got.why?.let { say(it) }
-                null -> say("That couldn't be filled.")
+                is FillInk.Got.Nothing -> unfilled(got, at)
+                null -> host.wrong("That couldn't be filled.", at = tapped(at))
             }
             poured()
         }
@@ -5160,9 +5163,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Fills in one frame of one drawing, at [at] of its ink as laid out; only its own lines close a shape off. [miss]: what else to try when they don't. */
     private fun pourInto(l: Laid, of: FlipAt, at: android.graphics.PointF, tries: Int, miss: (() -> Unit)?) {
         val fig = doc.find(of.id) as? DocFigure ?: return poured()
-        if (!doc.isEditable(of.id)) { if (miss != null) return miss(); say("That's on a locked layer. Unlock it to change it."); return poured() }
+        if (!doc.isEditable(of.id)) { if (miss != null) return miss(); host.needs(Spot.LAYERS, "That's on a locked layer. Unlock it to change it.", at = tapped(at)); return poured() }
         val n = of.n; val b = FlipBook(fig, of.part); val place = sheetPlace(fig); val own = b.ink(n).filter { it.points.isNotEmpty() }; val box = inkBox(own)
-        if (place == null || box == null) { if (miss != null) return miss(); say("Nothing is drawn in this frame yet."); return poured() }
+        if (place == null || box == null) { if (miss != null) return miss(); host.wrong("Nothing is drawn in this frame yet.", at = tapped(at)); return poured() }
         if (frames != null) stopPlaying()
         // the frame as a drawing by itself, lying where it was drawn
         val alone = fig.copy(strokes = own, live = emptyList())
@@ -5183,11 +5186,35 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
                     edit { doc = doc.redrawn(of.id, b.put(n, mine, own.getOrNull(i - 1)?.id), letterOnPage()) }
                 }
                 is FillInk.Got.Again -> edit { doc = doc.redrawn(of.id, b.repainted(n, got.stroke) { s -> s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }, letterOnPage()) }
-                is FillInk.Got.Nothing -> if (got.why != null) { if (miss != null) return@run miss(); say(got.why) }
-                null -> say("That couldn't be filled.")
+                is FillInk.Got.Nothing -> if (got.why != null) { if (miss != null) return@run miss(); unfilled(got, at) }
+                null -> host.wrong("That couldn't be filled.", at = tapped(at))
             }
             poured()
         }
+    }
+
+    /** Where the pen tapped, [at] on the sheet. */
+    private fun tapped(at: android.graphics.PointF): Spot { val r = Ui.dp(activity, 12f); return Spot.page(this, round = true) { RectF(at.x - r, at.y - r, at.x + r, at.y + r).apply { offset(-across, -scroll) } } }
+    /** [p]'s tip, its dot, and the red line of the meeting nearest its tip that keeps it from being linked. */
+    private fun tipOf(p: ChainPivot) = instrument { if (pivots.chain.byId(p.id) === p) pivots.chain.tip(p) else null }
+    internal fun dotOf(p: ChainPivot) = instrument { if (pivots.chain.byId(p.id) === p) p.centre.value else null }
+    private fun meetingBy(p: ChainPivot): Spot? {
+        val q = pivots.chain.pivots.filter { it !== p }.minByOrNull { it.centre.value.distanceTo(pivots.chain.tip(p)) }
+        fun joint() = pivots.chain.joints().let { all -> all.firstOrNull { p.id == it.from || p.id == it.to } ?: all.firstOrNull { q != null && (q.id == it.from || q.id == it.to) } }
+        return if (joint() == null) null else instrument { joint()?.at }
+    }
+    /** Something small on the instruments, at a place in their dp. */
+    private fun instrument(at: () -> Vec2?) = Spot.screen(round = true) { at()?.let { v -> val d = activity.resources.displayMetrics.density; RectF((v.x - 16) * d, (v.y - 16) * d, (v.x + 16) * d, (v.y + 16) * d) } }
+
+    /** What is selected, as one box, the page's px. */
+    private fun selectedRect(): RectF? = wordLayer.words.filter { it.key in wordLayer.selected }.map { it.box }.takeIf { it.isNotEmpty() }?.let { b -> RectF(b[0]).apply { b.forEach { union(it) } } }
+
+    /** Nothing was filled at [at]: why, and, when a shape is only open too wide, where. */
+    private fun unfilled(got: FillInk.Got.Nothing, at: android.graphics.PointF) {
+        val why = got.why ?: return
+        val o = Ui.dp(activity, 10f)
+        val gap = got.open?.let { g -> Spot.page(this, round = true) { RectF(g).apply { inset(-o, -o); offset(-across, -scroll) } } }
+        host.wrong(why, at = tapped(at), cure = gap)
     }
 
     private fun poured() { pours.removeFirstOrNull(); if (pours.isNotEmpty()) pour() }
@@ -5296,11 +5323,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         commitPending()
         runCatching {
             pickPictureFile.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"))
-        }.onFailure { say("No app here offers pictures") }
+        }.onFailure { host.failed("No app here offers pictures") }
     }
 
     /** The clipboard's picture, at the cursor or at the end. */
-    fun pastePicture() { clipboardPicture()?.let { addPicture(it) } ?: say("There's no picture to paste") }
+    fun pastePicture() { clipboardPicture()?.let { addPicture(it) } ?: host.end("There's no picture to paste") }
 
     // Registered as the page is made, always in this order: that is how a result finds its way back if Android remade the activity meanwhile.
     private val pickPictureFile = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -5327,7 +5354,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val uri = chosen(r)
         if (d != null && uri != null) {
             runCatching { activity.contentResolver.openOutputStream(uri)?.use { PaperFiles.writePdf(d, it, engine.store.imageFile("x").parentFile, pdfPoses) } ?: error("no stream") }
-                .onSuccess { say("Saved the PDF") }.onFailure { say("Couldn't write the PDF") }
+                .onSuccess { say("Saved the PDF") }.onFailure { host.failed("Couldn't write the PDF") }
         }
     }
 
@@ -5353,7 +5380,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val w = under?.width()?.toDouble()?.takeIf { it > 1.0 } ?: (26.0 * xh)
             DocFigure.picture(name, w, w * b.outHeight / b.outWidth)
         }, name = "picture.add") { r ->
-            val fig = r.getOrNull() ?: return@run say("Couldn't add that picture")
+            val fig = r.getOrNull() ?: return@run host.failed("Couldn't add that picture")
             Perf.input("picture_add")
             if (under != null) {
                 val frame = fig.strokes.first().points
@@ -5412,7 +5439,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val f = copyToSave; copyToSave = null
         val uri = chosen(r)
         if (f != null && uri != null) runCatching { activity.contentResolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: error("no stream") }
-            .onSuccess { say("Saved ${f.name}") }.onFailure { say("Couldn't write it there") }
+            .onSuccess { say("Saved ${f.name}") }.onFailure { host.failed("Couldn't write it there") }
     }
 
     private val pickBringIn = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -5429,7 +5456,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The pages at their size as a PDF, to a place you choose. Only for a document on paper. */
     fun exportPdf() {
         val d = forExport()
-        if (d.meta.page == null) return say("Only a document on paper can be a PDF")
+        if (d.meta.page == null) return host.needs(Spot.PAPER, "Only a document on paper can be a PDF")
         pdfToSave = d; pdfPoses = posesNow()
         val name = exportName(d)
         runCatching {
@@ -5439,7 +5466,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             // nowhere to choose: into the app's export folder
             val f = java.io.File(exportDir(), "$name.pdf")
             runCatching { f.outputStream().use { PaperFiles.writePdf(d, it, engine.store.imageFile("x").parentFile, pdfPoses) } }
-                .onSuccess { say("Saved the PDF at ${f.path}") }.onFailure { say("Couldn't write the PDF") }
+                .onSuccess { say("Saved the PDF at ${f.path}") }.onFailure { host.failed("Couldn't write the PDF") }
         }
     }
 
@@ -5456,7 +5483,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val df = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
             d.copy(created = System.currentTimeMillis(), meta = d.meta.copy(title = d.title() + " (from " + df.format(java.util.Date(c.at)) + ")"))
         }) { r ->
-            val d = r.getOrNull() ?: return@run say("Couldn't open that checkpoint")
+            val d = r.getOrNull() ?: return@run host.failed("Couldn't open that checkpoint")
             DocIo.save(engine.store, d)
             Perf.input("checkpoint_copy")
             openDoc(d.id)
@@ -5471,7 +5498,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             engine.store.saveCheckpoint(id, "before restoring")
             engine.store.loadCheckpoint(c, id)
         }) { r ->
-            val d = r.getOrNull() ?: return@run say("Couldn't restore that checkpoint")
+            val d = r.getOrNull() ?: return@run host.failed("Couldn't restore that checkpoint")
             Perf.input("checkpoint_restore")
             edit { doc = d }
             say("Restored. How it was just before is a checkpoint too.")
@@ -5559,7 +5586,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun replaceFound(text: String, useInk: Boolean, all: Boolean) {
         // found on a locked layer: shown, but not replaced
         val targets = (if (all) findMatches else listOfNotNull(findMatches.getOrNull(findIndex))).filter { m -> m.ids.all { doc.isEditable(it) } }
-        if (targets.isEmpty()) return say("Nothing to replace: that's on a locked layer")
+        if (targets.isEmpty()) return host.needs(Spot.LAYERS, "Nothing to replace: that's on a locked layer")
         val clip = inkClip
         Perf.input("replace", "all" to all, "n" to targets.size, "ink" to useInk)
         if (useInk && clip != null) {
@@ -5573,7 +5600,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             findFor = null
             return say("Replaced ${targets.size} with the copied ink")
         }
-        if (text.isBlank()) return say("Type what goes in their place")
+        if (text.isBlank()) return host.needs(Spot.named("put in its place"), "Type what goes in their place")
         val (xh, slant, color, width) = typeStyle()
         busy.run(engine, "Writing…", {
             targets.map { m -> m to engine.type(dev.voidfemme.hone.core.Find.replaced(m, text), xh, slant, color, width) }
@@ -5900,7 +5927,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         fun backY(y: Double) = raw.minY + (y - shown.minY) * k
         val added = tableExtra.map { s -> s.withPoints(s.points.map { it.copy(x = backX(it.x.toDouble()).toFloat(), y = backY(it.y.toDouble()).toFloat()) }) }
         val xh = sourceXHeight()
-        val found = Tables.detect(fig.strokes + added, xh) ?: return say("That still doesn't look like a table. Draw the missing lines.")
+        val found = Tables.detect(fig.strokes + added, xh) ?: return host.wrong("That still doesn't look like a table. Draw the missing lines.", at = Spot.page(this) { shownWords.firstOrNull { it.key == Flow.figureKey(fig.strokes) }?.box })
         // everything you added belongs to the table, even marks that aren't lines
         val lines = (found.lines + added.filter { a -> found.lines.none { it.id == a.id } }).map { it.withPoints(it.points, it.tags + (Tags.KIND to Tags.TABLE)) }
         val rest = fig.strokes.filter { s -> lines.none { it.id == s.id } }
@@ -6186,7 +6213,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         background(+1)
         engine.run({ engine.read(temp, area, learn = false) }, name = "engine.read.tags") { res ->
             background(-1)
-            val r = res.getOrNull() ?: return@run say("Reading tags failed: ${res.exceptionOrNull()?.message}")
+            val r = res.getOrNull() ?: return@run host.failed("Reading tags failed: ${res.exceptionOrNull()?.message}")
             if (doc.id != d.id) return@run
             val head = doc.meta.head.map { w -> r.texts[w.id]?.takeIf { w.text?.confirmed != true }?.let { w.copy(text = it) } ?: w }
                 .flatMap { w -> r.splits[w.id] ?: listOf(w) }
@@ -6233,7 +6260,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun rename(id: String, title: String, done: () -> Unit) {
         if (id == doc.id) { if (loading == null) { setDetails(title, doc.meta.notes); save() }; return done() }
         DocIo.run({ DocIo.load(engine.store, id) }) { r ->
-            r.getOrNull()?.let { d -> DocIo.save(engine.store, d.copy(meta = d.meta.copy(title = title.trim().ifEmpty { null }))) { e -> say("Couldn't save: ${e.message}") } } ?: say("Couldn't open that page: ${r.exceptionOrNull()?.message}")
+            r.getOrNull()?.let { d -> DocIo.save(engine.store, d.copy(meta = d.meta.copy(title = title.trim().ifEmpty { null }))) { e -> host.failed("Couldn't save: ${e.message}") } } ?: host.failed("Couldn't open that page: ${r.exceptionOrNull()?.message}")
             gathering.again(doc); done()
         }
     }
@@ -6260,10 +6287,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun joinDrawings(figs: List<DocFigure>) {
         val placed = lastFlow?.placed.orEmpty().associateBy { it.key }
         val shown = HashMap<Long, dev.voidfemme.hone.core.Box>()
-        for (f in figs) shown[f.id] = placed[Flow.figureKey(f.strokes)]?.box ?: return say("Can't join those yet: wait for the page to show them")
+        for (f in figs) shown[f.id] = placed[Flow.figureKey(f.strokes)]?.box ?: return host.wrong("Can't join those yet: wait for the page to show them")
         // the joined drawing goes in the first part's layer (if that was a placed block's)
         val into = doc.boxOf(figs[0].id)?.let { doc.layerOf(it.id) } ?: newBlockLayer()
-        val (rest, joined) = doc.withJoined(figs.map { it.id }, shown) ?: return say("Those can't be joined (pictures stay as they are)")
+        val (rest, joined) = doc.withJoined(figs.map { it.id }, shown) ?: return host.wrong("Those can't be joined (pictures stay as they are)")
         // on screen to the document's coordinates (the page may be scrolled)
         val u = JoinDrawings.union(shown.values.toList()).let { onSheet(it) }
         val pg = laid?.pages
@@ -6291,8 +6318,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     fun splitDrawing(fig: DocFigure) {
         val shown = lastFlow?.placed?.firstOrNull { it.key == Flow.figureKey(fig.strokes) }?.box
-            ?: return say("Can't split that yet: wait for the page to show it")
-        val (rest, parts) = doc.withSplit(fig.id, shown) ?: return say("That drawing wasn't joined from parts")
+            ?: return host.wrong("Can't split that yet: wait for the page to show it")
+        val (rest, parts) = doc.withSplit(fig.id, shown) ?: return host.wrong("That drawing wasn't joined from parts")
         val old = doc.boxOf(fig.id)
         val into = old?.let { doc.layerOf(it.id) }
         val wrapText = old?.wrapText ?: true
@@ -6369,11 +6396,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     fun repairSelection(rebuild: Boolean) {
         val jobs = selectedItems().filterIsInstance<DocWord>().mapNotNull { w -> w.text?.text?.let { w to it } }
-        if (jobs.isEmpty()) return say("Select words that have been read (or fix their text) first")
+        if (jobs.isEmpty()) return host.needs(Spot.SELECT, "Select words that have been read (or fix their text) first")
         busy.run(engine, if (rebuild) "Rebuilding…" else "Repairing…", { jobs.mapNotNull { (w, t) -> if (rebuild) engine.rebuild(w, t) else engine.repair(w, t) } },
             name = if (rebuild) "engine.rebuild" else "engine.repair") { res ->
             val done = res.getOrNull().orEmpty()
-            if (done.isEmpty()) return@run say(if (rebuild) "Couldn't rebuild: some letters aren't in your library yet" else "Nothing to repair (or the letters needed aren't in your library yet)")
+            if (done.isEmpty()) return@run host.needs(Spot.LETTERS, if (rebuild) "Couldn't rebuild: some letters aren't in your library yet" else "Nothing to repair (or the letters needed aren't in your library yet)")
             edit { for (w in done) doc = doc.update(w.id) { w } }
             wordLayer.selected = emptySet()
             say("${if (rebuild) "Rebuilt" else "Repaired"} ${done.size} word(s). What you wrote is kept.")
@@ -6382,7 +6409,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
 
     fun undoRepair() {
         val ids = selectedItems().filterIsInstance<DocWord>().filter { it.repaired != null }.map { it.id }
-        if (ids.isEmpty()) return say("No repaired words selected")
+        if (ids.isEmpty()) return host.needs(Spot.SELECT, "No repaired words selected")
         edit { for (id in ids) doc = doc.update(id) { (it as DocWord).copy(repaired = null) } }
         wordLayer.selected = emptySet()
     }
@@ -6516,7 +6543,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val d = doc
         if (d.id.isEmpty() || loading != null || d.id == unreadable) return
         prefs.lastPage = d.id
-        DocIo.save(engine.store, d) { e -> say("Couldn't save: ${e.message}") }
+        DocIo.save(engine.store, d) { e -> host.failed("Couldn't save: ${e.message}") }
     }
 
     fun docIds(): List<String> = DocIo.ids(engine.store)
@@ -6540,7 +6567,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun chooseBackup() {
         if (backing || bringing) return
         val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, Backup.name())
-        runCatching { pickBackup.launch(i) }.onFailure { say("No app here can keep files") }
+        runCatching { pickBackup.launch(i) }.onFailure { host.failed("No app here can keep files") }
     }
 
     /**
@@ -6553,7 +6580,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val f = java.io.File(activity.cacheDir, "backup/hone.zip"); val root = activity.filesDir; val settings = prefs.sp.all
         fun over(r: Result<Backup.Told>) {
             backing = false
-            say(r.fold({ it.say() }, { "The backup wasn't made: ${it.message}. Don't rely on the file it left." }))
+            r.fold({ say(it.say()) }, { host.failed("The backup wasn't made: ${it.message}. Don't rely on the file it left.") })
             host.changed(); done(r)
         }
         engine.run({ engine.writeOut() }, urgent = true, name = "engine.backup") { e ->
@@ -6575,7 +6602,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun chooseBringIn() {
         if (bringing || backing) return
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-        runCatching { pickBringIn.launch(i) }.onFailure { say("No app here offers files") }
+        runCatching { pickBringIn.launch(i) }.onFailure { host.failed("No app here offers files") }
     }
 
     /**
@@ -6588,7 +6615,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val store = engine.store; val root = activity.filesDir; val staging = java.io.File(activity.cacheDir, "bring-in")
         fun over(r: Result<BringIn.Told>) {
             bringing = false; DocIo.background({ staging.deleteRecursively() }) {}
-            say(r.fold({ it.say() }, { if (it is BringIn.BadFile) it.message!! else "It couldn't be brought in: ${it.message}. Nothing you have was changed." }))
+            r.fold({ say(it.say()) }, { host.failed(if (it is BringIn.BadFile) it.message!! else "It couldn't be brought in: ${it.message}. Nothing you have was changed.") })
             gathering.again(doc)   // it may have brought in to-dos
             stateChanged(); host.changed(); done(r)
         }
@@ -6665,7 +6692,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val d = res.getOrNull()
             if (d == null) {
                 unreadable = id
-                say("Couldn't open this document: ${res.exceptionOrNull()?.message}")
+                host.failed("Couldn't open this document: ${res.exceptionOrNull()?.message}")
             } else {
                 // letter heights each word guessed from itself, made to agree (saved soon if any changed)
                 // and formatting typed as tags ("<u>NOT</u>") made into real formatting
@@ -6750,7 +6777,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val next = kept.filterKeys { it in still && it !in at } + at
             if (next != kept) store.savePlaces(next)
             Graph(all.toMap(), at)
-        }) { r -> r.getOrNull()?.let(done) ?: say("The map can't be drawn: ${r.exceptionOrNull()?.message}") }
+        }) { r -> r.getOrNull()?.let(done) ?: host.failed("The map can't be drawn: ${r.exceptionOrNull()?.message}") }
     }
 
     /** Document [id] moved to [to] on the map, or beside what is there. */

@@ -41,7 +41,7 @@ class InsertDrawer(private val page: HonePage, private val drawer: () -> Drawer,
         Parts.keys(c, listOf(key("from a file", "picture from a file") { shut(); page.pickPicture() }, key("what was copied", "the copied picture") { shut(); page.pastePicture() })),
         Parts.heading(c, "under the calipers"), Parts.note(c, "Open the legs as wide as the picture should be. It hangs just under them."),
         Parts.keys(c, listOf(key("from a file", "picture from a file, under the calipers") { legs { page.pickUnderLegs() } }, key("what was copied", "the copied picture, under the calipers") { legs { page.pasteUnderLegs() } })))
-    private fun legs(then: () -> Unit) { if (page.canPutUnderLegs()) { shut(); then() } else page.host.say("Open the calipers first: pull the legs out, or type a width in tools.") }
+    private fun legs(then: () -> Unit) { if (page.canPutUnderLegs()) { shut(); then() } else page.host.needs(Spot.bars(page), "Open the calipers first: pull the legs out, or type a width in tools.") }
 
     private fun table(): List<View> {
         val found = page.tableCands
@@ -62,7 +62,7 @@ class InsertDrawer(private val page: HonePage, private val drawer: () -> Drawer,
         PageRow(c, k.word, about, "new ${k.word}") {
             shut()
             val id = page.placeControl(k)
-            if (id == null) page.host.say("There is nowhere to put it: the layer is locked or hidden.") else {
+            if (id == null) page.host.needs(Spot.LAYERS, "There is nowhere to put it: the layer is locked or hidden.") else {
                 page.bindControl(id, Binding.PageValue(page.freshValueName() ?: "value")); page.selectedControl = id; changed() }
         } }
 }
@@ -127,7 +127,7 @@ class TableKeys(private val page: HonePage, private val changed: () -> Unit) {
 
     fun part(): List<View> {
         fun at() = page.caretTable()
-        fun on(f: (Long, Int) -> Unit) { at()?.let { (id, cell) -> f(id, cell) } ?: page.host.say("Put the cursor in the table first.") }
+        fun on(f: (Long, Int) -> Unit) { at()?.let { (id, cell) -> f(id, cell) } ?: page.host.needs(Spot.table(page), "Put the cursor in the table first.") }
         fun col() = at()?.let { (id, cell) -> page.table(id)?.let { it.alignOf(cell % it.grid.columns) } }
         val box = { at()?.let { page.floatOf(it.first) } }
         return listOf(
@@ -136,11 +136,12 @@ class TableKeys(private val page: HonePage, private val changed: () -> Unit) {
             Parts.keys(c, listOf("as they suit" to CellAlign.AUTO, "left" to CellAlign.LEFT, "middle" to CellAlign.CENTER, "right" to CellAlign.RIGHT).map { (w, a) ->
                 key(w, "column: $w", { col() == a }) { on { id, cell -> page.alignColumn(id, cell % (page.table(id)?.grid?.columns ?: 1), a) } } }),
             SwitchRow(c, "beside the text", "off: between the paragraphs", { box() != null }) { v -> on { id, _ -> page.floatTable(id, v) }; changed() },
-            SwitchRow(c, "text goes round the table", "while it stands beside the text", { box()?.wrapText == true }) { v -> box()?.let { page.wrapText(it, v) } ?: page.host.say("Put it beside the text first."); changed() },
+            SwitchRow(c, "text goes round the table", "while it stands beside the text", { box()?.wrapText == true }) { v -> box()?.let { page.wrapText(it, v) } ?: page.host.needs(BESIDE, "Put it beside the text first."); changed() },
             Parts.keys(c, listOf(key("wider", "table wider") { wide(box() != null) { page.widenTable(it, 1.15) } }, key("narrower", "table narrower") { wide(box() != null) { page.widenTable(it, 1 / 1.15) } },
                 key("add a missing line") { on { id, _ -> page.addTableLines(id) } }, key("back to a drawing", "turn the table back into a drawing") { on { id, _ -> page.unmakeTable(id) } })))
     }
-    private fun wide(beside: Boolean, f: (Long) -> Unit) { if (beside) page.caretTable()?.let { f(it.first) } else page.host.say("In the text a table is as wide as the text. Put it beside the text to change that.") }
+    private val BESIDE = Spot.named("beside the text")
+    private fun wide(beside: Boolean, f: (Long) -> Unit) { if (beside) page.caretTable()?.let { f(it.first) } else page.host.needs(BESIDE, "In the text a table is as wide as the text. Put it beside the text to change that.") }
 }
 
 /** The keys for a control on the page that is held. */
@@ -180,7 +181,7 @@ class ControlKeys(private val page: HonePage, private val changed: () -> Unit) {
         val i = id ?: return emptyList()
         return listOfNotNull(Parts.keys(c, page.controlKinds(i).map { k -> key(k.word, "kind: ${k.word}", { page.control(i)?.kind == k }) { page.setControlKind(i, k) } }),
             if (bound() is Binding.PageValue) Parts.note(c, "What it can be: 0 to 10, 0 to 1 by 0.05, on | off, or words with | between them") else null,
-            if (bound() is Binding.PageValue) FieldRow(c, "control's range", { page.controlRange(i) }, { v -> if (page.setControlRange(i, v)) { changed(); null } else "That isn't a range.".also { page.host.say("That isn't a range. Try 0 to 10, or a | b | c.") } }) else null)
+            if (bound() is Binding.PageValue) FieldRow(c, "control's range", { page.controlRange(i) }, { v -> if (page.setControlRange(i, v)) { changed(); null } else "0 to 10, or a | b | c".also { page.host.say("That isn't a range. Try $it.") } }) else null)
     }
 }
 

@@ -74,6 +74,17 @@ Icons are constructed from the five forms on a 24-unit grid, with a 2-unit strok
 
 Motion is mechanical and says something: what moved, where it went, what it is attached to. Parts slide and turn like parts of one linkage. Moves are short (about 120 to 160 ms) with no bounce, no overshoot, and nothing moves on its own but a drawing that was told to follow the time, which ticks and never sweeps. The apparatus keeps its own timing. Respect Android's setting for turning animations off.
 
+## When something can't be done
+
+It is shown where it was asked for, with the same five forms, and then it is over (`Refusals`, voidfemme, 12/29).
+
+- **The end of the way** (nothing left to undo, the last page): the key goes a little the way it was pushed and meets a black bar. It is no mistake, so nothing turns red.
+- **Wrong**: what refused goes red, at once, and fades. What was typed is struck out, and beside it stands what fits.
+- **Not yet**: red the same way, then a blue triangle goes from there to what is missing and a blue frame closes on it.
+- **Failed**: the sentence itself goes red, and stays longer.
+
+Red is what didn't work, blue is the way on. The glow is a flat wash that fades: nothing is blurred, and nothing shakes.
+
 ## A check for any screen
 
 1. Can you say what job each shape does? If a shape has no job, remove it.

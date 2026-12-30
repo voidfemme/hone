@@ -58,7 +58,7 @@ object Parts {
         val open = s.comment.lastIndexOf('(')
         // nothing said twice: a hint that only repeats the name is left out
         val about = (if (open > 0) s.comment.substring(0, open) else s.comment).trim().takeUnless { it.startsWith(name, true) }.orEmpty()
-        fun set(v: String, done: Boolean = true): String? = page.set(key, v, done).also { if (it != null) page.host.say(it); onSet() }
+        fun set(v: String, done: Boolean = true): String? = page.set(key, v, done).also { if (it != null) page.host.say(it.replaceFirst("$key wants", "$name wants")); onSet() }
         val get = { page.get(key).orEmpty() }
         return when (val spec = s.spec) {
             is ValueSpec.OnOff -> SwitchRow(c, name, about, { ControlMath.bool(get()) }) { set(ControlMath.onOff(it)) }
@@ -109,7 +109,7 @@ open class WordKey(context: Context, private val word: String, name: String = wo
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         minHeight = Parts.px(context, 48f); minWidth = Parts.px(context, 48f)
         setPadding(Parts.px(context, 12f), 0, Parts.px(context, 12f), 0)
-        setOnClickListener { act(); follow() }
+        setOnClickListener { Refusals.asked(this); act(); follow() }
         follow()
     }
 
@@ -220,7 +220,7 @@ class PageRow(context: Context, title: String, under: String, name: String, act:
         a.maxLines = 2; a.ellipsize = android.text.TextUtils.TruncateAt.END; addView(a)
         b.maxLines = 2; b.ellipsize = android.text.TextUtils.TruncateAt.END; if (under.isNotEmpty()) addView(b)
         contentDescription = name; isClickable = true; isFocusable = true
-        setOnClickListener { act() }
+        setOnClickListener { Refusals.asked(this); act() }
         follow()
     }
     override fun follow() {
@@ -247,7 +247,7 @@ class SwitchRow(context: Context, name: String, about: String, private val get: 
         addView(Parts.words(context, name.shown()))
         if (about.isNotEmpty()) addView(Parts.words(context, about, 13f, quiet = true))
         contentDescription = name; isClickable = true; isFocusable = true
-        setOnClickListener { set(!get()); follow() }
+        setOnClickListener { Refusals.asked(this); set(!get()); follow() }
     }
 
     override fun follow() { on = get(); isSelected = on; invalidate() }
@@ -294,8 +294,15 @@ open class FieldRow(context: Context, name: String, private val get: () -> Strin
         follow()
     }
 
-    /** What is typed goes in; something that can't be is put back as it was (the reason is said). */
-    private fun putIn() { if (keeps) return; if (text.toString() != get()) set(text.toString().trim()); setText(get()) }
+    /** What is typed goes in; something that can't be is put back as it was, and shown struck out beside what can. */
+    private fun putIn() {
+        if (keeps) return
+        val typed = text.toString().trim()
+        val wrong = if (text.toString() != get()) set(typed)?.takeIf { it.isNotEmpty() } else null
+        setText(get())
+        // whoever [set] it has said the whole of it; here it is only what fits, without the setting's own name before it
+        if (wrong != null) Refusals.over(this)?.refuse(Refusal(Refusal.Kind.WRONG, "", Spot.of(this), typed = typed, right = wrong.substringAfter(" wants ")))
+    }
 
     /** Done with: it goes in, and the keyboard goes down. */
     fun finish() {
