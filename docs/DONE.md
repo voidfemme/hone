@@ -61,6 +61,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Add a word to the word list, or remove one | the blade, word | `TextTest.whatAWordSays` |
 | Choose how typed words are set: your own hand, serif, sans, mono, cursive | text, typed words; the blade, word | `TextTest.howTypedWordsAreSet` |
 | Typed letters that vary each time, and the weight of typed words | text, typed words | `TextTest.howTypedWordsAreSet` |
+| In your own hand, a capital with fewer than three examples is drawn in lowercase | happens by itself | `CapitalsTest.aCapitalYouHaveHardlyWrittenIsDrawnInLowercase` |
 | Lines stay as written (not in the list: asked for on 29 December): a dot, dash, number or box starts a line, three short lines under one another stay lines, a drawn ↵ starts a paragraph; on or off | the pen; text, list, **lines stay as written** | `WrittenLinesTest` |
 | A margin for marks (asked for on 29 December): any small sign left of a line is that line's mark, writing over it changes it, a box can be ticked; hidden, it takes no room and the marks stand in front of their lines. Not on paper | the pen; page, paper, **margin for marks** | `MarginTest`, `MarginMarksTest` |
 | Tick a box with the pen (asked for on 29 December): a tick or a cross on any to-do's box ticks it, however far the tick runs out of it, with the margin shown or hidden | the pen | `MarginTest.aLargeTickTicksIt`, `MarginMarksTest.whatTicksABox` |

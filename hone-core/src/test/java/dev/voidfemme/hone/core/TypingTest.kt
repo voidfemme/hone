@@ -58,6 +58,44 @@ class TypingTest {
         for (d in "0123456789.,:;-!?") assertNotNull("$d", Synth.plainGlyph(d.toString()))
     }
 
+    /** [n] examples of [c], each [w] wide, so that a letter can be told by its width. */
+    private fun LetterLibrary.learn(c: String, n: Int, w: Double) = apply { repeat(n) { add(LetterSample(c, Form.CURSIVE, path(it, w), confirmed = true)) } }
+    private fun width(paths: List<List<Vec>>) = paths.flatten().let { ps -> ps.maxOf { it.x } - ps.minOf { it.x } }
+    private fun drawn(text: String, lib: LetterLibrary) = Typing.words(text, lib, null, 30.0, 0.0, 0, 3f, 0.0, { null })
+
+    @Test fun aCapitalWithTooFewExamplesIsDrawnInLowercase() {
+        for (n in 0 until Synth.CAPITAL_MIN) {
+            val lib = LetterLibrary().learn("a", 4, 0.6).learn("n", 4, 0.6).learn("A", n, 2.0)
+            val r = drawn("An", lib)
+            assertTrue(r.missing.isEmpty())
+            assertEquals("An", r.words.single().text?.text)   // it still says what was typed
+            assertEquals(width(Synth.typed("an", lib).paths!!), width(Synth.typed("An", lib).paths!!), 1e-9)
+        }
+    }
+
+    @Test fun aCapitalWithEnoughExamplesIsDrawnAsItself() {
+        val lib = LetterLibrary().learn("a", 4, 0.6).learn("n", 4, 0.6).learn("A", Synth.CAPITAL_MIN, 2.0)
+        assertTrue(width(Synth.typed("An", lib).paths!!) > width(Synth.typed("an", lib).paths!!) + 1.0)
+    }
+
+    @Test fun aLowercaseStandInComesBeforeATypeface() {
+        val lib = LetterLibrary().learn("i", 4, 0.3)
+        val asked = ArrayList<Char>()
+        val font = Synth.GlyphSource { c -> asked.add(c); Synth.Glyph(listOf(listOf(Vec(0.0, 0.0), Vec(5.0, -1.5))), 5.2) }
+        val i = Synth.typed("I", lib, glyphs = font).paths!!
+        assertTrue(asked.isEmpty())
+        assertEquals(2, i.size)   // an i, with its dot
+        // neither case written: the typeface's capital, as before
+        Synth.typed("Q", lib, glyphs = font)
+        assertEquals(listOf('Q'), asked)
+    }
+
+    @Test fun aRareCapitalIsKeptWhenThereIsNoLowercaseToStandIn() {
+        val lib = LetterLibrary().learn("A", 1, 2.0)
+        assertEquals(2.0, width(Synth.typed("A", lib).paths!!), 0.05)
+        assertEquals(setOf('B'), drawn("B", lib).missing)
+    }
+
     @Test fun listMarkersFollowOn() {
         assertEquals("4.", Lists.following(Lists.marker("3.")!!))
         assertEquals("(4)", Lists.following(Lists.marker("(3)")!!))
