@@ -206,7 +206,7 @@ class Blades(private val page: HonePage, private val blade: Blade, private val f
             keysOf(listOf(text.key("join into one", "join the drawings into one") { if (figures.size < 2) page.host.say("Select two or more drawings to join them.") else page.joinDrawings(figures); changed() },
                 text.key("split", "split into its drawings") { figures.singleOrNull()?.let { page.splitDrawing(it) } ?: page.host.say("Select one drawing to split it."); changed() }))) }))
 
-    private fun inkOf(f: DocFigure): Set<Int?> = f.strokes.filter { it.tags[Tags.KIND] != Tags.PICTURE }.mapTo(HashSet()) { it.tags[Tags.INK]?.toIntOrNull() }
+    private fun inkOf(f: DocFigure): Set<Int?> = dev.voidfemme.hone.core.Fills.recoloured(f).mapTo(HashSet()) { it.tags[Tags.INK]?.toIntOrNull() }
     /** The compass is out, for a colour that isn't among the keys. It stays out from one drawing to the next. */
     private var picking = false
     private fun colour(): List<View> {

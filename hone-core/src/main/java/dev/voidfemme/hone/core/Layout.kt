@@ -32,6 +32,8 @@ object Tags {
     const val INK = "ink"
     /** [KIND] of a picture's frame: a rectangle the picture is drawn into (older builds show just the frame). */
     const val PICTURE = "picture"
+    /** [KIND] of a filled shape in a drawing: its points are its edge, not a line (see [Fills]; older builds show just the edge). */
+    const val FILL = "fill"
     /** On a picture's frame: its file, in the app's images folder. */
     const val IMAGE = "image"
     /** [KIND] of the lines of a table you drew (see [Tables], [DocTable]): ink, not a doodle. */

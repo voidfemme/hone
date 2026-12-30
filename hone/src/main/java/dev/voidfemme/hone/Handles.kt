@@ -55,7 +55,7 @@ class Handles(context: Context, private val page: HonePage, private val said: (S
         if (!outline.isEmpty) return
         val pts = f.strokes.flatMap { it.points }; if (pts.isEmpty()) return
         val b = RectF(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
-        for (s in f.strokes) s.points.forEachIndexed { i, q -> if (i == 0) outline.moveTo(q.x, q.y) else outline.lineTo(q.x, q.y) }
+        for (s in f.strokes) s.points.forEachIndexed { i, q -> if (i == 0 || s.filled && q.pressure <= 0f) outline.moveTo(q.x, q.y) else outline.lineTo(q.x, q.y) }
         val k = if (b.width() > b.height()) box.width() / b.width() else box.height() / maxOf(1f, b.height())
         outline.transform(Matrix().apply { setTranslate(-b.centerX(), -b.centerY()); postScale(k, k); postTranslate(box.centerX(), box.centerY()) })
     }

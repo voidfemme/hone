@@ -239,3 +239,16 @@ Any colour can be picked by hand as well as typed. Its key (**another** in tools
 - With a screen reader or arrow keys: colour by colour round the disc, lighter, darker, and strength in fives.
 
 Tested by touch in `ColourPickerTest`, upright, sideways, at night, left-handed and in large text; the arithmetic in `ColourCompassTest`. Not tried on a tablet. Words have no picked colours yet, only the six keys.
+
+## Fill
+Press **fill** on the rail, or hold it, and tap inside a shape with the pen. It is filled in the colour for new drawings.
+
+- The outline needn't meet: gaps up to 14 dp are closed. tools, colour: **closes gaps up to** changes that. When a shape is more open than that, nothing is filled and the bottom line says so.
+- The fill is part of the drawing it is in. It lies just over what was seen there before and under the lines round it, and reaches in under them, so no paper shows between. With another layer chosen to draw on, it goes there as a drawing of its own.
+- Another tap in another colour changes that fill; it doesn't lay a second one on top. One undo takes one tap back.
+- It is a shape, not many lines: a few dozen points for what takes thousands to shade by hand.
+- The eraser takes out of it only what it goes over. Moving, sizing, turning, splitting, SVG and PDF take it along. Changing a drawing's colour changes its lines; a fill keeps its own.
+- What is drawn or written over a fill is on top of it.
+- Pictures and table cells are not filled.
+
+Tested by touch in `FillPageTest` and `FillKeySidewaysTest`; finding the region in `FillTest`. Not tried on a tablet.

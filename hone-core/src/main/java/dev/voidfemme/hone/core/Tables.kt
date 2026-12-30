@@ -77,6 +77,7 @@ object Tables {
      * or a slanted line. [xh]: letter height.
      */
     fun pieces(s: InkStroke, xh: Double): List<Rule>? {
+        if (Fills.isFill(s)) return null
         val pts = dedupe(s.points.vecs())
         if (pts.size < 2) return null
         val total = pathLength(pts)

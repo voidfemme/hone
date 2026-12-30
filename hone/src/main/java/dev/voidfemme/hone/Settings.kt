@@ -150,6 +150,7 @@ object Settings {
         boolSetting("snapping", "the apparatus settles on crossings, ends, lines and circles and turns in steps, and a pivot's speed ring clicks; off, everything goes exactly where you put it",
             { it.snapping }, { p, v -> p.snapping = v }, Effect.NONE),
         floatSetting("eraser-size", "how wide the eraser is, dp", 4.0, 60.0, { it.eraserDp }, { p, v -> p.eraserDp = v }, Effect.NONE),
+        floatSetting("fill-gap", "how wide a gap in a shape's outline fill still closes, dp", 0.0, 60.0, { it.fillGapDp }, { p, v -> p.fillGapDp = v }, Effect.NONE),
         floatSetting("stroke-width", "width of your pen's line, dp", 0.5, 12.0, { it.strokeWidthDp }, { p, v -> p.strokeWidthDp = v }, Effect.RENDERER),
         Setting("text-width", "fixed width of the text in letter heights; 0 fills the screen (0, or 8 to 90)", { f(it.docColumn) },
             { p, v -> num(v, 0.0, 90.0)?.let { p.docColumn = if (it < 8) 0f else it.toFloat(); OK } ?: "0, or a number from 8 to 90" }),

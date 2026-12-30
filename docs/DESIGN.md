@@ -9,6 +9,7 @@ Pictures, to the tablet's scale: `design/1-rail.png`, `design/1-rail-moves.png`,
 - Redo: yes. A new change clears it.
 - Deleted documents are kept 30 days in a "deleted" list, to put back or remove for good.
 - The eraser takes away only the ink under it, by key or by the pen's button.
+- **fill** colours the shape the pen taps in. The outline needn't quite meet.
 - Drafting with the instruments comes first, with the feel of a simple notebook. It is a wiki: no home page, no cards, and a map of the links.
 - Construction can be inspected without becoming ink.
 - Phone and desktop interfaces are wanted too.
@@ -69,7 +70,7 @@ See `INSTRUMENT.md` for the review and the experiments behind switches.
 
 ## The three directions
 ### 1. The rail (recommended)
-A 112 dp column beside the page holds the apparatus, the pivot supply, three pairs of keys (write/draw, select/erase, undo/redo) and seven names. The page's edge is a track, and a carriage rides it. Drawers pull out of it; when something is selected, a blade slides to its line.
+A 112 dp column beside the page holds the apparatus, the pivot supply, three pairs of keys (write/draw, select/erase, undo/redo), **fill** under them, and seven names. The page's edge is a track, and a carriage rides it. Drawers pull out of it; when something is selected, a blade slides to its line.
 - For: everything starts from a visible word; straight strokes of fixed length are the easiest to learn blind; most page sideways (about 83% of the screen).
 - Against: a column is always there; upright the page is a little narrower (about 79%).
 
@@ -286,12 +287,12 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Any other word | moves the page | cursor, or follows its link | selects, then drag extends | zoom; tap undoes |
 | Empty page | moves the page | cursor | nothing | zoom; tap undoes |
 | A name on the rail | pulls its drawer | opens its drawer | nothing | nothing |
-| write, draw, select, erase | nothing | stays on | on while held | nothing |
+| write, draw, select, erase, fill | nothing | stays on | on while held | nothing |
 | undo, redo | runs through changes | one step | nothing | nothing |
 | The carriage | moves along the rail | opens or closes | nothing | nothing |
 | Screen edges and bottom strip | Android's | nothing | nothing | nothing |
 
-- **The pen** writes, draws, selects or erases on the page. It never scrolls and is never asked to hold still. On keys it presses, like a finger.
+- **The pen** writes, draws, selects, erases or fills on the page. It never scrolls and is never asked to hold still. On keys it presses, like a finger.
 - **Zoom is how near the sheet is, and nothing else.** Lines break in the same places, drawings stay whole, and lengths measure the same. There is nothing to undo. A drag moves the page any way; one that sets off nearly straight up or down doesn't drift. Near the size that fits the width, or its own size, it clicks to it. Fitting the width takes in the drawings: one past the sheet's edge makes the page go further away until it shows, and the heading bands reach as far as it does. A page opens fitting the width. The instruments keep their size, like a ruler lying on the paper.
 - **Text size changes only the writing.** Drawings and kept construction stay where they are, as large as they are.
 - **Instrument first.** While any finger is on the instrument, the page ignores other fingers, so a spread there can't zoom.

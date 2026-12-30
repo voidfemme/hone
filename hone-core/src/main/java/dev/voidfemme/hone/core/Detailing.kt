@@ -129,6 +129,8 @@ object Detailing {
     private fun nearest(p: Vec, s: InkStroke, most: Double, enough: Double = 0.0): Double {
         fun past(e: FloatArray, i: Int, limit: Double) = e[i] - p.x > limit || p.x - e[i + 2] > limit || e[i + 1] - p.y > limit || p.y - e[i + 3] > limit
         if (s.points.isEmpty() || past(s.extent, 0, most)) return Double.MAX_VALUE
+        // on what is filled is on the drawing
+        if (Fills.isFill(s) && Fills.holds(s, p.x, p.y)) return 0.0
         if (s.points.size == 1) return hypot(p.x - s.points[0].x, p.y - s.points[0].y)
         var best = Double.MAX_VALUE
         for (r in 0 until s.runs.size / 4) {

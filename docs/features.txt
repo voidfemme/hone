@@ -58,6 +58,7 @@ Euclid's words about a construction, paraphrased, fading in on the figure as it 
 Euclid's constructions done with the apparatus: choose one, follow it step by step, see its figure, start it over, go on to the next
 Export a document as Markdown, plain text, SVG or PDF
 Export your letters
+Fill a drawn shape with colour, also when its outline has small gaps
 Find a word in this document, with or without matching capitals, and step through matches
 First line indent
 Forget all collected letters, or all style history

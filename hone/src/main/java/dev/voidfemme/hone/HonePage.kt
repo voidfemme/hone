@@ -41,7 +41,9 @@ import dev.voidfemme.hone.core.Gestures
 import dev.voidfemme.hone.core.Heading
 import dev.voidfemme.hone.core.HeldWords
 import dev.voidfemme.hone.core.HexColor
+import dev.voidfemme.hone.core.Damage
 import dev.voidfemme.hone.core.Detailing
+import dev.voidfemme.hone.core.Fills
 import dev.voidfemme.hone.core.JoinDrawings
 import dev.voidfemme.hone.core.Layered
 import dev.voidfemme.hone.core.Layers
@@ -961,7 +963,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun selectedLines(): List<List<Vec2>> {
         val l = laid ?: return emptyList(); val ids = selectedStrokeIds()
         val o = rectIn(docInk); val d = activity.resources.displayMetrics.density
-        return l.strokes.filter { it.id in ids && it.points.size >= 2 }.map { s -> s.points.map { Vec2((it.x + o.left - across) / d, (it.y + o.top - scroll) / d) } }
+        return l.strokes.filter { it.id in ids && it.points.size >= 2 && !it.filled }.map { s -> s.points.map { Vec2((it.x + o.left - across) / d, (it.y + o.top - scroll) / d) } }
     }
 
     /** The experiments with the instruments that are turned on, connected to them. */
@@ -1328,7 +1330,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val lines = ArrayList<FloatArray>()
             val curves = ArrayList<FloatArray>()
             for (s in l.strokes) {
-                if (s.points.size < 2) continue
+                if (s.points.size < 2 || s.filled) continue
                 val kind = s.tags[Tags.KIND]
                 val mine = s.id in ids
                 if (!mine && kind != Tags.DOODLE && kind != Tags.TABLE && kind != Tags.PICTURE) continue
@@ -1915,7 +1917,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         } else { ruledFor = null; docInk.ruled = null }
         val dx = -across; val dy = -scroll
         dragging = if (drag == null) emptyList() else l.strokes.filter { it.id in dragged }.map { s ->
-            s.withPoints(s.points.map { it.copy(x = it.x + dx + drag.first, y = it.y + dy + drag.second) })
+            InkStroke(s.points.map { it.copy(x = it.x + dx + drag.first, y = it.y + dy + drag.second) }, s.tags[Tags.INK]?.toIntOrNull()?.let { HexColor.withAlpha(it, 0xff) } ?: s.color, s.width, s.id, s.tags)
         }
         Perf.part("draw") { c.setStrokes(awaiting + dragging + heldInk() + pending + extraOnScreen()) }
         span?.put("strokes", l.strokes.size)
@@ -1976,7 +1978,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val tops = FloatArray(flow.strokes.size)
         val bottoms = FloatArray(flow.strokes.size)
         flow.strokes.forEachIndexed { i, s ->
-            var col = if (s.tags[Tags.KIND] == Tags.DOODLE) t.doodleInk else t.ink
+            var col = if (s.tags[Tags.KIND] == Tags.DOODLE || s.filled) t.doodleInk else t.ink
             if (s.id in faded) col = HexColor.withAlpha(col, 0x38)
             val c = themedCache[s.id]
             val e = if (c != null && c.src === s && c.color == col) c else {
@@ -2020,7 +2022,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     private fun themed(strokes: List<InkStroke>, faded: Set<Long> = emptySet()): List<InkStroke> {
         val t = Ui.theme
         return strokes.map { s ->
-            var col = if (s.tags[Tags.KIND] == Tags.DOODLE) t.doodleInk else t.ink
+            var col = if (s.tags[Tags.KIND] == Tags.DOODLE || s.filled) t.doodleInk else t.ink
             if (s.id in faded) col = HexColor.withAlpha(col, 0x38)
             if (s.color == col) s else InkStroke(s.points, col, s.width, s.id, s.tags)
         }
@@ -2984,24 +2986,27 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
      */
     private fun placeFiguresFree(figs: List<DocFigure>) {
         val pg = laid?.pages
-        val X = docXf().toDouble()
         edit {
             for (fig in figs) {
                 val ink = Box.of(fig.strokes.flatMap { p -> p.points.map { dev.voidfemme.hone.core.Vec(it.x.toDouble(), it.y.toDouble()) } }) ?: continue
                 if (detail(fig, pg)) continue
-                val into = layerOver(ink, pg)
-                if (pg != null && doc.meta.page != null) {
-                    val Xp = pg.xHeight
-                    val (page, x, _) = pg.onPage(ink.minX, ink.minY)
-                    val y = (ink.maxY - pg.breaks.pageTop(page)) / Xp - 2.0
-                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, ink.width / Xp + 1.0, layer = into)
-                    doc = doc.moveBoxTo(doc.boxes.last().id, page, x, y)
-                } else {
-                    val s = flowSettings(0.0)
-                    val spot = DocWrite.figureSpot(ink, s.margin * X, s.top, X)
-                    doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = into)
-                }
+                standAlone(fig, ink, pg, layerOver(ink, pg))
             }
+        }
+    }
+
+    /** [fig], with its ink at [ink] (document px), as a free block of its own on layer [into]. Inside an edit. */
+    private fun standAlone(fig: DocFigure, ink: Box, pg: PagedResult?, into: Int?) {
+        if (pg != null && doc.meta.page != null) {
+            val Xp = pg.xHeight
+            val (page, x, _) = pg.onPage(ink.minX, ink.minY)
+            val y = (ink.maxY - pg.breaks.pageTop(page)) / Xp - 2.0
+            doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), x, y, ink.width / Xp + 1.0, layer = into)
+            doc = doc.moveBoxTo(doc.boxes.last().id, page, x, y)
+        } else {
+            val s = flowSettings(0.0); val X = docXf().toDouble()
+            val spot = DocWrite.figureSpot(ink, s.margin * X, s.top, X)
+            doc = doc.insert(Where.End, listOf(fig)).place(setOf(fig.id), spot.x, spot.y, spot.width, wrapText = true, layer = into)
         }
     }
 
@@ -3031,9 +3036,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (fig.imageFile != null) return false
         val (box, to) = detailOf(fig.strokes, pg) ?: return false
         val made = Detailing.added(to, fig.strokes)
+        Perf.input("detail_joined", "strokes" to fig.strokes.size)
+        return redrawn(box, to, made, pg)
+    }
+
+    /** The drawing lying at [to] in [box] is now [made], and what was there stays put. Inside an edit. */
+    private fun redrawn(box: DocBox, to: Detailing.Lying, made: DocFigure, pg: PagedResult?): Boolean {
         val was = inkBox(to.fig.strokes) ?: return false; val now = inkBox(made.strokes) ?: return false
         val X = if (pg != null && doc.meta.page != null) pg.xHeight else docXf().toDouble()
-        Perf.input("detail_joined", "strokes" to fig.strokes.size)
         // a block lies by its left edge and its bottom: they move out as far as the drawing grew, so what was there stays put
         doc = doc.update(box.id) { b -> (b as DocBox).copy(items = listOf(made), x = b.x + (now.minX - was.minX) * to.k / X, y = b.y + (now.maxY - was.maxY) * to.k / X, width = now.width * to.k / X + 1.0) }
         return true
@@ -4301,7 +4311,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // walked in even steps, so a straight line of two points counts for its length
         val step = Ui.dp(activity, 4f)
         for (s in ink) s.points.forEachIndexed { i, b ->
-            if (i == 0) look(b.x, b.y) else {
+            if (i == 0 || s.filled && b.pressure <= 0f) look(b.x, b.y) else {
                 val a = s.points[i - 1]; val m = (kotlin.math.hypot(b.x - a.x, b.y - a.y) / step).toInt()
                 for (j in 1..m) look(a.x + (b.x - a.x) * j / m, a.y + (b.y - a.y) * j / m)
             }
@@ -4311,7 +4321,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The outline of drawing [key]'s ink (document px), to show it is chosen; null for a picture. */
     private fun inkPath(key: String): android.graphics.Path? {
         val ink = inkOf(key).ifEmpty { return null }
-        return pathOfKey.getOrPut(key) { android.graphics.Path().also { p -> for (s in ink) { s.points.forEachIndexed { i, q -> if (i == 0) p.moveTo(q.x, q.y) else p.lineTo(q.x, q.y) }; if (s.points.size == 1) p.rLineTo(0.1f, 0f) } } }
+        return pathOfKey.getOrPut(key) { android.graphics.Path().also { p -> for (s in ink) { s.points.forEachIndexed { i, q -> if (i == 0 || s.filled && q.pressure <= 0f) p.moveTo(q.x, q.y) else p.lineTo(q.x, q.y) }; if (s.points.size == 1) p.rLineTo(0.1f, 0f) } } }
     }
     fun selectedText(): String = wordLayer.selectedText()
     val canPaste: Boolean get() = inkClip != null
@@ -4353,6 +4363,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val left = HashMap<Long, List<InkStroke>>()
         /** Something has gone since it was last shown: of the page's ink; of ink on the canvas. */
         var page = false; var canvas = false
+        /** Filled shapes by stroke, with the eraser's way over each: x and y of both ends, piece by piece. */
+        val over = HashMap<Long, ArrayList<Float>>()
+        private val made = HashMap<Long, Damage.Cut>()
+        fun cuts(size: Float): Map<Long, Damage.Cut> {
+            for ((id, way) in over) if (made[id]?.way?.size != way.size) made[id] = Damage.Cut(way.toFloatArray(), size)
+            return HashMap(made)
+        }
         fun waitsLeft(): List<InkStroke> = waits.flatMap { s -> gone[s.id]?.let { g -> left.getOrPut(s.id) { Rubbing.left(s, g) } } ?: listOf(s) }
     }
     private var rub: Rub? = null
@@ -4396,6 +4413,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             for (s in ink) {
                 val reach = size + s.width / 2; val e = s.extent
                 if (x1 + reach < e[0] || x0 - reach > e[2] || y1 + reach < e[1] || y0 - reach > e[3]) continue
+                if (s.filled) {
+                    if (Fills.meets(s, ax + dx, ay + dy, bx + dx, by + dy, size)) { r.over.getOrPut(s.id) { ArrayList() }.apply { add(ax + dx); add(ay + dy); add(bx + dx); add(by + dy) }; r.page = true; took = true }
+                    continue
+                }
                 val hit = Rubbing.under(r.lines.getOrPut(s.id) { Rubbing.Line(s.points) }, ax + dx, ay + dy, bx + dx, by + dy, size)
                 if (hit.isEmpty()) continue
                 val whole = r.letters[s.id]
@@ -4416,7 +4437,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** Shows what has gone since the last time. The page's own ink is painted again only there, off the screen thread: ask once a frame, not for each of the pen's samples. */
     fun rubShow() {
         val r = rub ?: return
-        if (r.page) docInk.setGone(HashMap(r.gone))
+        if (r.page) docInk.setGone(HashMap(r.gone), r.cuts(rubRadius))
         if (r.canvas) canvas?.setStrokes(awaiting.filter { it.id !in r.gone } + r.waitsLeft() + extraOnScreen())
         r.page = false; r.canvas = false
     }
@@ -4426,7 +4447,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         rubShow()
         val r = rub ?: return
         rub = null
-        if (r.gone.isEmpty()) {
+        val cut = cutFills(r)
+        if (r.gone.isEmpty() && cut.isEmpty()) {
             if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
             display(); return
         }
@@ -4435,11 +4457,28 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val joins = r.gone.keys.any { it in r.waiting }
         if (joins) commitPending() else if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
         wordLayer.selected = emptySet()
-        Perf.span("rub_out") { edit { doc = doc.rubbed(r.gone, docXf().toDouble()) } }
+        Perf.span("rub_out") { edit { doc = doc.rubbed(r.gone, docXf().toDouble(), cut) } }
         // the page shows the rest of its own ink already, and goes on so until the change is laid out
         awaiting = awaiting.filter { it.id !in r.gone && it.id !in r.waiting } + if (joins) r.waitsLeft() else emptyList()
         awaitingUntil = Int.MAX_VALUE
         if (prefs.autoRead) readTask.start(1500)
+    }
+
+    /** What [r] leaves of each filled shape it went over, in the drawing's own ink; null when that is nothing. */
+    private fun cutFills(r: Rub): Map<Long, InkStroke?> {
+        if (r.over.isEmpty()) return emptyMap()
+        val cuts = r.cuts(rubRadius); val shown = r.ink.filter { it.id in cuts }.associateBy { it.id }
+        val out = HashMap<Long, InkStroke?>()
+        for (f in doc.allFigures()) for (s in f.strokes) {
+            val at = shown[s.id] ?: continue
+            val a = s.extent; val b = at.extent
+            // from where it lies on the page to its own ink
+            val k = (if (a[2] - a[0] > a[3] - a[1]) (b[2] - b[0]) / (a[2] - a[0]) else (b[3] - b[1]) / maxOf(1e-3f, a[3] - a[1])).toDouble()
+            if (k <= 0) continue
+            val left = FillInk.without(at, cuts.getValue(s.id)).map { g -> g.map { v -> dev.voidfemme.hone.core.Vec(a[0] + (v.x - b[0]) / k, a[1] + (v.y - b[1]) / k) } }
+            out[s.id] = if (left.isEmpty()) null else Fills.stroke(left, null, s.color, s.tags)
+        }
+        return out
     }
 
     /** Called off: everything it took is back. */
@@ -4450,6 +4489,61 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (r.waiting.isNotEmpty()) commitTask.start(prefs.holdPauseMs.toLong())
         display()
     }
+
+    // ---------- filling a shape ----------
+
+    /** Where the pen tapped to fill, on the sheet, waiting their turn: each is looked for on the page as the one before left it. */
+    private val pours = ArrayDeque<android.graphics.PointF>()
+    private var pouring = false
+
+    /** Fills the shape drawn round ([x], [y]) (the page's px) in the colour drawings are made in; what is filled there already gets that colour. */
+    fun fill(x: Float, y: Float) {
+        if (loading != null || rewriting != null || tableEdit != null || tableAdding != null) return
+        pours.addLast(android.graphics.PointF(x + across, y + scroll))
+        if (!pouring) pour()
+    }
+
+    private fun pour(tries: Int = 0) {
+        val at = pours.firstOrNull() ?: return
+        // the outline just drawn counts
+        commitPending()
+        if (laid?.doc !== doc) displayNow(null)
+        val l = laid
+        if (l == null || l.doc !== doc || loading != null) { pours.clear(); return }
+        if (l.flow.tables.values.any { t -> t.cellAt(at.x.toDouble(), at.y.toDouble()) != null }) { say("Fill is for drawings: a table's cells can't be filled yet."); return poured() }
+        val ink = l.strokes.filter { it.id in l.drawn && it.points.isNotEmpty() }
+        val on = chosenLayer(); val usual = newBlockLayer(); val ink0 = prefs.drawInk; val pg = l.pages
+        val lies = lying(pg)
+        val dp = Ui.dp(activity, 1f)
+        val view = maxOf(surface.width, surface.height).toFloat()
+        val gap = prefs.fillGapDp * dp
+        pouring = true
+        engine.run({
+            FillInk.find(l.doc, ink, lies.map { it.second }, at.x, at.y, 2 * view, dp, gap, on, usual, HexColor.withAlpha(penColour(Mode.DOODLE), 0xff))
+        }, urgent = true, name = "engine.fill") { r ->
+            pouring = false
+            // changed meanwhile (an undo, a word read): looked for again on the page as it is
+            if (doc !== l.doc && tries < 3 && doc.id == l.doc.id && docXf().toDouble() == l.settings.xHeight) return@run pour(tries + 1)
+            if (doc === l.doc) when (val got = r.getOrNull()) {
+                is FillInk.Got.Shape -> {
+                    val s = Fills.stroke(got.rings, ink0, penColour(Mode.DOODLE))
+                    Perf.input("filled", "pts" to s.points.size)
+                    edit {
+                        val into = got.into
+                        if (into == null) inkBox(listOf(s))?.let { b -> standAlone(DocFigure(Doc.newId(), listOf(s)), b, pg, got.layer) }
+                        else { val (box, lie) = lies[into]; redrawn(box, lie, Fills.into(lie, s, got.at), pg) }
+                    }
+                }
+                is FillInk.Got.Again -> edit { doc = doc.update(got.figure) { f -> (f as DocFigure).copy(strokes = f.strokes.map { s ->
+                    if (s.id != got.stroke) s else s.withPoints(s.points, if (ink0 == null) s.tags - Tags.INK else s.tags + (Tags.INK to ink0.toString())) }) } }
+                is FillInk.Got.Nothing -> got.why?.let { say(it) }
+                null -> say("That couldn't be filled.")
+            }
+            poured()
+        }
+    }
+
+    private fun poured() { pours.removeFirstOrNull(); if (pours.isNotEmpty()) pour() }
 
     // ---------- styles, for the words and paragraphs of [ids] ----------
 
@@ -4505,13 +4599,14 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     var pickingColour: Boolean
         get() = wordLayer.showsInk
         set(on) { wordLayer.showsInk = on }
-    /** Every stroke of a drawing in one colour, or (null) the theme's. A picture's frame is left alone. */
+    /** Every line of a drawing in one colour, or (null) the theme's. What is filled keeps its own, unless there is nothing else. A picture's frame is left alone. */
     fun colourFigure(fig: DocFigure, c: Int?) = colourFigures(listOf(fig), c)
     /** The same for several, undone in one step. */
     fun colourFigures(figs: List<DocFigure>, c: Int?) = edit {
         for (fig in figs) doc = doc.update(fig.id) { f ->
-            (f as DocFigure).copy(strokes = f.strokes.map { st ->
-                if (st.tags[Tags.KIND] == Tags.PICTURE) st
+            val which = Fills.recoloured(f as DocFigure).mapTo(HashSet()) { it.id }
+            f.copy(strokes = f.strokes.map { st ->
+                if (st.id !in which) st
                 else st.withPoints(st.points, if (c == null) st.tags - Tags.INK else st.tags + (Tags.INK to c.toString()))
             })
         }
@@ -5072,7 +5167,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // drawings in the text, and drawings that stay where they were drawn (free blocks): a table
         // drawn in two goes, or left unmade and pinned when the document was opened again, is still found
         val figures = doc.paragraphs.flatMap { it.items } + doc.boxes.flatMap { it.items }
-        return figures.filterIsInstance<DocFigure>().filter { it.strokes.size >= 2 && it.imageFile == null && !Detailing.shaded(it, l.settings.xHeight) && Flow.figureKey(it.strokes) !in untouchable }.mapNotNull { f ->
+        return figures.filterIsInstance<DocFigure>().filter { it.strokes.size >= 2 && it.imageFile == null && it.strokes.none { s -> s.filled } && !Detailing.shaded(it, l.settings.xHeight) && Flow.figureKey(it.strokes) !in untouchable }.mapNotNull { f ->
             Tables.detect(f.strokes.mapNotNull { byId[it.id] }, l.settings.xHeight, ::pieces)?.let { TableCand(f.id, it.grid) }
         }.also { rulesOf = now; rulesAt = l.settings.xHeight }
     }
