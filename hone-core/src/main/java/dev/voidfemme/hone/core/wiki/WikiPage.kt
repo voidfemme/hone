@@ -72,7 +72,7 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
             return Writing(doc, style, names, if (tags >= 0) tags else first, old?.blocks?.getOrNull(tags)?.toks?.map { it.text.lowercase() }.orEmpty()).page()
         }
 
-        internal fun said(w: DocWord): String = w.text?.text?.trim()?.replace(Regex("\\s+"), "\u00a0")?.ifEmpty { null } ?: "…"
+        internal fun said(w: DocWord): String = w.text?.text?.trim()?.replace(rx("\\s+"), "\u00a0")?.ifEmpty { null } ?: "…"
         internal fun isRaw(w: DocWord) = w.main.firstOrNull()?.tags?.get(WikiTags.AS) == WikiTags.RAW
         internal fun isHand(w: DocWord) = w.main.firstOrNull()?.tags.let { t -> t != null && (t[WikiTags.AS] == WikiTags.HAND || t[Tags.TYPED] == "1" && Tags.FONT !in t && Tags.AUTO_MARKER !in t) }
         internal fun how(w: DocWord) = How(w.style.bold, w.style.italic, w.style.underline, w.style.strike, isHand(w), w.style.link)
@@ -86,14 +86,14 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
             if (h.strike) open.add("~~" to "~~")
             if (h.made) open.add(";;" to ";;")
             val target = h.link?.let { names.target(it) }
-            val address = target != null && Regex("^(https?|ftp|mailto|hone):.*").matches(target)
+            val address = target != null && rx("^(https?|ftp|mailto|hone):.*").matches(target)
             if (target != null && all == target) { if (!address) open.add("[[" to "]]") }
             else if (target != null && address && all.trim('(', ')', '.', ',', ';', ':', '!', '?', '\'', '"') == target) Unit
             else if (target != null) open.add(if (style.markdown && !brackets) "[" to "](" + WikiText.address(target) + ")" else "[[" + target + (if (cell) "\\|" else "|") to "]]")
             return open.joinToString("") { it.first } + all + open.reversed().joinToString("") { it.second }
         }
         /** A tag as a wiki can have it. */
-        fun tag(s: String) = s.trim().replace(Regex("[\\s:]+"), "_")
+        fun tag(s: String) = s.trim().replace(rx("[\\s:]+"), "_")
     }
 
     /** The page written plainly, one block after another. */
@@ -232,7 +232,7 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
         private val was = old.blocks; private val now = fresh.blocks
         private val partner = pair(was, now, then)
         /** Its links are the wiki's own, not Markdown's. */
-        private val brackets = "[[" in old.text && !Regex("[^!]\\[[^\\[\\]]*]\\(").containsMatchIn(old.text)
+        private val brackets = "[[" in old.text && !rx("[^!]\\[[^\\[\\]]*]\\(").containsMatchIn(old.text)
         private val asWas = BooleanArray(now.size)
         private val unit: String = was.filter { it.kind == Kind.ITEM || it.kind == Kind.TODO }.let { l ->
             l.firstOrNull { it.level == 1 }?.let { b -> val i = indent(b); val up = l.takeWhile { it !== b }.lastOrNull { it.level == 0 }?.let { indent(it) } ?: ""; i.removePrefix(up).ifEmpty { null } } ?: "    " }
@@ -308,7 +308,7 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
             var h = old.text.substring(like.from, like.body)
             if (h.isNotEmpty() && !h.last().isWhitespace() && b.toks.isNotEmpty()) h += " "
             if (like.marker != b.marker) h = if (b.marker == "-" || like.marker == "-") indent(like) + fresh0.trimStart(' ') else h.replaceFirst(like.marker!!, b.marker!!)
-            if (like.box != b.box) h = Regex("\\[.?]|\\(\\s?.?\\s?\\)|[☐☑☒□]").replace(h) { "[" + style.sign(b.box!!) + "]" }
+            if (like.box != b.box) h = rx("\\[.?]|\\(\\s?.?\\s?\\)|[☐☑☒□]").replace(h) { "[" + style.sign(b.box!!) + "]" }
             return h
         }
 
@@ -343,7 +343,7 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
                     fun said(w: Tok, t: Tok): String? { val raw = old.text.substring(w.from, w.to); return if (w.text == t.text) raw else if (raw.contains(w.text)) raw.replaceFirst(w.text, t.text) else null }
                     val whole = StringBuilder()
                     for ((n, t) in ts.withIndex()) { if (n > 0) whole.append(old.text, were[n - 1].to, were[n].from); whole.append(said(were[n], t) ?: dress(t.text, t.set, names, style, false)) }
-                    if (b.kind == Kind.RAW || alone(whole.toString().replace(Regex("\n\\s*>?\\s*"), " "), ts)) { sb.append(whole); before = null }
+                    if (b.kind == Kind.RAW || alone(whole.toString().replace(rx("\n\\s*>?\\s*"), " "), ts)) { sb.append(whole); before = null }
                     else {
                         var n = 0
                         while (n < ts.size) {

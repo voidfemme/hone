@@ -136,7 +136,7 @@ object WikiRead {
                     val fig = if (same) ref!!.figure else was.indices.firstOrNull { was[it].kind == Kind.PICTURE && was[it].toks[0].text == target && page.ref(it).figure != null && it !in partner }?.let { page.ref(it).figure } ?: make.picture(target)
                     if (fig != null) { cur.figs.add(fig); continue }
                     // nothing to show: its line, as it is
-                    cur.words = to.text.substring(b.from, b.to).trim().split(Regex("\\s+")).map { made++; make.word(it, How(), true, usual) }
+                    cur.words = to.text.substring(b.from, b.to).trim().split(rx("\\s+")).map { made++; make.word(it, How(), true, usual) }
                     continue
                 }
                 if (same && src >= 0) { cur.words = doc.paragraphs[src].items.filterIsInstance<DocWord>(); kept += cur.words!!.size; if (b.kind == Kind.ITEM || b.kind == Kind.TODO) cur.indent = set(sets, b.level, doc.paragraphs[src].indent); continue }

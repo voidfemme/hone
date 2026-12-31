@@ -95,7 +95,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
     private fun style(path: String): Style {
         val at = path.substringBeforeLast('/', "")
         return Style(Syntax.of(settings["syntax"]), settings["signs"]?.takeIf { it.length > 1 } ?: " .oOX", settings["dropped"]?.firstOrNull() ?: '-') { t ->
-            if (t.startsWith("#") || Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(t)) return@Style t
+            if (t.startsWith("#") || rx("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(t)) return@Style t
             val to = place(at, t.substringBefore('#').removeSuffix(ext)) ?: return@Style "wiki:$t"
             byPath(to + ext)?.let { WordStyle.docLink(it.id) } ?: "wiki:/$to"
         }
@@ -153,7 +153,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
             val (d, p) = now(o) ?: continue
             val ink = p.doc.words.any { WordStyle.linkedDoc(it.style.link ?: "") == e.id && it.main.none { s -> WikiTags.BY in s.tags } }
             val new = WikiText.relink(p.text, style(o.path), ink) { t ->
-                if (t.startsWith("#") || Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(t)) return@relink null
+                if (t.startsWith("#") || rx("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(t)) return@relink null
                 val name = t.substringBefore('#'); val said = name.endsWith(ext)
                 val was = place(at, name.removeSuffix(ext)) ?: return@relink null
                 val hit = was + ext == e.path
@@ -275,7 +275,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
     companion object {
         fun hash(s: String) = Papers.hex(Papers.sha256(s.toByteArray()))
         /** [name] as a file can have it. */
-        fun clean(name: String) = name.replace(Regex("[\\p{Cntrl}/\\\\:*?\"<>|#\\[\\]]+"), " ").replace(Regex("\\s+"), " ").trim(' ', '.').take(60).trim().ifEmpty { "Untitled" }
+        fun clean(name: String) = name.replace(rx("[\\p{Cntrl}/\\\\:*?\"<>|#\\[\\]]+"), " ").replace(rx("\\s+"), " ").trim(' ', '.').take(60).trim().ifEmpty { "Untitled" }
         /** Where [to] is for a page in [folder], from the wiki's top; null when it's outside. */
         fun place(folder: String, to: String): String? {
             val out = ArrayList<String>(); if (!to.startsWith("/")) out.addAll(folder.split('/').filter { it.isNotEmpty() })

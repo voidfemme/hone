@@ -69,7 +69,7 @@ object Merge {
     }
     enum class Pick { HERE, THERE, BOTH }
 
-    private val pieces = Regex("\\n|[^\\s]+|[^\\S\\n]+")
+    private val pieces = rx("\\n|[^\\s]+|[ \\t\\x0B\\f\\r]+")
     private fun split(t: String) = pieces.findAll(t).map { it.value }.toList()
 
     fun parts(base: String, here: String, there: String): List<Part> {
