@@ -6629,6 +6629,12 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         changed(); display(); stateChanged()
         return true
     }
+    /** Page [id] shown because the computer asked; no when Hone isn't in front or you are writing. */
+    fun showFromWiki(id: String): Boolean {
+        if (!ticker.awake || penFrame.inking || !exists(id)) return false
+        if (doc.id != id) openAt(id)
+        return true
+    }
     /** Other pages were changed, not from here. */
     fun elsewhereChanged() { gathering.again(doc); stateChanged() }
 

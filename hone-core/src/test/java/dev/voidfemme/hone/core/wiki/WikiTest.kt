@@ -202,6 +202,12 @@ class WikiTest {
         }
     }
 
+    @Test fun numbersSetInBoldAreNoList() {
+        val long = "a line that is as long as a line of a paragraph can well be"; val t = "```\n```\n**5. Write it.** $long\n\n**6. Read it.** $long\n"
+        val d = t.page(md); val more = d.copy(paragraphs = d.paragraphs + Paragraph(listOf(make.word("new"))))
+        assertEquals(t + "\nnew\n", more.text(md, t, d.plain(md, t)).text)
+    }
+
     @Test fun aDrawingStaysAmongItsWords() {
         val fig = DocFigure(Doc.newId(), listOf(make.ink(3, mapOf("name" to "d.png"))))
         val d = empty.copy(paragraphs = listOf(Paragraph(listOf(make.word("left"), fig, make.word("right"))), Paragraph(listOf(make.word("end")))))

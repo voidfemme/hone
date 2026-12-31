@@ -48,6 +48,7 @@ class Wiki private constructor(private val app: Context) {
         if (link != null) return
         val l = Link(File(app.filesDir, "wiki/link"), shelf, { name() }, ::theme, kit)
         l.changed = { main.post { changed() } }
+        l.open = { id -> val t = FutureTask { page.get()?.showFromWiki(id) == true }; main.post(t); runCatching { t.get(5, TimeUnit.SECONDS) }.getOrDefault(false) }
         l.start(Link.PORT); link = l
         announce(l)
     }

@@ -83,6 +83,19 @@ Beside `HonePage`:
 
 `core/FlipBook.kt` is a drawing's frames: what is done to them (`FlipBook`) and which one shows at a moment (`Play`, worked out from the time). Frame 0 is the drawing's own ink; the rest are in `Live.frames`. While `HonePage.frames` is set, the pen, the eraser and fill work on that frame only (`HonePage.pourInto`, which also fills a drawing where it is shown when that isn't where it was drawn).
 
+## A wiki on a computer
+
+`vimwiki-hone/` (Lua) is the computer's end. It asks, the tablet answers; the tablet never calls it.
+
+- `core/wiki/`: a page as wiki text and back. `WikiText.parse` reads Markdown or vimwiki's own signs into blocks. `WikiPage.of` writes a page, given the file as it is (`was`) and how the page was written plainly then (`seen`): blocks that say the same keep the file's own letters, so nothing is tidied. `WikiRead.read` goes the other way: words that are still there are the page's own, ink and all; new ones come from a `Maker`. `Merge` joins two edits of one text word by word.
+- `core/link/`: `Shelf` is the wiki's folder as the tablet has it: where each page goes, its last text, drawings as pictures, renames. `Link` answers the computer over TLS (`Server`, `Papers`, no libraries) and holds the pairing. Both only know Hone's pages as `Pages`.
+- `Wiki.kt` is the app's side of `Pages` and starts and stops it all, `WikiService.kt` keeps it going in the background, `WikiKeys.kt` is its part of settings. A page that is open is changed there, as one step of undo (`HonePage.fromWiki`), never while the pen is down.
+- What came from a wiki is tagged on its strokes (`WikiTags`). `Tags.TINT` is a colour by its name in the theme.
+
+Pairing: the computer sends a promise (the SHA-256 of a number it made up), the tablet its own number and the fingerprint of its key, and only then the computer shows its number. Six digits made of all three stand on both screens; somebody in between would need another key, and other digits. From then on the computer talks only to that key, and shows a secret of which the tablet keeps a hash.
+
+`PluginTest` runs the plugin in a real Neovim against `TabletForTests`. It is left out where there is no Neovim; `HONE_NVIM` says where one is.
+
 ## Rules of the code
 
 - The apparatus and the pivots are edited only where an experiment needs to connect, and their tests never (`docs/BRIEF.md` lists the files).

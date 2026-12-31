@@ -39,6 +39,8 @@ class Link(dir: File, val shelf: Shelf, private val device: () -> String, privat
     @Volatile var says = ""; private set
     /** Called, on any thread, when something here is to be shown anew. */
     @Volatile var changed: () -> Unit = {}
+    /** Shows page id on the tablet; no when Hone isn't what it shows. */
+    @Volatile var open: (String) -> Boolean = { false }
     private var news = 1; private var wanted = 0
 
     fun start(port: Int = 0) = server.start(port)
@@ -66,7 +68,7 @@ class Link(dir: File, val shelf: Shelf, private val device: () -> String, privat
             return when (a.method + " " + a.path) {
                 "POST /hello" -> { val m = body(); shelf.settings((m["wiki"] as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value.toString() }); changed()
                     Answer.json(mapOf("device" to device(), "version" to VERSION, "theme" to theme()) + synchronized(lock) { mapOf("news" to news, "wanted" to wanted) }) }
-                "GET /pages" -> Answer.json(mapOf("pages" to shelf.list().map { mapOf("id" to it.id, "path" to it.path, "hash" to it.hash, "left" to it.left) }))
+                "GET /pages" -> Answer.json(mapOf("pages" to shelf.list().map { mapOf("id" to it.id, "path" to it.path, "hash" to it.hash, "left" to it.left, "ink" to it.ink) }))
                 "GET /page" -> shelf.text(a.query["path"].orEmpty())?.let { (t, f) -> Answer.json(mapOf("text" to t, "hash" to Shelf.hash(t), "drawings" to f)) } ?: no("No such page.", 404)
                 "POST /page" -> { val m = body()
                     when (val r = shelf.put(m.s("path"), m["base"] as? String, m.s("text"), (m["picks"] as? List<*>).orEmpty().map { p -> Merge.Pick.entries.first { it.name.equals(p.toString(), true) } }, m["here"] as? String)) {
@@ -79,6 +81,8 @@ class Link(dir: File, val shelf: Shelf, private val device: () -> String, privat
                 "GET /drawing" -> shelf.drawing(a.query["path"].orEmpty())?.let { Answer(200, it, "image/png") } ?: no("No such drawing.", 404)
                 "POST /kit" -> { val m = body(); (m["themes"] as? Map<*, *>)?.let { t -> kit?.themes(t.entries.associate { it.key.toString() to it.value.toString() }) }
                     (m["palettes"] as? String)?.let { kit?.palettes(it) }; Answer.json(mapOf("theme" to theme(), "palettes" to kit?.palettes().orEmpty())) }
+                "POST /open" -> { val id = body().s("path").let { p -> shelf.list().firstOrNull { it.path == p }?.id } ?: return no("No such page.", 404)
+                    if (open(id)) Answer.json(mapOf("ok" to true)) else no("Hone isn't in front on the tablet.", 409) }
                 "POST /says" -> { says = body().s("text").take(200); changed(); Answer.json(mapOf("ok" to true)) }
                 "GET /wait" -> { val seen = a.query["news"]?.toIntOrNull() ?: 0; val until = System.nanoTime() + (a.query["for"]?.toLongOrNull() ?: 25).coerceIn(0, 55) * 1_000_000_000L
                     synchronized(lock) { while (news == seen) { val left = (until - System.nanoTime()) / 1_000_000; if (left <= 0) break; lock.wait(left) } }

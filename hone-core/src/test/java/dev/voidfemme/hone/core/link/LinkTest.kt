@@ -143,7 +143,7 @@ class LinkTest {
         c.ask("POST", "/page", mapOf("path" to "a/One.md", "text" to "see [[../Hone/Garden plan]]\n"))
         assertEquals(mapOf("ok" to true), c.ask("POST", "/move", mapOf("from" to "Hone/Garden plan.md", "to" to "a/Beds.md")).second)
         assertEquals("Beds", pages.docs["doc-000001"]!!.meta.title)
-        c.paths(); assertEquals("what links to it says so", "see [[Beds|../Hone/Garden plan]]\n", c.text("a/One.md"))
+        c.paths(); assertEquals("what links to it says so", "see [[Beds]]\n", c.text("a/One.md"))
         // named on the tablet
         pages.docs["doc-000001"]!!.let { pages.set(it.copy(meta = it.meta.copy(title = "Rows: north/south"))) }
         assertEquals(listOf("a/One.md", "a/Rows north south.md"), c.paths())
@@ -151,6 +151,17 @@ class LinkTest {
         assertEquals("changed on the tablet since", 409, c.ask("POST", "/remove", mapOf("path" to "a/One.md", "hash" to Shelf.hash("x"))).first)
         assertEquals(200, c.ask("POST", "/remove", mapOf("path" to "a/One.md", "hash" to Shelf.hash(t))).first)
         assertEquals(1, pages.removed.size); assertEquals(listOf("a/Rows north south.md"), c.paths())
+    }
+
+    @Test fun everyKindOfLinkFollowsARename() {
+        val c = paired(); fun put(p: String, t: String) = assertEquals(200, c.ask("POST", "/page", mapOf("path" to p, "text" to t)).first)
+        put("sub/Old name.md", "to [[Else]], [there](../Top.md#part) and ![](pic.png)\n"); put("Top.md", "top\n")
+        put("a.md", "[[sub/Old name]] [[sub/Old name#here|so]] [t](sub/Old%20name.md) [[/sub/Old name]] `[[sub/Old name]]` [[Other]]\n\n```\n[[sub/Old name]]\n```\n")
+        val ink = page("doc-000009", "see Old"); pages.set(ink.copy(paragraphs = ink.paragraphs.map { p -> p.copy(items = p.items.map { w -> (w as DocWord).let { if (it.text!!.text == "Old") it.copy(style = it.style.copy(link = WordStyle.docLink("doc-000001"))) else it } }) })); c.paths()
+        assertEquals(mapOf("ok" to true), c.ask("POST", "/move", mapOf("from" to "sub/Old name.md", "to" to "New (1).md")).second); c.paths()
+        assertEquals("[[New (1)]] [[New (1)#here|so]] [t](New%20%281%29.md) [[/New (1)]] `[[sub/Old name]]` [[Other]]\n\n```\n[[sub/Old name]]\n```\n", c.text("a.md"))
+        assertEquals("what it links to is still there", "to [[sub/Else]], [there](Top.md#part) and ![](sub/pic.png)\n", c.text("New (1).md"))
+        assertEquals("your ink stays", "see [Old](../New%20%281%29)\n", c.text("Hone/see Old.md")); assertTrue(pages.docs["doc-000009"]!!.words.all { it.main[0].tags.isEmpty() })
     }
 
     @Test fun picturesAndDrawingsGoAcross() {

@@ -66,6 +66,26 @@ class WikiText(val text: String, val blocks: List<Block>) {
         const val FULL = 60
 
         /** An address in Markdown: what would end it is written as a number. */
+        private val LINKS = Regex("(`[^`\n]*`)|\\[\\[([^\\]|\n]+?)(\\\\?\\|[^\\]\n]*)?]]|(!?\\[[^\\]\n]*]\\()([^)\n]+)\\)|\\{\\{(?!\\{)([^}|\n]+)")
+        /** [text] with every link's target as [other] has it (null: as it was). [shown]: a link that was only its target goes on showing it. */
+        fun relink(text: String, style: Style, shown: Boolean, other: (String) -> String?): String {
+            var fence: String? = null
+            return text.split('\n').joinToString("\n") { l ->
+                val t = l.trimStart(); val f = fence
+                if (f != null) { if (t.startsWith(f)) fence = null; return@joinToString l }
+                if (style.markdown && (t.startsWith("```") || t.startsWith("~~~"))) { fence = t.take(3); return@joinToString l }
+                if (!style.markdown && t.startsWith("{{{")) { fence = "}}}"; return@joinToString l }
+                LINKS.replace(l) { m ->
+                    val (code, wiki, says, before, md, pic) = m.destructured
+                    when {
+                        code.isNotEmpty() -> null
+                        wiki.isNotEmpty() -> other(wiki.trim())?.let { "[[" + it + (says.ifEmpty { if (shown) "|" + wiki.trim() else "" }) + "]]" }
+                        md.isNotEmpty() -> { val to = md.trim().substringBefore(" \"").trim('<', '>'); other(spelled(to))?.let { before + md.replace(to, address(it)) + ")" } }
+                        else -> other(pic.trim())?.let { "{{$it" }
+                    } ?: m.value
+                }
+            }
+        }
         internal fun address(s: String) = s.replace("%", "%25").replace(" ", "%20").replace("(", "%28").replace(")", "%29").let { if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(it)) it.replace("%25", "%") else it }
         internal fun spelled(s: String) = if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(s)) s else s.replace("%20", " ").replace("%28", "(").replace("%29", ")").replace("%25", "%")
 

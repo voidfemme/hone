@@ -1,0 +1,155 @@
+*hone.txt*      Keeps a vimwiki and the pages of Hone, on a tablet, the same
+
+                                                                *hone* *vimwiki-hone*
+1. Pairing ................................................... |hone-pairing|
+2. Syncing ................................................... |hone-syncing|
+3. The panel ................................................... |hone-panel|
+4. Commands ................................................. |hone-commands|
+5. Settings ................................................. |hone-settings|
+6. What becomes what ............................................ |hone-text|
+7. Colours ................................................... |hone-colours|
+8. Themes and palettes ............................................ |hone-kit|
+9. If it doesn't connect ..................................... |hone-trouble|
+
+==============================================================================
+1. PAIRING                                                      *hone-pairing*
+
+On the tablet: settings, machine, "sync with a wiki", "pair a computer". Then
+`:Hone pair` here. Both show six digits; if they are the same, say so on the
+tablet. This is done once. From then on they connect by themselves when you
+open a page of the wiki.
+
+What goes between them is encrypted, and stays on your own network.
+
+==============================================================================
+2. SYNCING                                                      *hone-syncing*
+
+`:Hone`, then `s`. Or "sync now" on the tablet. Nothing is sent before that.
+
+- Changed on one side: it goes to the other.
+- Different words of a page changed on both: joined.
+- The same words changed on both: the panel shows them, and you choose. The
+  page waits until you have; the others go through.
+- Deleted on one side: the panel asks. It stays until you say "delete".
+- Deleted on one side, changed on the other: the changed page stays.
+- Renamed, on either side: the page keeps its ink, and links to it follow.
+
+Pages you have changed and not saved are saved first. A page you change while
+a sync is going on is left alone, and goes with the next.
+
+A file that isn't text in UTF-8, or that ends its lines in two ways, isn't
+synced, since it couldn't come back as it was. The panel lists it.
+
+Pictures in the wiki's folder that a page shows go along with it.
+
+==============================================================================
+3. THE PANEL                                                    *hone-panel*
+
+<CR> or a click presses the key under the cursor. <Tab> goes to the next.
+`1` to `6` open sync, pages, history, themes, palettes and settings; `q`
+closes. The letter on a key presses it from anywhere.
+
+In "pages" a page or a whole folder can be left out. It then stays as it is on
+both. In "history", <CR> on a sync shows its pages, and on a page compares it
+with how it was.
+
+==============================================================================
+4. COMMANDS                                                     *hone-commands*
+
+                                                                *:Hone*
+:Hone                   Opens or closes the panel.
+:Hone sync              Syncs.
+:Hone pair [address]    Pairs with a tablet, the one at {address} if given.
+:Hone show              Shows the page you are in on the tablet. Hone has to
+                        be in front there.
+:Hone import {file}     Takes in a theme or palettes from a text file.
+:Hone undo              Undoes the last sync here. The next takes that to the
+                        tablet.
+:Hone connect           Connects now.
+:Hone forget            Forgets the tablet.
+                                                                *:HoneTheme*
+:HoneTheme [on|off]     Wears the tablet's colours, or stops.
+
+==============================================================================
+5. SETTINGS                                                     *hone-settings*
+
+Nothing has to be set. These are what they are if you say nothing: >lua
+
+    require('hone').setup({
+      wiki = 1,                -- which of g:vimwiki_list
+      colour = '',             -- of words from vim, on the tablet
+      follow_theme = true,     -- wear the tablet's theme
+      fit_code_colours = true, -- and fit your code colours to it
+      attach = true,           -- connect when a page is opened
+      skip = {},               -- { 'private/', 'accounts.md' }
+    })
+<
+`colour` is one of the theme's: "ink", "accent", "labels", "link", "doodle",
+and then changes with it; or "#rrggbb". Empty: the ink of the page.
+
+The switches in the panel win over these.
+
+`require('hone').status()` is for a status line: "Hone: 3 to sync".
+
+==============================================================================
+6. WHAT BECOMES WHAT                                            *hone-text*
+
+Headings, bold, italic, strikethrough, <u>underline</u>, quotes, lists set in
+under others, tables, tags (:tag:), links and vimwiki's five kinds of to-do
+are the same thing on both.
+
+                                                                *hone-hand*
+;;two words;;           Written in your own letters on the tablet. Here they
+                        lean, and the signs are hidden as vimwiki hides its
+                        own ('conceallevel').
+
+Code, formulas and whatever else Hone has no form for stand there as typed
+text and go back untouched.
+
+What you write by hand comes as text, as far as Hone has read it; a word it
+hasn't is "…". Correct it here, and the ink stays: it only says something
+else. A drawing is a picture. Vimwiki opens it with <CR>, and a plugin that
+shows pictures in Neovim shows it.
+
+==============================================================================
+7. COLOURS                                                      *hone-colours*
+
+While the tablet is connected Neovim wears its theme, and changes when it does.
+Hone's themes have no colours for code, so yours are kept and fitted: turned a
+little towards the theme's, and made dark or light enough to read. When it
+disconnects, every colour is as it was.
+
+==============================================================================
+8. THEMES AND PALETTES                                          *hone-kit*
+
+A theme is a text file in Hone/themes/, a colour a line: >
+
+    mode = light
+    page = #f3f0e7
+    ink = #141414
+    accent = #d4281c
+<
+A sync takes it to the tablet; choose it there under settings, theme. In the
+panel, "keep it here" writes down the tablet's own.
+
+Hone/palettes.txt has the palettes, the same on both: >
+
+    = garden
+    #f5c518 yellow
+    #239494
+<
+A palette you take out of the file isn't taken off the tablet.
+
+==============================================================================
+9. IF IT DOESN'T CONNECT                                        *hone-trouble*
+
+- Hone's syncing has to be on (settings, machine). It goes on in the
+  background, with a notification that has a stop key.
+- Both have to be on the same network. Some, for guests above all, keep
+  devices from seeing each other.
+- Not found, though it is there: a firewall on the computer may hold back the
+  answers. Give the address, which the tablet shows while it is pairing.
+- "This is not the tablet you paired with": another device has its address
+  now, or Hone's data was cleared. Pair again.
+
+vim:tw=78:ts=8:ft=help:norl:

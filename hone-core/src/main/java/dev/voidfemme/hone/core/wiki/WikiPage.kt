@@ -176,7 +176,8 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
             } else {
                 val m = ws.getOrNull(sign)?.text?.text?.takeIf { !quote }?.let { Lists.marker(it) }
                 val bullet = m?.kind == Lists.Kind.BULLET
-                val item = !quote && (bullet || ws.getOrNull(sign)?.text?.text?.let { WikiText.item.matches(it.trim() + " ") } == true)
+                // "**1. one**" is no list to a wiki
+                val item = !quote && (bullet || ws.getOrNull(sign)?.takeIf { how(it) == How() }?.text?.text?.let { WikiText.item.matches(it.trim() + " ") } == true)
                 begin(if (item) Kind.ITEM else if (quote) Kind.QUOTE else Kind.TEXT, Ref(i, if (bullet) ws.take(sign + 1) else ws.take(sign)), blank)
                 if (item) sb.append("    ".repeat(p.indent))
                 if (quote) sb.append("> ")
