@@ -21,6 +21,8 @@ object WikiTags {
     const val AS = "wiki-as"
     const val RAW = "raw"
     const val HAND = "hand"
+    /** On a picture's frame: which of the wiki's files it is. */
+    const val FILE = "wiki-file"
 }
 
 /** What a page calls other things: [target] writes a word's link (null: nothing to call it), [picture] the file a drawing or picture is shown as. */
@@ -75,7 +77,7 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
         internal fun isHand(w: DocWord) = w.main.firstOrNull()?.tags.let { t -> t != null && (t[WikiTags.AS] == WikiTags.HAND || t[Tags.TYPED] == "1" && Tags.FONT !in t && Tags.AUTO_MARKER !in t) }
         internal fun how(w: DocWord) = How(w.style.bold, w.style.italic, w.style.underline, w.style.strike, isHand(w), w.style.link)
         /** [all] with the signs round it that set it as [h]. */
-        internal fun dress(all: String, h: How, names: Names, style: Style, cell: Boolean, other: Boolean = false): String {
+        internal fun dress(all: String, h: How, names: Names, style: Style, cell: Boolean, other: Boolean = false, brackets: Boolean = false): String {
             val open = ArrayList<Pair<String, String>>()
             if (h.underline) open.add("<u>" to "</u>")
             val b = if (!style.markdown) "*" else if (other) "__" else "**"; val it0 = if (style.markdown && !other) "*" else "_"
@@ -87,7 +89,7 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
             val address = target != null && Regex("^(https?|ftp|mailto|hone):.*").matches(target)
             if (target != null && all == target) { if (!address) open.add("[[" to "]]") }
             else if (target != null && address && all.trim('(', ')', '.', ',', ';', ':', '!', '?', '\'', '"') == target) Unit
-            else if (target != null) open.add(if (style.markdown) "[" to "](" + WikiText.address(target) + ")" else "[[" + target + (if (cell) "\\|" else "|") to "]]")
+            else if (target != null) open.add(if (style.markdown && !brackets) "[" to "](" + WikiText.address(target) + ")" else "[[" + target + (if (cell) "\\|" else "|") to "]]")
             return open.joinToString("") { it.first } + all + open.reversed().joinToString("") { it.second }
         }
         /** A tag as a wiki can have it. */
@@ -228,6 +230,8 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
     private class Patch(val old: WikiText, val then: List<Any>, val fresh: WikiPage, val style: Style, val names: Names) {
         private val was = old.blocks; private val now = fresh.blocks
         private val partner = pair(was, now, then)
+        /** Its links are the wiki's own, not Markdown's. */
+        private val brackets = "[[" in old.text && !Regex("[^!]\\[[^\\[\\]]*]\\(").containsMatchIn(old.text)
         private val asWas = BooleanArray(now.size)
         private val unit: String = was.filter { it.kind == Kind.ITEM || it.kind == Kind.TODO }.let { l ->
             l.firstOrNull { it.level == 1 }?.let { b -> val i = indent(b); val up = l.takeWhile { it !== b }.lastOrNull { it.level == 0 }?.let { indent(it) } ?: ""; i.removePrefix(up).ifEmpty { null } } ?: "    " }
@@ -315,6 +319,7 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
             // one word for another, set alike
             for ((g, h) in gaps(same, o.toks.size, b.toks.size)) if (g.count() == h.count()) for ((i, j) in g.zip(h)) if (o.toks[i].set == b.toks[j].set) from[j] = i
             fun alone(raw: String, ts: List<Tok>) = WikiText.parse("x $raw", style).blocks.singleOrNull()?.toks?.drop(1)?.map { it.key } == ts.map { it.key }
+            fun dressed(ts: List<Tok>): String = ts.joinToString(" ") { it.text }.let { all -> dress(all, ts[0].set, names, style, false, brackets = brackets).let { d -> if (alone(d, ts)) d else dress(all, ts[0].set, names, style, false, true) } }
             val sb = StringBuilder()
             var j = 0; var before: How? = null
             fun add(raw: String, set: How) {
@@ -329,16 +334,27 @@ class WikiPage private constructor(val doc: Doc, val wiki: WikiText, private val
                 while (k < b.toks.size && from[j] >= 0 && from[k] == from[k - 1] + 1) k++
                 if (j > 0) sb.append(' ')
                 val ts = b.toks.subList(j, k)
-                if (from[j] < 0) add(dress(ts[0].text, ts[0].set, names, style, false), ts[0].set)
-                else {
+                if (from[j] < 0) {
+                    if (ts[0].set.link != null) while (k < b.toks.size && from[k] < 0 && b.toks[k].set == ts[0].set) k++
+                    add(dressed(b.toks.subList(j, k)), ts[0].set)
+                } else {
                     val were = o.toks.subList(from[j], from[j] + ts.size)
                     fun said(w: Tok, t: Tok): String? { val raw = old.text.substring(w.from, w.to); return if (w.text == t.text) raw else if (raw.contains(w.text)) raw.replaceFirst(w.text, t.text) else null }
                     val whole = StringBuilder()
                     for ((n, t) in ts.withIndex()) { if (n > 0) whole.append(old.text, were[n - 1].to, were[n].from); whole.append(said(were[n], t) ?: dress(t.text, t.set, names, style, false)) }
                     if (b.kind == Kind.RAW || alone(whole.toString().replace(Regex("\n\\s*>?\\s*"), " "), ts)) { sb.append(whole); before = null }
-                    else for ((n, t) in ts.withIndex()) {
-                        if (n > 0) sb.append(old.text, were[n - 1].to, were[n].from)
-                        add(said(were[n], t)?.takeIf { alone(it, listOf(t)) } ?: dress(t.text, t.set, names, style, false).let { d -> if (alone(d, listOf(t))) d else dress(t.text, t.set, names, style, false, true) }, t.set)
+                    else {
+                        var n = 0
+                        while (n < ts.size) {
+                            if (n > 0) sb.append(old.text, were[n - 1].to, were[n].from)
+                            val t = ts[n]
+                            // a link is one, however many words it has
+                            var m = n + 1; if (t.set.link != null) while (m < ts.size && ts[m].set == t.set) m++
+                            val run = ts.subList(n, m)
+                            val raw = if (m == n + 1) said(were[n], t) else old.text.substring(were[n].from, were[m - 1].to).takeIf { (n until m).all { were[it].text == ts[it].text } }
+                            add(raw?.takeIf { alone(it, run) } ?: dressed(run), t.set)
+                            n = m
+                        }
                     }
                 }
                 j = k
