@@ -17,7 +17,7 @@ enum class Syntax(val ext: String) {
  * [resolve]: what a link's target is, as Hone keeps it ("doc:…" for one of its pages, "wiki:…" for one it hasn't
  * got, else the address itself).
  */
-class Style(val syntax: Syntax, val signs: String = " .oOX", val dropped: Char = '-', val resolve: (String) -> String = { if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(it)) it else "wiki:$it" }) {
+class Style(val syntax: Syntax, val signs: String = " .oOX", val dropped: Char = '-', val resolve: (String) -> String = { if (rx("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(it)) it else "wiki:$it" }) {
     val markdown get() = syntax == Syntax.MARKDOWN
     fun sign(s: BoxState): Char = when (s) {
         BoxState.DROPPED -> dropped
@@ -66,7 +66,7 @@ class WikiText(val text: String, val blocks: List<Block>) {
         const val FULL = 60
 
         /** An address in Markdown: what would end it is written as a number. */
-        private val LINKS = Regex("(`[^`\n]*`)|\\[\\[([^\\]|\n]+?)(\\\\?\\|[^\\]\n]*)?]]|(!?\\[[^\\]\n]*]\\()([^)\n]+)\\)|\\{\\{(?!\\{)([^}|\n]+)")
+        private val LINKS = rx("(`[^`\n]*`)|\\[\\[([^\\]|\n]+?)(\\\\?\\|[^\\]\n]*)?]]|(!?\\[[^\\]\n]*]\\()([^)\n]+)\\)|\\{\\{(?!\\{)([^}|\n]+)")
         /** [text] with every link's target as [other] has it (null: as it was). [shown]: a link that was only its target goes on showing it. */
         fun relink(text: String, style: Style, shown: Boolean, other: (String) -> String?): String {
             var fence: String? = null
@@ -86,23 +86,23 @@ class WikiText(val text: String, val blocks: List<Block>) {
                 }
             }
         }
-        internal fun address(s: String) = s.replace("%", "%25").replace(" ", "%20").replace("(", "%28").replace(")", "%29").let { if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(it)) it.replace("%25", "%") else it }
-        internal fun spelled(s: String) = if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(s)) s else s.replace("%20", " ").replace("%28", "(").replace("%29", ")").replace("%25", "%")
+        internal fun address(s: String) = s.replace("%", "%25").replace(" ", "%20").replace("(", "%28").replace(")", "%29").let { if (rx("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(it)) it.replace("%25", "%") else it }
+        internal fun spelled(s: String) = if (rx("^[a-zA-Z][a-zA-Z0-9+.-]*:.*").matches(s)) s else s.replace("%20", " ").replace("%28", "(").replace("%29", ")").replace("%25", "%")
 
         fun parse(text: String, style: Style): WikiText = WikiText(text, Parser(text, style).blocks())
 
         private val boxes = "\\[(.)]|\\[()]|\\(\\s?([xXхХ✓✔vV]?)\\s?\\)|([☐☑☒□])"
-        internal val todo = Regex("^(\\s*)(?:([-*+•·–—▪●○◦])\\s+)?(?:$boxes)(?=\\s|$)\\s*")
-        internal val item = Regex("^(\\s*)([-*+•·–—▪●○◦]|\\d{1,9}[.)]|[A-Za-z]\\)|[ivxlcIVXLC]+\\))(?=\\s|$)\\s*")
-        internal val hash = Regex("^(\\s*)(#)(?=\\s)\\s*")
-        internal val quote = Regex("^\\s*>\\s?")
-        internal val tags = Regex("^\\s*:([^\\s:]+:)+\\s*$")
-        internal val row = Regex("^\\s*\\|.*\\|\\s*$")
-        internal val rule = Regex("^\\s*\\|(\\s*:?-+:?\\s*\\|)+\\s*$")
-        private val mdHead = Regex("^(#{1,6})\\s+(.*?)(\\s+#+)?\\s*$")
-        private val wikiHead = Regex("^\\s*(={1,6})\\s*([^=\\s].*?|=.*?[^=\\s].*?)\\s*(={1,6})\\s*$")
-        private val address = Regex("(?:https?|ftp|mailto|hone):[^\\s<>|\\])]*[^\\s<>|\\]).,;:!?'\"]")
-        private val picture = Regex("^\\s*(?:!\\[[^\\]]*]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)|\\{\\{([^{}|$]+)(?:\\|[^{}]*)?}})\\s*$")
+        internal val todo = rx("^(\\s*)(?:([-*+•·–—▪●○◦])\\s+)?(?:$boxes)(?=\\s|$)\\s*")
+        internal val item = rx("^(\\s*)([-*+•·–—▪●○◦]|\\d{1,9}[.)]|[A-Za-z]\\)|[ivxlcIVXLC]+\\))(?=\\s|$)\\s*")
+        internal val hash = rx("^(\\s*)(#)(?=\\s)\\s*")
+        internal val quote = rx("^\\s*>\\s?")
+        internal val tags = rx("^\\s*:([^\\s:]+:)+\\s*$")
+        internal val row = rx("^\\s*\\|.*\\|\\s*$")
+        internal val rule = rx("^\\s*\\|(\\s*:?-+:?\\s*\\|)+\\s*$")
+        private val mdHead = rx("^(#{1,6})\\s+(.*?)(\\s+#+)?\\s*$")
+        private val wikiHead = rx("^\\s*(={1,6})\\s*([^=\\s].*?|=.*?[^=\\s].*?)\\s*(={1,6})\\s*$")
+        private val address = rx("(?:https?|ftp|mailto|hone):[^\\s<>|\\])]*[^\\s<>|\\]).,;:!?'\"]")
+        private val picture = rx("^\\s*(?:!\\[[^\\]]*]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)|\\{\\{([^{}|$]+)(?:\\|[^{}]*)?}})\\s*$")
     }
 
     private class Parser(val t: String, val style: Style) {
@@ -199,8 +199,8 @@ class WikiText(val text: String, val blocks: List<Block>) {
         /** A line kept as it is: a rule, a comment, a setting. */
         private fun bare(s: String): Boolean {
             val b = s.trim()
-            return b == ">" || b.startsWith("%%") || Regex("^%(title|date|template|nohtml|toc)\\b.*").matches(b) || b.startsWith("<!--") || rule.matches(s) ||
-                (if (md) Regex("^([-*_])\\1{2,}$") else Regex("^-{4,}$")).matches(b)
+            return b == ">" || b.startsWith("%%") || rx("^%(title|date|template|nohtml|toc)(?![A-Za-z0-9_]).*").matches(b) || b.startsWith("<!--") || rule.matches(s) ||
+                (if (md) rx("^([-*_])\\1{2,}$") else rx("^-{4,}$")).matches(b)
         }
         private fun heading(s: String): Pair<Int, IntRange>? {
             val m = (if (md) mdHead else wikiHead).find(s) ?: return null

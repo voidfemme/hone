@@ -71,14 +71,14 @@ class HandTest : Drawers() {
             pressIn(it); pressIn("merge what is picked into one"); wait("them merged") { samples("m") == now - 1 }; idle(300) }
         press("more about letters"); idle(200); assertTrue("in the examples' place", names("sample").isEmpty()); picture("hand-letters-more"); pressIn("where they disagree"); idle(300); assertEquals("on", page.get("letters-heat-map")); press("more about letters"); wait("the heat") { names("sample").isNotEmpty() }; picture("hand-letters-heat"); press("more about letters"); idle(200)
         pressIn("size of the shapes: xl"); idle(300); assertEquals("xl", page.get("letters-size"))
-        val pair = names("written alike: ")[0]; pressIn(pair); idle(300); val (a, b) = pair.removePrefix("written alike: ").split(" and "); assertTrue(b in work { page.library.lookAlikes(a) })
+        wait("letters written alike") { names("written alike: ").isNotEmpty() }; val pair = names("written alike: ")[0]; pressIn(pair); idle(300); val (a, b) = pair.removePrefix("written alike: ").split(" and "); assertTrue(b in work { page.library.lookAlikes(a) })
         put("two letters written alike", "qg"); idle(200); assertTrue("g" in work { page.library.lookAlikes("q") })
         pressIn("learn as you write"); pressIn("work out the averages again"); idle(200); pressIn("export your letters"); idle(300)
 
         press("words"); idle(300); wait("the words") { names("words: minimum").isNotEmpty() }; idle(200); picture("hand-words")
         val nw = work { page.library.wordSamplesOf("minimum").size }
         pressIn(names("sample 1 of minimum")[0]); pressIn("delete what is picked"); wait("one fewer") { work { page.library.wordSamplesOf("minimum").size } == nw - 1 }; idle(300)
-        wait("the key to put it back") { find("put back what was deleted") != null }; press("put back what was deleted"); wait("it back") { work { page.library.wordSamplesOf("minimum").size } == nw }; idle(300)
+        wait("the key to put it back") { find("put back what was deleted") != null }; press("put back what was deleted"); wait("it back") { work { page.library.wordSamplesOf("minimum").size } == nw && find("put back what was deleted") == null }; idle(300)
         pressIn(names("sample 1 of minimum")[0]); pressIn("move what is picked"); put("really is", "minimal"); wait("it moved") { work { page.library.wordSamplesOf("minimal").size } == 1 }; idle(300)
         press("more about words"); wait("your own words") { find("a word for the list") != null }; put("a word for the list", "honing"); wait("it listed") { names("take out of the word list: honing").isNotEmpty() }; pressIn("take out of the word list: honing")
         wait("it taken out") { names("take out of the word list: honing").isEmpty() }

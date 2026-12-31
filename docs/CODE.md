@@ -91,6 +91,7 @@ Beside `HonePage`:
 - `core/link/`: `Shelf` is the wiki's folder as the tablet has it: where each page goes, its last text, drawings as pictures, renames. `Link` answers the computer over TLS (`Server`, `Papers`, no libraries) and holds the pairing. Both only know Hone's pages as `Pages`.
 - `Wiki.kt` is the app's side of `Pages` and starts and stops it all, `WikiService.kt` keeps it going in the background, `WikiKeys.kt` is its part of settings. A page that is open is changed there, as one step of undo (`HonePage.fromWiki`), never while the pen is down.
 - A look at every page (`Shelf.list`) can take minutes, and it waits for the screen when a page is open. So the screen may only ask `Shelf` what needs no lock (`page`, `path`, `isLeft`, `leave`): one that did froze Hone while its settings were open.
+- Patterns there go through `rx`: Android's engine (ICU) isn't the one the tests run with. It refuses a lone `}`, which stopped every sync on a tablet, and its `\s` takes in the space that doesn't break. `RxTest` looks for a lone `}` in all of Hone.
 - What came from a wiki is tagged on its strokes (`WikiTags`). `Tags.TINT` is a colour by its name in the theme.
 
 Pairing: the computer sends a promise (the SHA-256 of a number it made up), the tablet its own number and the fingerprint of its key, and only then the computer shows its number. Six digits made of all three stand on both screens; somebody in between would need another key, and other digits. From then on the computer talks only to that key, and shows a secret of which the tablet keeps a hash.
