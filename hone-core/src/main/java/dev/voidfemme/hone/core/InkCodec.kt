@@ -33,6 +33,8 @@ import kotlin.math.roundToLong
 object InkCodec {
     private const val MAGIC = 'K'.code
     private const val VERSION = 1
+    /** The tags read last. Strokes beside each other mostly have the same ones, and a map to each was more than all their points. */
+    @Volatile private var last: Map<String, String> = emptyMap()
 
     fun encode(strokes: List<InkStroke>): String = Base64.getEncoder().encodeToString(pack(strokes))
 
@@ -49,18 +51,28 @@ object InkCodec {
             out.uvar(s.tags.size.toLong())
             for ((k, v) in s.tags) { out.text(k); out.text(v) }
             out.uvar(s.points.size.toLong())
-            var px = 0L; var py = 0L; var pp = 0L; var pt = 0L; var po = 0L; var pm = 0L
-            for (p in s.points) {
-                // by position, as the point's constructor takes them
-                val (x, y, pressure, tilt, orientation, time) = p
-                val qx = (x * 10.0).roundToLong(); val qy = (y * 10.0).roundToLong()
-                val qp = (pressure * 1000.0).roundToLong(); val qt = (tilt * 1000.0).roundToLong()
-                val qo = (orientation * 1000.0).roundToLong()
-                out.svar(qx - px); out.svar(qy - py); out.svar(qp - pp); out.svar(qt - pt); out.svar(qo - po); out.svar(time - pm)
-                px = qx; py = qy; pp = qp; pt = qt; po = qo; pm = time
-            }
+            // words set in a typeface share their points with each other: those are worked out once
+            val even = s.points as? EvenPoints
+            val had = even?.packed?.get()
+            if (had != null) { out.raw(had); continue }
+            val o = if (even != null) Out(16 + s.points.size * 4) else out
+            points(o, s.points)
+            if (even != null) o.bytes().let { even.packed = java.lang.ref.SoftReference(it); out.raw(it) }
         }
         return out.bytes()
+    }
+
+    private fun points(out: Out, points: List<InkPoint>) {
+        var px = 0L; var py = 0L; var pp = 0L; var pt = 0L; var po = 0L; var pm = 0L
+        for (p in points) {
+            // by position, as the point's constructor takes them
+            val (x, y, pressure, tilt, orientation, time) = p
+            val qx = (x * 10.0).roundToLong(); val qy = (y * 10.0).roundToLong()
+            val qp = (pressure * 1000.0).roundToLong(); val qt = (tilt * 1000.0).roundToLong()
+            val qo = (orientation * 1000.0).roundToLong()
+            out.svar(qx - px); out.svar(qy - py); out.svar(qp - pp); out.svar(qt - pt); out.svar(qo - po); out.svar(time - pm)
+            px = qx; py = qy; pp = qp; pt = qt; po = qo; pm = time
+        }
     }
 
     fun unpack(b: ByteArray): List<InkStroke> {
@@ -75,7 +87,7 @@ object InkCodec {
             val color = r.int()
             val width = java.lang.Float.intBitsToFloat(r.int())
             val nt = r.uvar().toInt()
-            val tags = if (nt == 0) emptyMap() else LinkedHashMap<String, String>(nt * 2).also { m -> repeat(nt) { m[r.text()] = r.text() } }
+            val tags = if (nt == 0) emptyMap() else LinkedHashMap<String, String>(nt * 2).also { m -> repeat(nt) { m[r.text()] = r.text() } }.let { m -> last.takeIf { it == m } ?: m.also { last = it } }
             val np = r.uvar().toInt()
             // straight into arrays (see PackedPoints): one object a point was most of a long document's memory
             val f = FloatArray(np * 5)
@@ -93,7 +105,7 @@ object InkCodec {
                 if (wide == null && (d < Int.MIN_VALUE || d > Int.MAX_VALUE)) { val packed = PackedPoints(f, t, t0); wide = MutableList(k) { packed[it] } }
                 if (wide == null) t[k] = d.toInt() else wide.add(InkPoint(f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], pm))
             }
-            strokes.add(InkStroke(wide ?: PackedPoints(f, t, t0), color, width, id, tags))
+            strokes.add(InkStroke(wide ?: PackedPoints.of(f, t, t0), color, width, id, tags))
         }
         return strokes
     }
@@ -101,6 +113,7 @@ object InkCodec {
     private class Out(size: Int) {
         private val o = ByteArrayOutputStream(size)
         fun byte(v: Int) = o.write(v)
+        fun raw(b: ByteArray) = o.write(b, 0, b.size)
         fun int(v: Int) { o.write(v ushr 24); o.write(v ushr 16); o.write(v ushr 8); o.write(v) }
         fun uvar(v: Long) {
             var x = v

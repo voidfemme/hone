@@ -5,6 +5,8 @@ import dev.voidfemme.hone.core.DocFigure
 import dev.voidfemme.hone.core.WordStyle
 import dev.voidfemme.hone.core.wiki.*
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentSkipListMap
 
 /** Hone's pages, for a wiki to be kept the same as. Every call may come from any thread. */
 interface Pages {
@@ -31,6 +33,9 @@ interface Pages {
  * The wiki's folder as the tablet has it: a file for every page. It keeps, for each, the text it last had ([File]s in
  * [dir]), so that what nobody touched stays letter for letter, and tells no computer from another: each says what the
  * file was when it last had it.
+ *
+ * A look at every page can take minutes, and it waits for the screen when a page is on it. So nothing that the screen
+ * asks ([page], [path], [isLeft], [leave]) may wait for a look to end: they go by what is known now.
  */
 class Shelf(private val dir: File, private val pages: Pages) {
     /** [ink]: another word whenever one of the page's drawings is another, since its text can stay the same then. */
@@ -46,9 +51,11 @@ class Shelf(private val dir: File, private val pages: Pages) {
     private val texts = File(dir, "texts").apply { mkdirs() }
     private val files = File(dir, "files")
     private val book = File(dir, "wiki.json")
-    private val entries = LinkedHashMap<String, Entry>()
+    private val entries = ConcurrentSkipListMap<String, Entry>()
+    /** Pages just left out, or taken in again, that [entries] doesn't say yet. */
+    private val leaving = ConcurrentHashMap<String, Boolean>()
     /** How the wiki writes, as its computer said. */
-    var settings: Map<String, String> = emptyMap(); private set
+    @Volatile var settings: Map<String, String> = emptyMap(); private set
     private var age = 0
 
     init {
@@ -72,11 +79,18 @@ class Shelf(private val dir: File, private val pages: Pages) {
     private val ext get() = "." + (settings["ext"] ?: "md").trimStart('.')
     private fun byPath(p: String) = entries.values.firstOrNull { it.path == p }
     /** The page the wiki has at [path] (without its ending), if it's here. */
-    @Synchronized fun page(path: String): String? = (byPath(path + ext) ?: entries.values.firstOrNull { it.path.equals(path + ext, true) })?.id?.takeIf { pages.exists(it) }
-    @Synchronized fun path(id: String): String? = entries[id]?.path
-    @Synchronized fun isLeft(id: String) = entries[id]?.left == true
-    /** Whether page [id] stays out of the wiki: its file there stays as it is. */
-    @Synchronized fun leave(id: String, out: Boolean) { val e = entries[id] ?: named(id) ?: return; entries[id] = Entry(e.id, e.path, 0, "", e.age, out); save() }
+    fun page(path: String): String? = (byPath(path + ext) ?: entries.values.firstOrNull { it.path.equals(path + ext, true) })?.id?.takeIf { pages.exists(it) }
+    fun path(id: String): String? = entries[id]?.path
+    fun isLeft(id: String) = leaving[id] ?: (entries[id]?.left == true)
+    /** Whether page [id] stays out of the wiki: its file there stays as it is. True at once; [later] does the part that may wait. */
+    fun leave(id: String, out: Boolean, later: (() -> Unit) -> Unit = { it() }) {
+        leaving[id] = out
+        later { left(id) }
+    }
+    @Synchronized private fun left(id: String) {
+        val out = leaving[id] ?: return   // done already, by one asked for before
+        try { val e = entries[id] ?: named(id) ?: return; entries[id] = Entry(e.id, e.path, 0, "", e.age, out); save() } finally { leaving.remove(id, out) }
+    }
 
     private fun style(path: String): Style {
         val at = path.substringBeforeLast('/', "")
@@ -133,7 +147,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
         val a = e.path.substringBeforeLast('/', ""); val b = to.substringBeforeLast('/', "")
         val texts = ArrayList<Triple<Entry, Pair<Doc, WikiPage>, String>>()
         for (o in entries.values.toList()) {
-            if (o.left || !File(this.texts, "${o.id}.txt").isFile || !pages.exists(o.id)) continue
+            if (isLeft(o.id) || !File(this.texts, "${o.id}.txt").isFile || !pages.exists(o.id)) continue
             val own = o.id == e.id; val at = o.path.substringBeforeLast('/', "")
             if (own && a == b) continue
             val (d, p) = now(o) ?: continue
@@ -168,7 +182,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
         if (age != before) for (id in ids) named(id)
         ids.forEachIndexed { n, id ->
             val e = entries[id] ?: return@forEachIndexed
-            if (!e.left && (e.stamp != stamps[id] || e.age != age)) { now(e)?.let { (d, p) -> keep(e, stamps[id]!!, d, p.text) }; if (n % 50 == 49) save() }
+            if (!isLeft(id) && (e.stamp != stamps[id] || e.age != age)) { now(e)?.let { (d, p) -> keep(e, stamps[id]!!, d, p.text) }; if (n % 50 == 49) save() }
             step(n + 1, ids.size)
         }
         save()
@@ -178,7 +192,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
     /** Page [path]'s text, and the drawings it shows: where the wiki has each, and what tells one version from another. */
     @Synchronized fun text(path: String): Pair<String, Map<String, String>>? {
         val e = byPath(path) ?: return null; val s = pages.stamp(e.id)
-        if (e.left) throw Kept()
+        if (isLeft(e.id)) throw Kept()
         val (d, p) = now(e) ?: return null
         keep(e, s, d, p.text); save()
         val figs = p.blocks.indices.mapNotNull { p.ref(it).figure }.filter { f -> f.strokes.none { WikiTags.FILE in it.tags } }
@@ -193,7 +207,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
         require(place("", path) == path && path.endsWith(ext)) { "Not a page of this wiki: $path" }
         repeat(5) {
             val e = byPath(path)?.takeIf { pages.exists(it.id) }
-            if (e?.left == true) throw Kept()
+            if (e != null && isLeft(e.id)) throw Kept()
             val style = style(path); val make = pages.maker(settings) { t -> picture(place(path.substringBeforeLast('/', ""), t)) }
             if (e == null) {
                 val id = pages.newId(); val none = Doc.empty(id)
@@ -220,7 +234,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
     /** The wiki threw [path] away, when it said [hash]: gone here too, unless it was changed here since. */
     @Synchronized fun remove(path: String, hash: String): Boolean {
         val e = byPath(path) ?: return true
-        if (e.left) return false
+        if (isLeft(e.id)) return false
         if (now(e)?.second?.text?.let { hash(it) } != hash) return false
         pages.remove(e.id); entries.remove(e.id); File(texts, "${e.id}.txt").delete(); File(texts, "${e.id}.seen").delete(); save()
         return true

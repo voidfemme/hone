@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit
 class Wiki private constructor(private val app: Context) {
     val prefs = Prefs(app)
     private val main = Handler(Looper.getMainLooper())
-    private val store = PageStore(app.filesDir)
+    private val store = PageStore(app.filesDir, keepsInk = false)
     val pages = HonePages(app, store, prefs) { page.get() }
     val shelf by lazy { Shelf(File(app.filesDir, "wiki"), pages) }
     private var page = WeakReference<HonePage>(null)
@@ -42,6 +42,9 @@ class Wiki private constructor(private val app: Context) {
     var changed: () -> Unit = {}
 
     val on get() = link != null
+
+    /** Page [id] stays out of the wiki, or not. Asked on the screen's thread, which doesn't wait for a sync. */
+    fun leave(id: String, out: Boolean) = shelf.leave(id, out) { work -> Thread({ runCatching(work).onFailure { android.util.Log.w("Hone", "wiki", it) } }, "hone-link-leave").start() }
 
     /** Listens, until [stop]. */
     @Synchronized fun start() {
@@ -110,7 +113,12 @@ class Wiki private constructor(private val app: Context) {
 class HonePages(private val app: Context, private val store: PageStore, private val prefs: Prefs, private val screen: () -> HonePage?) : Pages {
     private val main = Handler(Looper.getMainLooper())
     /** What each page's file was when it was last read from here. */
-    private val given = HashMap<String, Pair<Doc, Long>>()
+    // held loosely: whoever is about to change a page holds it, and a look at every page mustn't keep them all
+    private val given = HashMap<String, Pair<WeakReference<Doc>, Long>>()
+
+    /** The screen is told once in a while, not for each of hundreds of pages. */
+    private val telling = java.util.concurrent.atomic.AtomicBoolean()
+    private fun told() { if (telling.compareAndSet(false, true)) main.postDelayed({ telling.set(false); screen()?.elsewhereChanged() }, 1500) }
 
     private fun <T> onScreen(work: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return work()
@@ -132,7 +140,7 @@ class HonePages(private val app: Context, private val store: PageStore, private 
     }
     override fun load(id: String): Doc? {
         live(id)?.let { p -> return onScreen { p.liveDoc(id) } ?: throw Shelf.Busy() }
-        return DocIo.now { if (!store.hasDoc(id)) null else store.loadDoc(id).also { synchronized(given) { given[id] = it to store.docModified(id) } } }
+        return DocIo.now { if (!store.hasDoc(id)) null else store.loadDoc(id).also { synchronized(given) { given[id] = WeakReference(it) to store.docModified(id) } } }
     }
     override fun title(d: Doc) = d.title()
     override fun newId() = DocIo.now { DocIo.newId(store) }
@@ -148,10 +156,10 @@ class HonePages(private val app: Context, private val store: PageStore, private 
             if (was == null) { store.saveDoc(now); true }
             else {
                 val g = synchronized(given) { given[now.id] }
-                if (g == null || g.first !== was || g.second != store.docModified(now.id) || now.id in DocIo.waiting() || DocIo.open == now.id) false
+                if (g == null || g.first.get() !== was || g.second != store.docModified(now.id) || now.id in DocIo.waiting() || DocIo.open == now.id) false
                 else { keep(now.id); store.saveDoc(now); synchronized(given) { given.remove(now.id) }; true }
             }
-        }.also { if (it) main.post { screen()?.elsewhereChanged() } }
+        }.also { if (it) told() }
     }
     /** A copy of the page as it was, to go back to: one an hour is enough. */
     private fun keep(id: String) {
@@ -162,7 +170,7 @@ class HonePages(private val app: Context, private val store: PageStore, private 
         val p = live(id)
         if (p != null) onScreen { p.deleteDoc(id) } else DocIo.delete(store, id)
         DocIo.now { }
-        main.post { screen()?.elsewhereChanged() }
+        told()
     }
 
     override fun picture(f: DocFigure): ByteArray? {
@@ -185,6 +193,9 @@ class HonePages(private val app: Context, private val store: PageStore, private 
         return h.first to h.second
     }
 
+    /** Typeface words made already: a wiki says most of its words many times, and they can share their points. */
+    private val made = object : LinkedHashMap<List<Any?>, DocWord>(256, 0.75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<List<Any?>, DocWord>) = size > 2000 }
+
     override fun maker(settings: Map<String, String>, file: (String) -> Shelf.Pic?): Maker {
         val font = prefs.typeFont.takeIf { it != "hand" } ?: "sans"
         val thick = Ui.dp(app, prefs.strokeWidthDp); val usual = 20.0 * app.resources.displayMetrics.density
@@ -195,6 +206,11 @@ class HonePages(private val app: Context, private val store: PageStore, private 
             override fun word(text: String, how: How, raw: Boolean, like: DocWord?): DocWord {
                 val xh = like?.metrics?.xHeight ?: usual
                 val by = like?.main?.firstOrNull { !it.isSynthetic() }?.width ?: thick
+                if (how.made && !raw) return word(text, how, raw, like, xh, by)
+                val w = synchronized(made) { made.getOrPut(listOf(text, raw, xh, by, like?.size, font, colour, prefs.typeWeight, Ui.theme.ink)) { word(text, how, raw, like, xh, by) } }
+                return w.copy(id = Doc.newId(), main = w.main.map { InkStroke(it.points, it.color, it.width, tags = it.tags) })
+            }
+            private fun word(text: String, how: How, raw: Boolean, like: DocWord?, xh: Double, by: Float): DocWord {
                 val tags = mapOf(WikiTags.BY to WikiTags.WIKI) + colour + (if (raw) mapOf(WikiTags.AS to WikiTags.RAW) else if (how.made) mapOf(WikiTags.AS to WikiTags.HAND) else emptyMap())
                 val y = -2.0e6 + (row++ % 2000) * xh * 6
                 val face = FontGlyphs.source(if (raw) "mono" else if (how.made) "serif" else font)

@@ -59,7 +59,8 @@ class Server(private val tls: SSLContext, private val answer: (Asked) -> Answer)
         val a = try {
             answer(Asked(first[0], plain(path), q.split('&').filter { '=' in it }.associate { plain(it.substringBefore('=')) to plain(it.substringAfter('=')) }, head, body, c.inetAddress?.hostAddress ?: ""))
         } catch (e: IllegalArgumentException) { Answer.json(mapOf("error" to (e.message ?: "not understood")), 400)
-        } catch (e: Exception) { Answer.json(mapOf("error" to (e.message ?: e.javaClass.simpleName)), 500) }
+        // out of memory too: the computer is told, instead of finding the line dead
+        } catch (e: Throwable) { Answer.json(mapOf("error" to if (e is OutOfMemoryError) "Hone ran out of memory on this page." else e.message ?: e.javaClass.simpleName), 500) }
         send(a)
     }
     private fun line(i: InputStream): String? {

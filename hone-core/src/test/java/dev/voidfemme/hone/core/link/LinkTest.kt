@@ -187,6 +187,19 @@ class LinkTest {
         val again = Shelf(File(tmp.root, "wiki"), pages); val n = pages.loads; assertEquals(30, again.list().size); assertEquals(n, pages.loads)
     }
 
+    /** The tablet's screen asks these: they can't wait for a look at every page to end. */
+    @Test fun theScreenNeverWaitsForASync() {
+        for (i in 1..3) pages.set(page("doc-00000$i", "page $i")); shelf.list()
+        val at = shelf.path("doc-000001")!!; val began = java.util.concurrent.CountDownLatch(1); val go = java.util.concurrent.CountDownLatch(1)
+        val look = Thread { shelf.list { _, _ -> began.countDown(); go.await() } }.apply { start() }; began.await()
+        val asked = java.util.concurrent.FutureTask { shelf.leave("doc-000001", true) { Thread(it).start() }; Triple(shelf.isLeft("doc-000001"), shelf.path("doc-000001"), shelf.page(at.removeSuffix(".md"))) }
+        Thread(asked).start()
+        try { assertEquals(Triple(true, at, "doc-000001"), asked.get(5, java.util.concurrent.TimeUnit.SECONDS)) } finally { go.countDown() }
+        look.join(); for (n in 1..200) if (runCatching { shelf.text(at) }.isFailure) break else Thread.sleep(10)
+        assertTrue(runCatching { shelf.text(at) }.exceptionOrNull() is Shelf.Kept)
+        shelf.leave("doc-000001", false); assertFalse(shelf.isLeft("doc-000001")); assertEquals("page 1\n", shelf.text(at)!!.first)
+    }
+
     @Test fun aPageLeftOutIsLeftAlone() {
         pages.set(page("doc-000001", "mine")); val c = paired(); c.paths(); shelf.leave("doc-000001", true)
         assertEquals(true, (((c.ask("GET", "/pages").second as Map<*, *>)["pages"] as List<*>).single() as Map<*, *>)["left"])
