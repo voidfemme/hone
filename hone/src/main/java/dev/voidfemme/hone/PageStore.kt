@@ -70,7 +70,8 @@ class Page(val id: String, val created: Long) {
  * All plain text, so `adb pull` and a script can read them.
  */
 class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are written gzipped. */ val compress: () -> Boolean = { true },
-                /** Whether old daily checkpoints are thinned by age (see Thinning). */ val thin: () -> Boolean = { false }) {
+                /** Whether old daily checkpoints are thinned by age (see Thinning). */ val thin: () -> Boolean = { false },
+                /** Whether each word's encoded ink is kept for the next save: not for who saves one page after another. */ private val keepsInk: Boolean = true) {
     private val base = root
     private val pagesDir = File(root, "pages").apply { mkdirs() }
     private val docsDir = File(root, "docs").apply { mkdirs() }
@@ -351,6 +352,7 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
 
     /** Packed (see InkCodec), as a JSON string: a tenth of the size of spelled-out points, and quick to read. */
     private fun inkJson(id: Long, kind: String, strokes: List<InkStroke>): String {
+        if (!keepsInk) return "\"" + InkCodec.encode(strokes) + "\""
         val forItem = inkCache.getOrPut(id) { java.util.concurrent.ConcurrentHashMap() }
         forItem[kind]?.let { if (it.strokes === strokes) return it.json }
         val json = Perf.part("encode_ink") { "\"" + InkCodec.encode(strokes) + "\"" }

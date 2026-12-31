@@ -68,7 +68,7 @@ class Link(dir: File, val shelf: Shelf, private val device: () -> String, privat
             return when (a.method + " " + a.path) {
                 "POST /hello" -> { val m = body(); shelf.settings((m["wiki"] as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value.toString() }); changed()
                     Answer.json(mapOf("device" to device(), "version" to VERSION, "theme" to theme()) + synchronized(lock) { mapOf("news" to news, "wanted" to wanted) }) }
-                "GET /pages" -> Answer.json(mapOf("pages" to shelf.list().map { mapOf("id" to it.id, "path" to it.path, "hash" to it.hash, "left" to it.left, "ink" to it.ink) }))
+                "GET /pages" -> Answer.json(mapOf("pages" to shelf.list().map { mapOf("id" to it.id, "path" to it.path, "hash" to it.hash, "left" to shelf.isLeft(it.id), "ink" to it.ink) }))
                 "GET /page" -> shelf.text(a.query["path"].orEmpty())?.let { (t, f) -> Answer.json(mapOf("text" to t, "hash" to Shelf.hash(t), "drawings" to f)) } ?: no("No such page.", 404)
                 "POST /page" -> { val m = body()
                     when (val r = shelf.put(m.s("path"), m["base"] as? String, m.s("text"), (m["picks"] as? List<*>).orEmpty().map { p -> Merge.Pick.entries.first { it.name.equals(p.toString(), true) } }, m["here"] as? String)) {

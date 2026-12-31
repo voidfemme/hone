@@ -66,7 +66,7 @@ class WikiKeys(private val page: HonePage, private val changed: () -> Unit) {
         if (l.says.isNotEmpty()) out.add(Parts.note(c, l.says).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
         if (l.computers.isNotEmpty() && page.document.id != page.settings.changesDoc) {
             val id = page.document.id
-            out.add(SwitchRow(c, "this page in the wiki", "a page left out stays as it is on both", { !wiki.shelf.isLeft(id) }) { wiki.shelf.leave(id, !it); changed() })
+            out.add(SwitchRow(c, "this page in the wiki", "a page left out stays as it is on both", { !wiki.shelf.isLeft(id) }) { wiki.leave(id, !it); changed() })
         }
         return out
     }

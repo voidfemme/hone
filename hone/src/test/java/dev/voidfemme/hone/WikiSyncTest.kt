@@ -141,6 +141,24 @@ class WikiSyncTest : Drawers() {
         assertTrue((ask("GET", "/wait?news=0&for=0").second["theme"] as Map<*, *>)["conf"].toString().contains("#101820"))
     }
 
+    /** On the page of settings where it was paired, with a sync that takes its time. */
+    @Test fun theScreenGoesOnWhileAComputerSyncs() {
+        given("hello"); turnOn(); assertEquals(200, pair()); ask("GET", "/pages")
+        val began = java.util.concurrent.CountDownLatch(1); val go = java.util.concurrent.CountDownLatch(1)
+        val sync = FutureTask { wiki.shelf.list { _, _ -> began.countDown(); go.await(12, java.util.concurrent.TimeUnit.SECONDS) } }
+        Thread(sync).start(); wait("the sync") { began.count == 0L }
+        try {
+            val t = System.nanoTime()
+            ask("POST", "/says", mapOf("text" to "Syncing 1 of 40.")); idle(1500); assertTrue("it says how far", views().filterIsInstance<android.widget.TextView>().any { "Syncing 1 of 40." in it.text.toString() })
+            pressIn("this page in the wiki"); idle(200)
+            page.openLink("wiki:/Nowhere"); page.undoLast(); page.redoLast(); idle(300)
+            val took = (System.nanoTime() - t) / 1_000_000; assertTrue("the screen stood still for $took ms", took < 6000); assertFalse(sync.isDone)
+            assertTrue("it shows at once", wiki.shelf.isLeft(page.document.id))
+        } finally { go.countDown() }
+        wait("the sync's end") { sync.isDone }; val at = sync.get().single { it.id == page.document.id }.path
+        wait("left out") { raw("GET", "/page?path=" + java.net.URLEncoder.encode(at, "UTF-8")).first == 403 }
+    }
+
     @Test fun aPageCanBeLeftOut() {
         given("private"); ready(); val at = paths().single { "Index" in it }
         pull("settings", 6); pressIn("this page in the wiki"); assertEquals(403, raw("GET", "/page?path=" + java.net.URLEncoder.encode(at, "UTF-8")).first)

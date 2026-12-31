@@ -29,7 +29,7 @@ function M.escape(s) return (s:gsub('[^%w%-._~]', function(c) return ('%%%02X'):
 
 local WHY = {
   [5] = 'its address is not one', [6] = 'its address is not one', [7] = 'nobody answers there', [28] = 'nobody answers there',
-  [35] = 'it answers in another way', [90] = 'this is not the tablet you paired with',
+  [35] = 'it answers in another way', [52] = 'Hone stopped in the middle of an answer', [56] = 'Hone stopped in the middle of an answer', [90] = 'this is not the tablet you paired with',
 }
 
 ---Asks the tablet `at` ({ address, port, pin, token }). `o`: body (a table), send (a file), save (a file), wait (seconds).
