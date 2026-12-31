@@ -49,6 +49,9 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
         val out = arrayListOf(Parts.heading(c, "theme"),
             Parts.keys(c, Theme.presets.map { (n, t) -> WordKey(c, n, "theme: $n", { Ui.theme == t }) { put(t) } }),
             Parts.heading(c, "colours"), Parts.note(c, "Press one to pick it, or type it as #rrggbb, or #rrggbbaa to let what's under show through."))
+        // ones you keep in your wiki's Hone/themes
+        val brought = if (page.settings.wikiOn) Wiki.of(c).themes() else emptyList()
+        if (brought.isNotEmpty()) out.add(2, Parts.column(c, Parts.words(c, "from your wiki".shown()), Parts.keys(c, brought.map { (n, t) -> WordKey(c, n, "theme from your wiki: $n", { Ui.theme == t }) { put(t) }.exactly() })))
         val names = mapOf("page" to "page", "ink" to "writing", "doodle" to "drawings", "chrome" to "round the page", "surface" to "drawers", "text" to "words and lines",
             "accent" to "active", "labels" to "quiet words", "selection" to "selected", "link" to "links")
         for ((k, _) in Ui.theme.colors()) out.add(ColourRow(page, names[k] ?: k, { Ui.theme.colors().first { it.first == k }.second }, seeThrough = true, used = false) { v -> put(Ui.theme.with(k, v)) })
@@ -68,7 +71,7 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
         return out
     }
 
-    private fun machine() = listOf(
+    private fun machine() = WikiKeys(page, changed).parts() + listOf(
         Parts.heading(c, "back up"),
         Parts.note(c, "Everything in one file, kept where you choose: pages, pictures, checkpoints, letters, words and settings. Uninstalling Hone deletes what is in it, so keep a backup outside it."),
         Parts.keys(c, listOf(WordKey(c, "back up", "back up everything", { page.backing }) { page.chooseBackup() })),

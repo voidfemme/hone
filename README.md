@@ -30,6 +30,7 @@ The tests run on the computer, without a tablet:
 | `hone/` | the app: the page, the drawers, the instrument's views |
 | `hone-core/` | documents, layout, reading, and the instrument's rules. No screens |
 | `inkcore/` | the pen: taking in and painting strokes |
+| `vimwiki-hone/` | a Neovim plugin that keeps a [vimwiki](https://github.com/vimwiki/vimwiki) and Hone's pages the same |
 | `docs/` | how it is designed, and why. Start with `CODE.md` and `DESIGN.md` |
 
 The `legacy` branch is the first version of Hone. It is kept to look back at and isn't worked on.

@@ -156,10 +156,12 @@ import dev.voidfemme.hone.core.GatherList
 import dev.voidfemme.hone.core.GatherSpec
 import dev.voidfemme.hone.core.Todo
 import dev.voidfemme.hone.core.allTags
+import dev.voidfemme.hone.core.BoxState
+import dev.voidfemme.hone.core.withBox
+import dev.voidfemme.hone.core.withBoxes
 import dev.voidfemme.hone.core.everyTodo
 import dev.voidfemme.hone.core.gathers
 import dev.voidfemme.hone.core.gathersApart
-import dev.voidfemme.hone.core.ticked
 import dev.voidfemme.hone.core.withGather
 import dev.voidfemme.hone.core.touchable
 import dev.voidfemme.hone.core.untouchableKeys
@@ -357,21 +359,26 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         return true
     }
 
-    private fun tickGathered(s: Gathering.Spot.Box) {
-        Perf.input("todo", "checked" to !s.checked, "gathered" to 1)
-        if (s.doc == null) return edit { doc = doc.ticked(s.box, !s.checked) }
+    private fun tickGathered(s: Gathering.Spot.Box, to: BoxState = if (s.checked) BoxState.OPEN else BoxState.DONE) {
+        Perf.input("todo", "state" to to.name, "gathered" to 1)
+        if (s.doc == null) return edit { doc = doc.withBox(s.box, to) }
         // the page itself doesn't change, so what undo keeps for it is what to put back on the other one
         pushUndo()
-        elsewhere[doc] = Away(s.doc, s.box, s.checked)
+        val was = Gathering.Was()
+        elsewhere[doc] = Away(s.doc, s.box, s.state, was)
         doc = doc.copy()
         stateChanged()
-        gathering.tick(s.doc, s.box, !s.checked)
+        gathering.set(s.doc, s.box, to, was) { it.withBox(s.box, to) }
     }
-    /** A tick on another page: going back to this state of the open one puts [box] there as it was. */
-    private class Away(val doc: String, val box: Long, val on: Boolean)
+    /** Boxes on another page: going back to this state of the open one puts them there as they [was]; [box], the one that was touched, as [state]. */
+    private class Away(val doc: String, val box: Long, val state: BoxState, val was: Gathering.Was)
     private val elsewhere = java.util.IdentityHashMap<Doc, Away>()
     /** Undo or redo goes to [to] from [from]. */
-    private fun crossed(from: Doc, to: Doc) = elsewhere.remove(to)?.let { a -> elsewhere[from] = Away(a.doc, a.box, !a.on); gathering.tick(a.doc, a.box, a.on) }
+    private fun crossed(from: Doc, to: Doc) = elsewhere.remove(to)?.let { a ->
+        val now = Gathering.Was()
+        elsewhere[from] = Away(a.doc, a.box, if (a.state == BoxState.DONE) BoxState.OPEN else BoxState.DONE, now)
+        gathering.set(a.doc, a.box, a.state, now) { it.withBoxes(a.was.states ?: mapOf(a.box to a.state)) }
+    }
 
     /** A list of everything like the to-do selected, under it or ([apart]) on a new page. */
     fun gatherLike(apart: Boolean) { val o = gatherOffers().firstOrNull { it.ways[0].spec.what.boxes } ?: return; val w = o.ways[if (apart) 1 else 0]; gather(w.spec, o.near, w.apart) }
@@ -494,7 +501,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** What undo took back, latest last; any new change clears it. */
     private val redo = ArrayDeque<Doc>()
     private var replay: Runnable? = null
-    private val saveTask = Runnable { save() }
+    private val saveTask = Runnable { save(); Wiki.now?.link?.tell() }
     /** What can wait waits for the pen: see [PenFirst]. */
     val penFirst = PenFirst(SystemClock::uptimeMillis) { ms, go -> handler.postDelayed(go, ms) }
     /** Something done after a pause. If the pen is drawing when it is due, it is done when the pen lifts: [atLift], before the new line goes in. */
@@ -625,6 +632,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The theme's colours and measures, set and kept. */
     fun setTheme(t: Theme) {
         Ui.theme = t; prefs.theme = t
+        Wiki.now?.link?.tell()
         themeChanged()
     }
 
@@ -1942,8 +1950,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val sheets: List<RectF> = emptyList(),
         /** What the gathered lists' things do, and which finding they were filled from. */
         val gathered: Map<String, Gathering.Spot> = emptyMap(), val gatheredAt: Int = 0,
-        /** Boxes ticked in tables and free blocks, whose ticks aren't in the ink. */
-        val ticks: List<RectF> = emptyList(),
+        /** Boxes ticked (or, false, dropped) in tables and free blocks, whose ticks aren't in the ink. */
+        val ticks: List<Pair<RectF, Boolean>> = emptyList(),
         /** The strokes that are drawings. */
         val drawn: Set<Long> = emptySet(),
         /** Its live drawings and what lies over them, for [liveLayer], and the strokes that takes out of the painted ink. */
@@ -2159,7 +2167,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         touchFlow = lastFlow?.touchable(untouchable)
         wordLayer.passThrough = untouchable
         wordLayer.words = Perf.part("overlay") { if (dx == 0f && dy == 0f) l.words else l.words.map { it.shifted(dx, dy) } }
-        if (l.ticks.isNotEmpty() || wordLayer.todos.isNotEmpty()) wordLayer.todos = l.ticks.map { b -> RectF(b).apply { offset(dx, dy) } to true }
+        if (l.ticks.isNotEmpty() || wordLayer.todos.isNotEmpty()) wordLayer.todos = l.ticks.map { (b, on) -> RectF(b).apply { offset(dx, dy) } to on }
         wordLayer.caret = lastFlow?.let { caretRect(it) }
         if (::apparatus.isInitialized) {
             // the calipers' guides lie on the selected ink, so they go where it goes
@@ -2229,8 +2237,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
         val at = flow.placed.associateBy { it.key }
         val headings = doc.headings().mapNotNull { h -> at[h.first.group.key]?.let { p -> p.box.minY.toFloat() to h } }
-        val ticks = doc.todos().filter { !it.line && it.box.checked == true && !Lists.ticked(it.box.text?.text) }.mapNotNull { at[it.box.group.key]?.box }
-            .map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }
+        val ticks = doc.todos().filter { !it.line && (it.box.checked == true && !Lists.ticked(it.box.text?.text) || it.box.box == BoxState.DROPPED) }.mapNotNull { t -> at[t.box.group.key]?.box?.let { it to t.checked } }
+            .map { (b, on) -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) to on }
         return Laid(doc, r, useClean, settings, faded, Ui.theme, letters, flow, strokes, tops, bottoms, words, headings,
             pages, pages?.sheets?.map { b -> RectF(b.minX.toFloat(), b.minY.toFloat(), b.maxX.toFloat(), b.maxY.toFloat()) }.orEmpty(),
             lists.spots, gathering.version, ticks, vd.allFigures().flatMapTo(HashSet()) { f -> f.strokes.map { it.id } }).let { l ->
@@ -2625,7 +2633,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         return strokes.map { s ->
             var col = if (s.tags[Tags.KIND] == Tags.DOODLE || s.filled) t.doodleInk else t.ink
             if (s.id in faded) col = HexColor.withAlpha(col, 0x38)
-            if (s.color == col) s else InkStroke(s.points, col, s.width, s.id, s.tags)
+            val tint = if (Tags.INK in s.tags) null else s.tags[Tags.TINT]?.let { t.tint(it) }
+            if (tint != null) InkStroke(s.points, col, s.width, s.id, s.tags + (Tags.INK to tint.toString()))
+            else if (s.color == col) s else InkStroke(s.points, col, s.width, s.id, s.tags)
         }
     }
 
@@ -2900,8 +2910,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** [ink] goes to the line [at] starts, as its mark or over the one it has; or starts a line. */
     private fun placeMark(ink: List<InkStroke>, at: Long?) {
         ticks.remove(ink[0].id)?.let { key ->
-            (gathered[key] as? Gathering.Spot.Box)?.let { return tickGathered(it) }
-            if (!toggleTodo(key)) display()
+            // a line through the box: it won't be done, or will be after all
+            val drop = touchFlow?.placed?.firstOrNull { it.key == key }?.let { MarginMarks.drops(ink, it.box) } == true
+            (gathered[key] as? Gathering.Spot.Box)?.let { return if (drop) tickGathered(it, dropping(it.state)) else tickGathered(it) }
+            if (!toggleTodo(key, drop)) display()
             return
         }
         val first = at?.let { id -> (doc.find(id) ?: doc.words.firstOrNull { w -> w.main.any { it.id == id } || w.minor.any { it.id == id } })?.id }?.takeIf { doc.position(it) != null }
@@ -2909,7 +2921,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val items = doc.paragraphs.getOrNull(p)?.items
         val has = items?.takeIf { i == 0 && WrittenLines.sign(it) }?.first() as? DocWord
         if (has != null) {
-            if (dev.voidfemme.hone.core.Lists.todo(items) != null) { toggleTodo(has.group.key); return }
+            if (dev.voidfemme.hone.core.Lists.todo(items) != null) { toggleTodo(has.group.key, touchFlow?.placed?.firstOrNull { it.key == has.group.key }?.let { MarginMarks.drops(ink, it.box) } == true); return }
             val shown = touchFlow?.placed?.firstOrNull { it.key == has.group.key }?.box ?: return display()
             // over the sign as it is shown, at the size it was written
             val k = has.metrics.xHeight / (docXf() * has.size); val raw = has.group.box
@@ -3216,6 +3228,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             stateChanged()
             return openDoc(target)
         }
+        // a page of the wiki that wasn't here when the link was: it may have come since
+        if (link.startsWith("wiki:")) return Wiki.of(activity).shelf.page(link.removePrefix("wiki:").trimStart('/').substringBefore('#'))?.let { openLink(WordStyle.docLink(it)) }
+            ?: host.failed("The wiki has no page called ${link.removePrefix("wiki:").trimStart('/')} yet")
         val kind = dev.voidfemme.hone.core.Links.kind(link)
         val uri = android.net.Uri.parse(dev.voidfemme.hone.core.Links.address(link))
         val intent = Intent(Intent.ACTION_VIEW, uri)
@@ -6305,14 +6320,20 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     // words: what they say, repairs, drawings joined and split
     // ======================================================================
 
-    /** Ticks (or unticks) the to-do item whose box is the word [key]. Returns whether [key] was a box. */
-    fun toggleTodo(key: String): Boolean {
+    private fun dropping(s: BoxState) = if (s == BoxState.DROPPED) BoxState.OPEN else BoxState.DROPPED
+
+    /**
+     * Ticks (or unticks) the to-do item whose box is the word [key], and everything under it; with [drop] it won't be
+     * done, or will be after all. Returns whether [key] was a box.
+     */
+    fun toggleTodo(key: String, drop: Boolean = false): Boolean {
         // anywhere on the drawn "- [ ]" (it may be read as two or three pieces)
         val t = doc.todos().firstOrNull { t ->
             t.marker.any { it.group.key == key }
         } ?: return false
-        Perf.input("todo", "checked" to !t.checked)
-        edit { doc = doc.update(t.box.id) { (it as DocWord).copy(checked = !t.checked) } }
+        val to = if (drop) dropping(t.state) else if (t.checked) BoxState.OPEN else BoxState.DONE
+        Perf.input("todo", "state" to to.name)
+        edit { doc = doc.withBox(t.box.id, to) }
         return true
     }
 
@@ -6592,6 +6613,30 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         prefs.lastPage = d.id
         DocIo.save(engine.store, d) { e -> host.failed("Couldn't save: ${e.message}") }
     }
+
+    // ---------- a wiki on a computer (Wiki.kt) ----------
+
+    private var settled: Doc? = null
+    /** What is on the page is on its way to its file, if it wasn't there. */
+    fun settle() { putInWriting(); if (doc !== settled && loading == null) { handler.removeCallbacks(saveTask); save(); settled = doc } }
+    /** The page as it is on the screen now, when it is [id] and nothing is being written on it. */
+    fun liveDoc(id: String): Doc? = doc.takeIf { it.id == id && loading == null && id != unreadable }
+    /** [now] in place of [was], as one step; no when the page isn't [was] any more or the pen is on it. */
+    fun fromWiki(was: Doc, now: Doc): Boolean {
+        if (doc !== was || loading != null || pending.isNotEmpty() || held.isNotEmpty() || penFrame.inking || rewriting != null || composing) return false
+        pushUndo(); doc = now
+        if (selection.isNotEmpty()) { val there = doc.words.mapTo(HashSet()) { it.group.key }; if (selection.any { it !in there && doc.figureByKey(it) == null }) selection = emptySet() }
+        changed(); display(); stateChanged()
+        return true
+    }
+    /** Page [id] shown because the computer asked; no when Hone isn't in front or you are writing. */
+    fun showFromWiki(id: String): Boolean {
+        if (!ticker.awake || penFrame.inking || !exists(id)) return false
+        if (doc.id != id) openAt(id)
+        return true
+    }
+    /** Other pages were changed, not from here. */
+    fun elsewhereChanged() { gathering.again(doc); stateChanged() }
 
     fun docIds(): List<String> = DocIo.ids(engine.store)
     /** [id] is one of them. */
@@ -6980,7 +7025,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The pen hovering over the window: the palm guard needs to know, wherever it hovers. Call it for every generic motion event. */
     fun hover(ev: android.view.MotionEvent) = surface.onHover(ev)
 
-    fun resumed() { Perf.resumed(); refreshLibrary(); ticker.awake = true; ticked() }
+    fun resumed() { Perf.resumed(); Wiki.shows(this); if (prefs.wikiOn && Wiki.of(activity).link == null) WikiService.start(activity); refreshLibrary(); ticker.awake = true; ticked() }
 
     fun paused() {
         ticker.awake = false

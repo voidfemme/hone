@@ -91,7 +91,7 @@ class PageInk {
         if (st.id in c.pile) return false
         if (st.tags.containsKey(Tags.INK) || st.tags[Tags.KIND] == Tags.PICTURE) return false
         val d = st.tags[Tags.DECO] ?: return true
-        return d == Deco.UNDERLINE || d == Deco.STRIKE || d == Deco.QUOTE || d == Deco.TODO
+        return d == Deco.UNDERLINE || d == Deco.STRIKE || d == Deco.QUOTE || d == Deco.TODO || d == Deco.PART
     }
 
     private var last: Painted? = null

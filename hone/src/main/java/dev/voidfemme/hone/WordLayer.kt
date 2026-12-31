@@ -73,7 +73,7 @@ class WordLayer(context: Context) : View(context) {
     var showsInk = false
         set(v) { if (v != field) { field = v; invalidate() } }
 
-    /** To-do boxes on screen and whether each is ticked; and the words of ticked items, struck through. */
+    /** To-do boxes on screen and whether each is ticked, or else dropped; and the words of ticked items, struck through. */
     var todos: List<Pair<RectF, Boolean>> = emptyList()
         set(v) { field = v; invalidate() }
     var struck: List<RectF> = emptyList()
@@ -145,7 +145,7 @@ class WordLayer(context: Context) : View(context) {
         }
         // ticked to-do items: a tick in the box (over its right part, past any "-"), a line through the words
         for ((b, ticked) in todos) {
-            if (!ticked) continue
+            if (!ticked) { canvas.drawLine(b.left - 0.05f * b.width(), b.centerY(), b.right + 0.05f * b.width(), b.centerY(), tickPaint); continue }
             val h = b.height()
             val w = minOf(b.width(), h * 1.1f)
             val l = b.right - w

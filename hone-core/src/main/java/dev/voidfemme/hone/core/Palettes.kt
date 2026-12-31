@@ -85,6 +85,9 @@ data class Palettes(val all: List<Palette> = emptyList(), val now: Int = 0) {
     /** As text a person can read: `= name`, and under it a line for each colour, `#rrggbb` and what it is called. */
     fun format(): String = all.joinToString("\n") { p -> (listOf("= ${p.name}") + p.colours.map { HexColor.format(it.argb) + (it.name?.let { n -> " $n" } ?: "") }).joinToString("\n") }
 
+    /** With those of [other]: one of the same name is as it is there, new ones come last. */
+    fun with(other: Palettes) = copy(all = all.map { p -> other.all.lastOrNull { it.name == p.name } ?: p } + other.all.filter { p -> all.none { it.name == p.name } }.distinctBy { it.name })
+
     companion object {
         private fun solid(c: Int) = HexColor.withAlpha(c, 0xff)
         private fun line(s: String) = s.replace(Regex("\\s+"), " ").trim()

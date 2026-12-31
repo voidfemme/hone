@@ -1,5 +1,6 @@
 package dev.voidfemme.hone
 
+import dev.voidfemme.hone.core.BoxState
 import dev.voidfemme.hone.core.Doc
 import dev.voidfemme.hone.core.DocWord
 import dev.voidfemme.hone.core.GatherSpec
@@ -8,12 +9,13 @@ import dev.voidfemme.hone.core.Todo
 import dev.voidfemme.hone.core.WordFrame
 import dev.voidfemme.hone.core.WordStyle
 import dev.voidfemme.hone.core.allTags
+import dev.voidfemme.hone.core.boxed
+import dev.voidfemme.hone.core.boxesChanged
 import dev.voidfemme.hone.core.changesLocked
 import dev.voidfemme.hone.core.everyTodo
 import dev.voidfemme.hone.core.gathers
 import dev.voidfemme.hone.core.headLines
 import dev.voidfemme.hone.core.linkLines
-import dev.voidfemme.hone.core.ticked
 import dev.voidfemme.hone.core.title
 import dev.voidfemme.hone.core.titleWords
 import dev.voidfemme.hone.core.withGathered
@@ -40,7 +42,7 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
 
     /** What a spot in a list does: a box ticks, words and titles go where they came from. */
     sealed class Spot {
-        class Box(val doc: String?, val box: Long, val checked: Boolean) : Spot()
+        class Box(val doc: String?, val box: Long, val state: BoxState) : Spot() { val checked get() = state == BoxState.DONE }
         class Go(val doc: String?, val word: Long?) : Spot()
         object Rest : Spot()
     }
@@ -61,7 +63,7 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
     private var read: HashMap<Pair<String, String>, Pair<Long, List<Item>>> = HashMap()
     private var openings = 0
     /** Ticked or not by you while this page is open, whatever was read before: by page and box, since a page made from a checkpoint has the same boxes. */
-    private val ticks = HashMap<Pair<String, Long>, Boolean>()
+    private val ticks = HashMap<Pair<String, Long>, BoxState>()
     /** Shown since the page was opened: a box you tick stays where it is, faint, until you come back. */
     private val kept = HashSet<Triple<GatherSpec, String?, Long>>()
 
@@ -225,7 +227,7 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
         val ownInk = if (clean == null || own.isEmpty()) emptyMap() else { val ids = own.flatMapTo(HashSet()) { i -> i.words.flatMap { w -> w.group.strokes.map { it.id } } }; clean.strokes.filter { it.id in ids }.associateBy { it.id } }
         val ink = HashMap<Long, InkStroke>(); val frames = HashMap<String, WordFrame>(); val spots = HashMap<String, Spot>()
 
-        fun put(list: Long, w: DocWord, item: Item, checked: Boolean, spot: Spot, box: Boolean): DocWord {
+        fun put(list: Long, w: DocWord, item: Item, state: BoxState?, spot: Spot): DocWord {
             val c = copyOf(list + (item.doc?.hashCode() ?: 0) * 31L, w)
             var frame = WordFrame(w.metrics.baseline.y(w.group.box.centerX), w.metrics.xHeight)
             if (clean != null) {
@@ -241,7 +243,7 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
             val size = if (typeface) own else own * (if (item.same) 1.0 else (w.metrics.xHeight / item.usual).coerceIn(0.6, 1.6)) * usual / maxOf(frame.xHeight, 1e-6)
             // of its links only the ones asked about show; a "#" that starts it makes no heading here
             val link = w.style.link?.takeIf { item.links != null && WordStyle.linkedDoc(it) == item.links }
-            val out = c.word.copy(size = size, checked = if (box) checked else null, style = w.style.copy(link = link, heading = 0, quote = false, notHeading = item.todo == null || w.style.notHeading))
+            val out = c.word.let { if (state == null) it.copy(checked = null, box = null) else it.boxed(state) }.copy(size = size, style = w.style.copy(link = link, heading = 0, quote = false, notHeading = item.todo == null || w.style.notHeading))
             frames[out.group.key] = frame; spots[out.group.key] = spot
             return out
         }
@@ -262,12 +264,12 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
                         fun more(end: Long) = say(at + end, MORE, go, WordStyle.NONE)?.items.orEmpty()
                         i.says?.let { return@mapNotNull say(at, it, go, WordStyle(italic = true, link = i.links?.let { t -> WordStyle.docLink(t) })) }
                         // lines under the largest of them are set in, by how much smaller they are
-                        return@mapNotNull Paragraph((if (i.before) more(1) else emptyList()) + i.words.map { put(l.id, it, i, false, go, false) } + (if (i.after) more(2) else emptyList()), indent = i.level - top)
+                        return@mapNotNull Paragraph((if (i.before) more(1) else emptyList()) + i.words.map { put(l.id, it, i, null, go) } + (if (i.after) more(2) else emptyList()), indent = i.level - top)
                     }
-                    val on = if (i.doc == null) t.checked else ticks[i.doc to t.box.id] ?: t.checked; val at = Triple(s, i.doc, t.box.id)
+                    val on = if (i.doc == null) t.state else ticks[i.doc to t.box.id] ?: t.state; val at = Triple(s, i.doc, t.box.id)
                     if (s.wants(on)) kept.add(at) else if (at !in kept) return@mapNotNull null
                     val spot = Spot.Box(i.doc, t.box.id, on)
-                    Paragraph(t.marker.map { put(l.id, it, i, on, spot, it.id == t.box.id) } + t.words.map { put(l.id, it, i, on, Spot.Go(i.doc, it.id), false) })
+                    Paragraph(t.marker.map { put(l.id, it, i, on.takeIf { _ -> it.id == t.box.id }, spot) } + t.words.map { put(l.id, it, i, null, Spot.Go(i.doc, it.id)) })
                 }
                 if (lines.isNotEmpty()) { title?.let { out.add(it) }; out.addAll(lines) }
             }
@@ -302,34 +304,46 @@ class Gathering(private val page: HonePage, private val engine: Engine, private 
             counted = d.gathers().mapNotNull { l ->
                 if (!l.spec.what.boxes) return@mapNotNull null   // headings and links have nothing to tick
                 val f = found[l.spec] ?: return@mapNotNull null
-                val mine = if (looksHere(l.spec, d)) d.everyTodo() else emptyList()
+                val mine = if (looksHere(l.spec, d)) d.everyTodo().filter { it.state != BoxState.DROPPED } else emptyList()
                 var ticked = mine.count { it.checked } + f.boxes.values.sumOf { it.first }
                 // what was ticked from here since those pages were read
-                for (src in f.sources) for (i in src.items) { val t = i.todo ?: continue; val on = ticks[src.id to t.box.id] ?: continue; if (on != t.checked) ticked += if (on) 1 else -1 }
+                for (src in f.sources) for (i in src.items) { val t = i.todo ?: continue; val on = ticks[src.id to t.box.id]?.let { it == BoxState.DONE } ?: continue; if (on != t.checked) ticked += if (on) 1 else -1 }
                 l.id to (ticked to mine.size + f.boxes.values.sumOf { it.second })
             }.toMap()
         }
         return counted[list]
     }
 
-    /** A box on another page ticked or not, there and here. */
-    fun tick(doc: String, box: Long, on: Boolean) {
-        val at = doc to box; val was = ticks[at]
-        ticks[at] = on; version++; shown()
+    /** What boxes on another page were before one was ticked from here, known once that is done. */
+    class Was { @Volatile var states: Map<Long, BoxState>? = null }
+
+    /**
+     * [box] on page [doc] set to [to], there and here, and [change] is all that does to that page: boxes under it and
+     * above it go with it. [was] is told what they were.
+     */
+    fun set(doc: String, box: Long, to: BoxState, was: Was, change: (Doc) -> Doc) {
+        val at = doc to box; val before = ticks[at]
+        ticks[at] = to; version++; shown()
         val mine = openings
         DocIo.run({
             if (DocIo.open == doc) error("It's open")
             if (!DocIo.exists(engine.store, doc)) error("That page isn't there any more")
             val d = DocIo.load(engine.store, doc)
-            val t = d.ticked(box, on)
+            val t = change(d)
             if (t === d) error("That box isn't there any more")
             if (d.changesLocked(t)) error("That's on a locked layer of “${d.title()}”")
+            was.states = t.boxesChanged(d)
             // on this thread, so what is read next is this
             DocIo.save(engine.store, t) { page.host.failed("Couldn't save the tick: ${it.message}") }
+            d.boxesChanged(t)
         }) { r ->
+            if (mine == openings) r.getOrNull()?.filterKeys { it != box }?.takeIf { it.isNotEmpty() }?.let { others ->
+                for ((b, s) in others) ticks[doc to b] = s
+                version++; shown()
+            }
             r.exceptionOrNull()?.let { e ->
                 page.host.failed("Not ticked. ${e.message}.")
-                if (mine == openings) { if (was == null) ticks.remove(at) else ticks[at] = was; version++; shown() }
+                if (mine == openings) { if (before == null) ticks.remove(at) else ticks[at] = before; version++; shown() }
             }
         }
     }

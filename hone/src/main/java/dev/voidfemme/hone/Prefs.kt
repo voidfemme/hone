@@ -124,6 +124,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("holdPage", false)
         set(v) = sp.edit().putBoolean("holdPage", v).apply()
 
+    /** A computer you paired may keep a wiki the same as your pages ([Wiki]). */
+    var wikiOn: Boolean
+        get() = sp.getBoolean("wikiOn", false)
+        set(v) = sp.edit().putBoolean("wikiOn", v).apply()
+
     /** The app opens on the opening document, not where you were. */
     var startOnIndex: Boolean
         get() = sp.getBoolean("startOnIndex", false)

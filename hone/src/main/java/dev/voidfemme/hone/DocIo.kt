@@ -131,6 +131,9 @@ object DocIo {
         }
     }
 
+    /** What [work] finds on the documents' thread, waited for: for a thread that isn't the screen's. */
+    fun <T> now(work: () -> T): T = try { io.submit(java.util.concurrent.Callable { work() }).get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+
     /** Runs [work] on the documents' thread, after every save asked for so far; [done] on the screen thread. */
     fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
         io.execute {

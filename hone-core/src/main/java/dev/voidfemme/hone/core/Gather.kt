@@ -28,6 +28,8 @@ data class GatherSpec(val what: What = What.OPEN, val from: From = From.EVERY, v
     enum class Order(val says: String) { NAME("by name"), LATEST("by latest change") }
 
     fun wants(checked: Boolean) = what == What.ALL || checked == (what == What.TICKED)
+    /** A box that was dropped is only in a list of all of them. */
+    fun wants(s: BoxState) = what == What.ALL || s != BoxState.DROPPED && wants(s == BoxState.DONE)
     /** Whether a heading of level [l] is one of these; the smallest sizes are taken together. */
     fun takes(l: Int) = level == 0 || l == level || level == SIZES.lastIndex && l > level
 
@@ -116,7 +118,8 @@ object Gather {
         return starts.mapIndexed { k, (at, n, box) ->
             val marker = items.subList(at, at + n).filterIsInstance<DocWord>()
             val words = items.subList(at + n, starts.getOrNull(k + 1)?.first ?: items.size).filterIsInstance<DocWord>()
-            Todo(box, words, box.checked ?: Lists.ticked(Lists.todoText(items.subList(at, items.size), n)), marker, line && at == 0)
+            val state = BoxState.of(box, Lists.todoText(items.subList(at, items.size), n))
+            Todo(box, words, state == BoxState.DONE, marker, line && at == 0, state)
         }
     }
 }
@@ -131,19 +134,8 @@ internal fun Doc.findTodos(): List<Todo> = paragraphs.flatMap { p -> Gather.todo
 
 private fun tablesIn(items: List<DocItem>): List<Todo> = items.filterIsInstance<DocTable>().flatMap { t -> t.cells.flatMap { Gather.todosIn(it, false) } }
 
-/** The to-do whose box is [box] ticked or not. One in the middle of a line gets a line of its own, as its tick is drawn on one. */
-fun Doc.ticked(box: Long, on: Boolean): Doc {
-    val t = everyTodo().firstOrNull { it.box.id == box } ?: return this
-    var d = this
-    val at = d.position(t.marker.first().id)
-    if (at != null) {
-        d = d.breakBefore(t.marker.first().id)
-        val p = d.position(t.marker.first().id)!!.first
-        val apart = d.copy(paragraphs = listOf(d.paragraphs[p])).splitLists().paragraphs
-        if (apart.size > 1) d = d.copy(paragraphs = d.paragraphs.subList(0, p) + apart + d.paragraphs.subList(p + 1, d.paragraphs.size))
-    }
-    return d.update(box) { (it as DocWord).copy(checked = on) }
-}
+/** The to-do whose box is [box] ticked or not, with everything under it (see [withBox]). */
+fun Doc.ticked(box: Long, on: Boolean): Doc = withBox(box, if (on) BoxState.DONE else BoxState.OPEN)
 
 /** Lines whose first word hasn't been read, so a box starting one can't be known. */
 fun Doc.unreadStarts(): Int = paragraphs.count { p -> (p.items.firstOrNull() as? DocWord)?.let { it.text == null && !it.isMade() } == true }

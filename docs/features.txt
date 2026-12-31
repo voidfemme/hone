@@ -26,6 +26,7 @@ Change a drawing's colour
 Change the ink of a word: take strokes out, add strokes
 Change the title of a document
 Check box items you can tick and untick
+Check box items under another one fill it up as they are ticked; one that won't be done can be dropped
 Choose how ink is rendered
 Choose how the recogniser matches words (three methods)
 Choose how typed words are set: your own hand, serif, sans, mono, cursive

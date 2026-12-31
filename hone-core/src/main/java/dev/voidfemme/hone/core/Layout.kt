@@ -30,6 +30,8 @@ object Tags {
     const val DECO = "deco"
     /** A colour a stroke keeps whatever the theme (ARGB, as a number): ink you coloured, a highlight. */
     const val INK = "ink"
+    /** A colour of the theme's that a stroke has, by its name there ("labels"): it changes with the theme. [INK] goes before it. */
+    const val TINT = "tint"
     /** [KIND] of a picture's frame: a rectangle the picture is drawn into (older builds show just the frame). */
     const val PICTURE = "picture"
     /** [KIND] of a filled shape in a drawing: its points are its edge, not a line (see [Fills]; older builds show just the edge). */

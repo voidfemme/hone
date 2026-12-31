@@ -62,7 +62,7 @@ object DocBriefs {
         d.items.filterIsInstance<DocFigure>().mapNotNull { f -> WordStyle.linkedDoc(f.link)?.let { Link(it, f.id, if (f.imageFile != null) "a picture" else "a drawing") } }
 
     private fun of(d: Doc, stamp: Long) = Brief(stamp, d.title(), d.headLines().map { it.go to it.text },
-        links(d), d.everyTodo().count { !it.checked }, d.everyTodo().count { it.checked }, d.unreadStarts(), d.allTags(),
+        links(d), d.everyTodo().count { it.open }, d.everyTodo().count { it.checked }, d.unreadStarts(), d.allTags(),
         d.headLines().map { it.level }, d.titleWords().isNotEmpty(), d.unreadTags())
 
     private fun write(file: File, map: Map<String, Brief>) {

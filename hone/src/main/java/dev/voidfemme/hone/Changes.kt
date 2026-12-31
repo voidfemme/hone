@@ -100,5 +100,9 @@ object Changes {
         "Letters and words, under hand, have a list that scrolls by itself. The examples of the one you choose stay beside it. The settings that stood below are under more.",
         "One search looks through every example: by the letter or word, by the word a letter came from, or by the page it was written on.",
         "Select a word and press forms: how else you have written it, and each of its letters. Press one to see them all.",
+    ), listOf(
+        "Your pages can be the same as a vimwiki on your computer. Turn it on in settings, machine, and pair the computer once; from then on Neovim syncs over your own network. Edit a page on either, or on both: different words are joined, and where the same words changed you choose.",
+        "What nobody changed stays as it was, on both: your ink on the page, and every letter and space in the wiki's files. Words that come from the wiki are typed; written between two pairs of semicolons there, they come in your own letters.",
+        "To-dos can be begun, half done, nearly done or dropped, as in vimwiki. A box with others set in under it fills up as those are ticked.",
     ))
 }

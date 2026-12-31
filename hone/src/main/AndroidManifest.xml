@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Only used to download ML Kit's recognition models. -->
+    <!-- To download ML Kit's recognition models, and, once you turn it on, for a computer of yours to sync a wiki with your pages. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- That door stays open while Hone is behind something else: a service that says so in a notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
@@ -18,6 +23,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".WikiService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <!-- Exported copies, handed to other apps one at a time. -->
         <provider
             android:name="androidx.core.content.FileProvider"
