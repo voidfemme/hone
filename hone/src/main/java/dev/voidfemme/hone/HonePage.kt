@@ -501,7 +501,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** What undo took back, latest last; any new change clears it. */
     private val redo = ArrayDeque<Doc>()
     private var replay: Runnable? = null
-    private val saveTask = Runnable { save() }
+    private val saveTask = Runnable { save(); Wiki.now?.link?.tell() }
     /** What can wait waits for the pen: see [PenFirst]. */
     val penFirst = PenFirst(SystemClock::uptimeMillis) { ms, go -> handler.postDelayed(go, ms) }
     /** Something done after a pause. If the pen is drawing when it is due, it is done when the pen lifts: [atLift], before the new line goes in. */
@@ -632,6 +632,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The theme's colours and measures, set and kept. */
     fun setTheme(t: Theme) {
         Ui.theme = t; prefs.theme = t
+        Wiki.now?.link?.tell()
         themeChanged()
     }
 
@@ -2632,7 +2633,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         return strokes.map { s ->
             var col = if (s.tags[Tags.KIND] == Tags.DOODLE || s.filled) t.doodleInk else t.ink
             if (s.id in faded) col = HexColor.withAlpha(col, 0x38)
-            if (s.color == col) s else InkStroke(s.points, col, s.width, s.id, s.tags)
+            val tint = if (Tags.INK in s.tags) null else s.tags[Tags.TINT]?.let { t.tint(it) }
+            if (tint != null) InkStroke(s.points, col, s.width, s.id, s.tags + (Tags.INK to tint.toString()))
+            else if (s.color == col) s else InkStroke(s.points, col, s.width, s.id, s.tags)
         }
     }
 
@@ -3225,6 +3228,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             stateChanged()
             return openDoc(target)
         }
+        // a page of the wiki that wasn't here when the link was: it may have come since
+        if (link.startsWith("wiki:")) return Wiki.of(activity).shelf.page(link.removePrefix("wiki:").trimStart('/').substringBefore('#'))?.let { openLink(WordStyle.docLink(it)) }
+            ?: host.failed("The wiki has no page called ${link.removePrefix("wiki:").trimStart('/')} yet")
         val kind = dev.voidfemme.hone.core.Links.kind(link)
         val uri = android.net.Uri.parse(dev.voidfemme.hone.core.Links.address(link))
         val intent = Intent(Intent.ACTION_VIEW, uri)
@@ -6608,6 +6614,24 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         DocIo.save(engine.store, d) { e -> host.failed("Couldn't save: ${e.message}") }
     }
 
+    // ---------- a wiki on a computer (Wiki.kt) ----------
+
+    private var settled: Doc? = null
+    /** What is on the page is on its way to its file, if it wasn't there. */
+    fun settle() { putInWriting(); if (doc !== settled && loading == null) { handler.removeCallbacks(saveTask); save(); settled = doc } }
+    /** The page as it is on the screen now, when it is [id] and nothing is being written on it. */
+    fun liveDoc(id: String): Doc? = doc.takeIf { it.id == id && loading == null && id != unreadable }
+    /** [now] in place of [was], as one step; no when the page isn't [was] any more or the pen is on it. */
+    fun fromWiki(was: Doc, now: Doc): Boolean {
+        if (doc !== was || loading != null || pending.isNotEmpty() || held.isNotEmpty() || penFrame.inking || rewriting != null || composing) return false
+        pushUndo(); doc = now
+        if (selection.isNotEmpty()) { val there = doc.words.mapTo(HashSet()) { it.group.key }; if (selection.any { it !in there && doc.figureByKey(it) == null }) selection = emptySet() }
+        changed(); display(); stateChanged()
+        return true
+    }
+    /** Other pages were changed, not from here. */
+    fun elsewhereChanged() { gathering.again(doc); stateChanged() }
+
     fun docIds(): List<String> = DocIo.ids(engine.store)
     /** [id] is one of them. */
     fun exists(id: String): Boolean = DocIo.exists(engine.store, id)
@@ -6995,7 +7019,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** The pen hovering over the window: the palm guard needs to know, wherever it hovers. Call it for every generic motion event. */
     fun hover(ev: android.view.MotionEvent) = surface.onHover(ev)
 
-    fun resumed() { Perf.resumed(); refreshLibrary(); ticker.awake = true; ticked() }
+    fun resumed() { Perf.resumed(); Wiki.shows(this); if (prefs.wikiOn && Wiki.of(activity).link == null) WikiService.start(activity); refreshLibrary(); ticker.awake = true; ticked() }
 
     fun paused() {
         ticker.awake = false

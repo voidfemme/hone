@@ -80,6 +80,9 @@ data class Theme(
         "text" to text, "accent" to accent, "labels" to labels, "selection" to selection, "link" to link,
     )
 
+    /** The colour called [name] in the theme, for ink that takes it ([dev.voidfemme.hone.core.Tags.TINT]). */
+    fun tint(name: String): Int? = colors().firstOrNull { it.first == name }?.second?.let { HexColor.withAlpha(HexColor.mix(HexColor.withAlpha(page, 0xff), HexColor.withAlpha(it, 0xff), HexColor.alpha(it) / 255.0), 0xff) }
+
     fun with(key: String, c: Int): Theme = when (key) {
         "page" -> copy(page = c); "ink" -> copy(ink = c); "doodle" -> copy(doodleInk = c)
         "chrome" -> copy(chrome = c); "surface" -> copy(surface = c); "text" -> copy(text = c)

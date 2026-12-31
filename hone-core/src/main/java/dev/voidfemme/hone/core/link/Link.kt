@@ -12,7 +12,9 @@ import java.util.Base64
  * number it promised, and both show the same six digits made from both numbers and the tablet's key. Someone in between
  * would have to have a key of their own, which makes other digits, and the promise keeps them from trying until they fit.
  */
-class Link(dir: File, val shelf: Shelf, private val device: () -> String, private val theme: () -> Any?) {
+class Link(dir: File, val shelf: Shelf, private val device: () -> String, private val theme: () -> Any?, private val kit: Kit? = null) {
+    /** What else the wiki's folder keeps for the tablet: themes by name, and palettes as text. */
+    interface Kit { fun palettes(): String; fun palettes(text: String); fun themes(all: Map<String, String>) }
     /** A computer that may ask. */
     data class Computer(val name: String, val since: Long, internal val token: String)
     /** One that would like to: [digits] are on its screen too, if nobody is in between. */
@@ -75,6 +77,8 @@ class Link(dir: File, val shelf: Shelf, private val device: () -> String, privat
                 "POST /move" -> { val m = body(); Answer.json(mapOf("ok" to shelf.move(m.s("from"), m.s("to")))) }
                 "POST /file" -> { shelf.file(a.query["path"].orEmpty(), a.body); Answer.json(mapOf("ok" to true)) }
                 "GET /drawing" -> shelf.drawing(a.query["path"].orEmpty())?.let { Answer(200, it, "image/png") } ?: no("No such drawing.", 404)
+                "POST /kit" -> { val m = body(); (m["themes"] as? Map<*, *>)?.let { t -> kit?.themes(t.entries.associate { it.key.toString() to it.value.toString() }) }
+                    (m["palettes"] as? String)?.let { kit?.palettes(it) }; Answer.json(mapOf("theme" to theme(), "palettes" to kit?.palettes().orEmpty())) }
                 "POST /says" -> { says = body().s("text").take(200); changed(); Answer.json(mapOf("ok" to true)) }
                 "GET /wait" -> { val seen = a.query["news"]?.toIntOrNull() ?: 0; val until = System.nanoTime() + (a.query["for"]?.toLongOrNull() ?: 25).coerceIn(0, 55) * 1_000_000_000L
                     synchronized(lock) { while (news == seen) { val left = (until - System.nanoTime()) / 1_000_000; if (left <= 0) break; lock.wait(left) } }
@@ -117,7 +121,8 @@ class Link(dir: File, val shelf: Shelf, private val device: () -> String, privat
                         if (q.yes == true) {
                             val token = Base64.getUrlEncoder().withoutPadding().encodeToString(Papers.random(32))
                             // only its fingerprint is kept
-                            computers = computers + Computer(q.name, System.currentTimeMillis(), Papers.hex(Papers.sha256(token.toByteArray()))); save(); asking = null
+                            computers = computers + Computer(q.name, System.currentTimeMillis(), Papers.hex(Papers.sha256(token.toByteArray()))); save()
+                            pairing = false   // the next one is let in by you again
                             changed(); return Answer.json(mapOf("token" to token))
                         }
                         if (q.yes == false) { asking = null; changed(); return no("You said no on the tablet.") }

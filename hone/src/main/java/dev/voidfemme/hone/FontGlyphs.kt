@@ -46,7 +46,7 @@ object FontGlyphs {
 
         override fun space(): Double = advance(" ", 1)
 
-        override fun invoke(c: Char): Synth.Glyph? {
+        override operator fun invoke(c: Char): Synth.Glyph? {
             val paths = contours(c)
             return if (paths.isEmpty() && !c.isWhitespace()) null else Synth.Glyph(paths, advance(c.toString(), 1))
         }

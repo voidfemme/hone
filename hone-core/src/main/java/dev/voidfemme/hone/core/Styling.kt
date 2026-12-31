@@ -58,7 +58,8 @@ object Styling {
 fun Doc.tagsToStyles(): Doc {
     var changed = false
     fun fix(items: List<DocItem>): List<DocItem> {
-        val ws = items.filterIsInstance<DocWord>()
+        // what a wiki says between signs of its own is just what it says
+        val ws = items.filterIsInstance<DocWord>().filter { w -> w.main.none { dev.voidfemme.hone.core.wiki.WikiTags.BY in it.tags } }
         if (ws.none { w -> w.text?.text?.let { it.contains('>') } == true }) return items
         val tokens = Styling.parse(ws.map { it.text?.text ?: "" })
         val byId = HashMap<Long, DocWord>()

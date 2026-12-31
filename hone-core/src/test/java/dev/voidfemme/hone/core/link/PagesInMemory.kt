@@ -21,10 +21,10 @@ class PagesInMemory : Pages {
     @Synchronized fun set(d: Doc) { docs[d.id] = d; stamps[d.id] = ++n }
     override fun remove(id: String) { docs.remove(id)?.let { removed.add(it) } }
     override fun picture(f: DocFigure) = "picture of ${f.id}".toByteArray()
-    override fun maker(settings: Map<String, String>, file: (String) -> File?) = object : Maker {
+    override fun maker(settings: Map<String, String>, file: (String) -> Shelf.Pic?) = object : Maker {
         override fun word(text: String, how: How, raw: Boolean, like: DocWord?) = word(text, mapOf(WikiTags.BY to WikiTags.WIKI) + (if (raw) mapOf(WikiTags.AS to WikiTags.RAW) else if (how.made) mapOf(WikiTags.AS to WikiTags.HAND) else emptyMap()))
         override fun mend(w: DocWord, text: String) = null
-        override fun picture(target: String) = file(target)?.let { DocFigure(Doc.newId(), listOf(ink(3, mapOf(WikiTags.FILE to target)))) }
+        override fun picture(target: String) = file(target)?.let { DocFigure(Doc.newId(), listOf(ink(3, mapOf(WikiTags.FILE to it.path)))) }
         override fun rule(x0: Double, y0: Double, x1: Double, y1: Double) = InkStroke(listOf(InkPoint(x0.toFloat(), y0.toFloat(), 1f, 0f, 0f, 0), InkPoint(x1.toFloat(), y1.toFloat(), 1f, 0f, 0f, 9)), 0, 4f)
     }
     companion object {

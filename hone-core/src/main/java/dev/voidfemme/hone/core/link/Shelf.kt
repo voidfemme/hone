@@ -22,7 +22,7 @@ interface Pages {
     /** Off the shelf, where it can be brought back from. */
     fun remove(id: String)
     /** What makes words in a page; [file]: a picture the wiki sent, by its place in the wiki. */
-    fun maker(settings: Map<String, String>, file: (String) -> File?): Maker
+    fun maker(settings: Map<String, String>, file: (String) -> Shelf.Pic?): Maker
     /** Drawing [f] as a picture (PNG). */
     fun picture(f: DocFigure): ByteArray?
 }
@@ -34,6 +34,8 @@ interface Pages {
  */
 class Shelf(private val dir: File, private val pages: Pages) {
     class Entry(val id: String, val path: String, val stamp: Long, val hash: String, val age: Int, val left: Boolean)
+    /** A picture the wiki sent: where the wiki has it, and here. */
+    class Pic(val path: String, val file: File)
     sealed class Put {
         class Kept(val text: String, val hash: String) : Put()
         /** Both changed the same words. [here]: the tablet's version that this is about. */
@@ -211,7 +213,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
         require(place("", path) == path) { "Not in this wiki: $path" }
         File(files, path).apply { parentFile?.mkdirs() }.writeBytes(bytes)
     }
-    private fun picture(path: String?): File? = path?.let { File(files, it) }?.takeIf { it.isFile }
+    private fun picture(path: String?): Pic? = path?.let { Pic(it, File(files, it)) }?.takeIf { it.file.isFile }
 
     /** The drawing the wiki has at [path], as it is now. */
     @Synchronized fun drawing(path: String): ByteArray? {
