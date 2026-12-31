@@ -109,14 +109,20 @@ local function must(S, method, path, o)
   return a
 end
 
+---How it was at the last sync with this tablet. With another one there was none: what that one had says nothing of this one's.
+local function last(S)
+  local l = F.last(S.wiki)
+  if S.at and S.at.pin and l.pin ~= S.at.pin then l = { pages = {}, files = {}, pin = S.at.pin } end
+  return l
+end
 local function look(S)
   S.there = must(S, 'GET', '/pages', { wait = 900 }).pages or {}
-  S.last = F.last(S.wiki)
+  S.last = last(S)
 end
 ---The plan from what is known of the tablet, and the files as they are now.
 function M.think(S)
   if not S.there then return end
-  local here = F.pages(S.wiki); S.here = here; S.last = S.last or F.last(S.wiki)
+  local here = F.pages(S.wiki); S.here = here; S.last = S.last or last(S)
   S.plan = M.plan(S.last.pages, here, S.there, S.skip, function(p) return here[p] and here[p].text or '' end, function(p) return F.base(S.wiki, p) end)
 end
 ---Looks at both, and changes nothing.

@@ -204,4 +204,11 @@ test('forgotten, and gone', function()
   tablet('forget'); idle(); hone.look(); till('the news', function() return not hone.paired() end); yes(vim.api.nvim_get_hl(0, { name = 'Normal' }).bg ~= 0x101820, 'your own colours are back')
 end)
 
+test('another tablet is not taken for the first', function()
+  local function files() local t = {}; for p, e in pairs(F.pages(S.wiki)) do t[p] = e.hash or e.why end; return t end
+  local l = F.last(S.wiki); l.pin = 'sha256//another'; for _, p in pairs(l.pages) do p.hash = 'x'; p.id = 'doc-000001' end; F.keep(S.wiki, l); local was = files()
+  tablet('pairing'); hone.pair('127.0.0.1:' .. port); till('digits', function() return S.pairing and S.pairing.digits end); tablet('yes'); till('paired', function() return hone.paired() and S.online end); idle()
+  for _, x in ipairs(S.plan) do yes(x.does == 'same' or x.does == 'ink' or x.does == 'odd', x.page .. ' ' .. x.does) end; sync(); eq(was, files())
+end)
+
 S.stop = true; N.quit(); vim.fn.jobstop(job); print(('%d of %d'):format(count - failed, count)); io.stdout:flush(); os.exit(failed == 0 and 0 or 1)

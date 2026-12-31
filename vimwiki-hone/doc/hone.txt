@@ -150,6 +150,8 @@ A palette you take out of the file isn't taken off the tablet.
 - Not found, though it is there: a firewall on the computer may hold back the
   answers. Give the address, which the tablet shows while it is pairing.
 - "This is not the tablet you paired with": another device has its address
-  now, or Hone's data was cleared. Pair again.
+  now, or Hone's data was cleared. Pair again. A Hone that was filled from a
+  backup doesn't know which page is which file: its pages come as new ones, in
+  Hone/, beside the wiki's.
 
 vim:tw=78:ts=8:ft=help:norl:

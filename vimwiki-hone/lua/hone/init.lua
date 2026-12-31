@@ -269,7 +269,7 @@ function M.pair(where, after)
       local r = ask('/pair/finish', { number = mine }, 35)
       if r.token then at.token = r.token; break end
     end
-    S.at = at; S.device = a.device; remember(); paired = true
+    S.at = at; S.device = a.device; S.last, S.there, S.plan, S.clashes, S.yes = nil, nil, nil, {}, {}; remember(); paired = true
   end, function(e)
     S.pairing = nil
     if e then say(e, true) end
