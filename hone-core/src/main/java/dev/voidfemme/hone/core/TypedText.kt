@@ -99,7 +99,7 @@ object TypedText {
         val g = glyphs(faceOf(w))
         val text = w.text?.text ?: return null
         if (at.spaced) {
-            val new = set(w.copy(id = Doc.newId(), checked = null), c.toString(), g) ?: return null
+            val new = set(w.copy(id = Doc.newId(), checked = null, box = null), c.toString(), g) ?: return null
             return doc.insert(Where.After(w.id), listOf(new)) to Spot(new.id, 1)
         }
         val i = at.index.coerceIn(0, text.length)
@@ -115,7 +115,7 @@ object TypedText {
         if (at.index >= text.length) return doc to at.copy(index = text.length, spaced = true)
         val g = glyphs(faceOf(w))
         val left = set(w, text.substring(0, at.index), g) ?: return doc to at
-        val right = set(w.copy(id = Doc.newId(), checked = null), text.substring(at.index), g) ?: return doc to at
+        val right = set(w.copy(id = Doc.newId(), checked = null, box = null), text.substring(at.index), g) ?: return doc to at
         return swap(doc, w.id, listOf(left, right)) to Spot(right.id, 0)
     }
 

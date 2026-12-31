@@ -378,6 +378,7 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
                         sb.append(",\"repaired\":").append(inkJson(item.id, "repaired", it)).append(",\"repairKeepsMarks\":").append(item.repairKeepsMarks)
                     }
                     item.checked?.let { sb.append(",\"checked\":").append(it) }
+                    item.box?.let { sb.append(",\"box\":"); str(sb, it.sign.toString()) }
                     item.firstRead?.let { sb.append(",\"firstRead\":"); str(sb, it) }
                     if (!item.style.plain) { sb.append(",\"style\":"); style(sb, item.style) }
                     item.text?.let { t ->
@@ -668,6 +669,7 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
                     if (o.has("checked")) o.optBoolean("checked", false) else null,
                     if (o.isNull("firstRead")) null else o.optString("firstRead"),
                     o.optJSONObject("style")?.let { style(it) } ?: WordStyle.NONE,
+                    o.optString("box").singleOrNull()?.let { dev.voidfemme.hone.core.BoxState.of(it) },
                 )
             }
             "figure" -> DocFigure(o.getLong("id"), strokes(o.opt("ink")), Wrap.of(o.optString("wrap")), o.optDouble("scale", 1.0),

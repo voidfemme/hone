@@ -89,6 +89,8 @@ data class DocWord(
     val firstRead: String? = null,
     /** Bold, italic, underline, colours, a link (see [WordStyle]). */
     val style: WordStyle = WordStyle.NONE,
+    /** On a to-do item's box that is neither open nor ticked: how far it is, or that it was dropped (see [boxed]). */
+    val box: BoxState? = null,
 ) : DocItem() {
     // Worked out once per word (a word never changes; edits make a new one). Making a
     // WordGroup measures every point, and the screen asks for these on every redraw.
@@ -742,7 +744,7 @@ data class Doc(
             InkStroke(it.points, it.color, it.width, InkStroke.nextId(), tags)
         }
         return ink.copy(id = newId(), main = fresh(ink.main), minor = fresh(ink.minor), repaired = ink.repaired?.let { fresh(it) },
-            size = slot.size, style = slot.style, checked = null)
+            size = slot.size, style = slot.style, checked = null, box = null)
     }
 
     /**
@@ -961,7 +963,8 @@ data class Doc(
             // a to-do: its "- [ ]" drawn neat at your letter size, a ticked one's line muted
             val todo = Lists.todo(p.items)
             val todoIds = todo?.let { (n, _) -> p.items.take(n).map { it.id }.toSet() }.orEmpty()
-            val ticked = todo != null && (todo.second.checked ?: Lists.ticked(Lists.todoText(p.items, todo.first)))
+            val state = todo?.let { (n, w) -> BoxState.of(w, Lists.todoText(p.items, n)) } ?: BoxState.OPEN
+            val faint = state.closed
             val dash = todo != null && Lists.todoText(p.items, todo.first).firstOrNull()?.let { it in "-–—•*" } == true
             var firstRun = true
             // the paragraph's empty lines go above whatever comes first in it
@@ -985,8 +988,8 @@ data class Doc(
                 is DocWord -> if (heading == null || heading.markers.none { it === item }) run.add(FlowItem.Word(item.group, item.size,
                     Look.of(item.style, heading = level > 0).let { lk ->
                         when {
-                            item.id in todoIds -> lk.copy(todo = if (item.id == p.items.first().id) (if (ticked) 2 else 1) else 3, todoDash = dash, muted = ticked)
-                            ticked -> lk.copy(muted = true)
+                            item.id in todoIds -> lk.copy(todo = if (item.id == p.items.first().id) (if (state == BoxState.DONE) 2 else 1) else 3, todoDash = dash, muted = faint, box = state)
+                            faint -> lk.copy(muted = true)
                             else -> lk
                         }
                     }, number = Numbers.isSumPart(item.text?.text)))
@@ -1025,7 +1028,7 @@ data class Doc(
         align = List(t.grid.columns) { t.alignOf(it) })
 
     /** The words of the ticked to-dos in a cell or a free block: drawn faint, as on a line. */
-    private fun doneIn(items: List<DocItem>): Set<Long> = Gather.todosIn(items, false).filter { it.checked }.flatMapTo(HashSet()) { t -> t.words.map { it.id } }
+    private fun doneIn(items: List<DocItem>): Set<Long> = Gather.todosIn(items, false).filter { it.state.closed }.flatMapTo(HashSet()) { t -> t.words.map { it.id } }
 
     /** A word or drawing in a table's cell, as the flow lays it out. */
     private fun flowItemOf(item: DocItem, done: Set<Long>): FlowItem? = when (item) {
@@ -1249,9 +1252,11 @@ object Lists {
         return null
     }
 
-    private val todoFull = Regex("^[-–•*]?\\s*[\\[(]\\s*([xXхХ✓✔vV]?)\\s*[\\])]$|^[☐☑☒□]$")
+    /** Partly done, or dropped, as vimwiki has it: only in square brackets, since "(o)" may be anything. */
+    private const val PART = "^[-–•*]?\\s*\\[\\s*[.oOоО–—-]\\s*]$"
+    private val todoFull = Regex("^[-–•*]?\\s*[\\[(]\\s*([xXхХ✓✔vV]?)\\s*[\\])]$|^[☐☑☒□]$|$PART")
     private val misreadBox = Regex("^[-–•*]?[\\[(][xXхХ✓✔vV]?[JjlI1|]$")
-    private val box = Regex("^[\\[(]\\s*([xXхХ✓✔vV]?)\\s*[\\])]$|^[☐☑☒□]$")
+    private val box = Regex("^[\\[(]\\s*([xXхХ✓✔vV]?)\\s*[\\])]$|^[☐☑☒□]$|$PART")
 
     /**
      * A to-do item's start among [items]: "-[]" or "[ ]" or "☐" as one word, or a "-"
@@ -1339,7 +1344,11 @@ object Lists {
  * A to-do item: its box (the word that's "[]" or "-[]"), its words, and whether it's ticked. [marker]: every word its
  * box was read as. [line]: it starts a line of the text, where its box is drawn neat.
  */
-data class Todo(val box: DocWord, val words: List<DocWord>, val checked: Boolean, val marker: List<DocWord> = listOf(box), val line: Boolean = true)
+data class Todo(val box: DocWord, val words: List<DocWord>, val checked: Boolean, val marker: List<DocWord> = listOf(box), val line: Boolean = true,
+                val state: BoxState = if (checked) BoxState.DONE else BoxState.OPEN) {
+    /** Still to be done, or partly. */
+    val open get() = !state.closed
+}
 
 /** Every to-do item you can tick where it stands, in order: lines of the text, then ones in tables and free blocks. */
 fun Doc.todos(): List<Todo> = everyTodo().filter { it.line || position(it.box.id) == null }

@@ -48,6 +48,15 @@ object MarginMarks {
             ps[0].x < foot.x + 0.2 * side && ps[0].y < foot.y - 0.1 * side && ps.last().x > foot.x + 0.3 * side && ps.last().y < foot.y - 0.5 * side
     }
 
+    /** Whether [ink], made over a to-do's [box], is one level line through it: it won't be done. */
+    fun drops(ink: List<InkStroke>, box: Box): Boolean {
+        val s = ink.singleOrNull() ?: return false
+        val ps = even(s); val b = Box.of(ps) ?: return false
+        val side = box.height
+        return side > 0 && b.width >= 0.4 * side && b.width <= 3 * side && b.height <= 0.25 * b.width &&
+            b.centerY in box.minY + 0.15 * side..box.maxY - 0.1 * side && ps.zipWithNext().sumOf { (p, q) -> hypot(q.x - p.x, q.y - p.y) } < 1.4 * b.width
+    }
+
     /** Four sides, and all four corners. */
     private fun box(ink: List<InkStroke>): Boolean {
         val ps = ink.flatMap { even(it) }
@@ -95,5 +104,5 @@ fun Doc.marked(at: Long, mark: DocWord): Doc = breakBefore(at).insert(Where.Befo
 fun Doc.remarked(id: Long, ink: List<InkStroke>): Doc = update(id) { i ->
     val w = i as? DocWord ?: return@update i
     val all = w.main + ink.map { it.withPoints(it.points, it.tags + (Tags.MARK to "1")) }
-    w.copy(main = all, text = MarginMarks.says(all, w.metrics.xHeight), checked = null, repaired = null)
+    w.copy(main = all, text = MarginMarks.says(all, w.metrics.xHeight), checked = null, box = null, repaired = null)
 }

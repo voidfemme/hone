@@ -108,6 +108,8 @@ data class Look(
     val todoDash: Boolean = false,
     /** Drawn faint: the words of a ticked to-do. */
     val muted: Boolean = false,
+    /** How far the to-do is, on its marker. */
+    val box: BoxState = BoxState.OPEN,
 ) {
     companion object {
         val PLAIN = Look()
@@ -145,7 +147,9 @@ object Deco {
     const val TODO = "todo"
     /** The tick in a ticked to-do's box. */
     const val TICK = "tick"
-    val ALL = listOf(UNDERLINE, STRIKE, HIGHLIGHT, LINK, QUOTE, BAND, TODO, TICK)
+    /** What shows in the box of a to-do that is partly done, or dropped. */
+    const val PART = "part"
+    val ALL = listOf(UNDERLINE, STRIKE, HIGHLIGHT, LINK, QUOTE, BAND, TODO, TICK, PART)
 }
 
 /** A line the layout drew for formatting, not ink you wrote. */
@@ -455,6 +459,10 @@ object Flow {
             out.add(decorPath(Deco.TODO, key, 2, listOf(Vec(r - lip, top), Vec(r, top), Vec(r, bot), Vec(r - lip, bot)), pen, tags))
             if (look.todo == 2) out.add(decorPath(Deco.TICK, key, 3,
                 listOf(Vec(l + 0.25 * sz, y - 0.6 * sz), Vec(l + 0.58 * sz, y - 0.08 * sz), Vec(r + 0.25 * sz, y - 1.75 * sz)), pen * 1.15, emptyMap()))
+            // partly done: the box fills up from its foot, a bar at a time; dropped: one line through the middle
+            val bars = when (look.box) { BoxState.SOME -> 1; BoxState.HALF -> 2; BoxState.MOST -> 3; else -> 0 }
+            for (i in 0 until bars) out.add(decor(Deco.PART, key, 3 + i, l + 0.36 * sz, r - 0.36 * sz, bot - (0.36 + 0.46 * i) * sz, 0.24 * sz, null).withTags(tags))
+            if (look.box == BoxState.DROPPED) out.add(decor(Deco.PART, key, 3, l - 0.12 * sz, r + 0.12 * sz, (top + bot) / 2, pen * 1.15, null).withTags(tags))
             val b = Box(x, top - pen, r + pen, bot + pen)
             todoBox = b
             placed.add(Placed(key, lineNo, b, y))
