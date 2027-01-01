@@ -48,16 +48,16 @@ data class Tuning(
 class Prefs(context: Context) {
     /** The stored values themselves. */
     val sp = context.getSharedPreferences("hone", Context.MODE_PRIVATE)
-    private val filesDir = context.filesDir
+    private val filesDir = context.filesDir.also(Fonts::open)
 
     /** Colours and type. */
     var theme: Theme
         get() = Theme.load(filesDir)
         set(v) = Theme.save(filesDir, v)
 
-    /** How typed words are set: a typeface ("serif", "sans", "mono", "cursive"; plain sans unless you choose), or "hand" to write them in your letters. */
+    /** How typed words are set: a typeface ("serif", "sans", "mono", "cursive"; plain sans unless you choose), the id of a font of yours ([Fonts]), or "hand" to write them in your letters. */
     var typeFont: String
-        get() = sp.getString("typeFont", "sans") ?: "sans"
+        get() = (sp.getString("typeFont", "sans") ?: "sans").let { if (Fonts.isId(it) && !Fonts.has(it)) "sans" else it }
         set(v) = sp.edit().putString("typeFont", v).apply()
 
     /** How heavy typeface words are drawn beyond the typeface's own weight, as a fraction of the pen width (0 = the typeface exactly). Applies to words typed after the change. */

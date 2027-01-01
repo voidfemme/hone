@@ -23,7 +23,7 @@ import java.util.zip.ZipInputStream
  * that is here. The same file brought in twice adds nothing the second time.
  *
  * A [Backup] is such a copy too, and holds more: deleted documents, the map, paper sizes, the
- * theme, sounds and every setting. Those come in where there is nothing of the kind here.
+ * theme, sounds, fonts and every setting. Those come in where there is nothing of the kind here.
  */
 object BringIn {
     class BadFile(message: String) : Exception(message)
@@ -72,6 +72,7 @@ object BringIn {
             p.size == 1 && p[0] in TOP -> p[0]
             p.size == 2 && p[0] in setOf("docs", "pages") && p[1].endsWith(".json") -> p.joinToString("/")
             p.size == 2 && p[0] == "images" && !p[1].endsWith(".part") -> p.joinToString("/")
+            p.size == 2 && p[0] == "fonts" && Fonts.isFile(p[1]) -> p.joinToString("/")
             p.size == 2 && p[0] == "sounds" && p[1].endsWith(".wav") -> p.joinToString("/")
             p.size == 2 && p[0] == "corpus" && p[1].endsWith(".jsonl") -> p.joinToString("/")
             p.size == 3 && p[0] == "checkpoints" && p[2].endsWith(".json") -> p.joinToString("/")
@@ -252,7 +253,7 @@ object BringIn {
             before[f.name] = Came(sha(text), to, sha(Packed.read(out)))
             File(File(from, "checkpoints"), id).listFiles().orEmpty().forEach { c -> into(c, File(File(File(root, "checkpoints"), to), c.name)) }
         }
-        for (part in listOf("images", "pages", "sounds")) File(from, part).listFiles().orEmpty().forEach { into(it, File(File(root, part), it.name)) }
+        for (part in listOf("images", "pages", "sounds", "fonts")) File(from, part).listFiles().orEmpty().forEach { into(it, File(File(root, part), it.name)) }
         val tmp = File(root, "brought-in.tsv.tmp")
         tmp.writeText(before.entries.joinToString("") { (id, c) -> "$id\t${c.was}\t${c.here}\t${c.wrote}\n" }); tmp.renameTo(record(root))
         return Docs(ids, counts[1], counts[2], counts[3], counts[0], unreadable)

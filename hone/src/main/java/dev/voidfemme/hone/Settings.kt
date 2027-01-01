@@ -24,8 +24,11 @@ object Settings {
         val effect: Effect = Effect.LAYOUT,
         /** The values it takes; null: read from the brackets that end [comment]. */
         spec: ValueSpec? = null,
+        /** Choices there are besides, which come and go. */
+        private val more: (() -> List<ValueSpec.Option>)? = null,
     ) {
-        val spec: ValueSpec = spec ?: ValueSpec.fromDescription(comment)
+        private val always: ValueSpec = spec ?: ValueSpec.fromDescription(comment)
+        val spec: ValueSpec get() = if (more != null && always is ValueSpec.Choice) ValueSpec.Choice(always.options + more.invoke()) else always
     }
 
     enum class Effect { NONE, LAYOUT, CLEANUP, PALM, RENDERER, TIMING, CACHE }
@@ -160,7 +163,8 @@ object Settings {
         boolSetting("thin-checkpoints", "delete old daily checkpoints: all kept for 7 days, then weekly to 2 months, then monthly (back up first; done when the app starts)", { it.thinCheckpoints }, { p, v -> p.thinCheckpoints = v }, Effect.NONE),
         boolSetting("timing-log", "keep a timing log in files/perf/ to find what's slow", { it.perfLog }, { p, v -> p.perfLog = v }, Effect.TIMING),
         Setting("type-font", "how typed words are set (${fonts.joinToString(" | ")})", { it.typeFont },
-            { p, v -> v.lowercase().takeIf { it in fonts }?.let { p.typeFont = it; OK } ?: fonts.joinToString(", ") }, Effect.NONE),
+            { p, v -> v.lowercase().takeIf { it in fonts || Fonts.has(it) }?.let { p.typeFont = it; OK } ?: "${fonts.joinToString(", ")}, or a font you added" }, Effect.NONE,
+            more = { Fonts.all.map { ValueSpec.Option(it.id, it.name) } }),
         floatSetting("type-weight", "extra weight of typeface words, 0 = the typeface exactly (applies to words typed from now on)", 0.0, 2.0, { it.typeWeight }, { p, v -> p.typeWeight = v }, Effect.NONE),
         boolSetting("vary-typed-letters", "typed words use a different take of each letter", { it.sp.getBoolean("typedVariation", true) }, { p, v -> p.sp.edit().putBoolean("typedVariation", v).apply() }, Effect.NONE),
         boolSetting("vibration", "the apparatus and the pivots vibrate when they click together, on tablets that can", { it.haptics }, { p, v -> p.haptics = v }, Effect.NONE),

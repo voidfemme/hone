@@ -43,6 +43,7 @@ What to call, by subject. The file is in the same order:
 - Constructions: `startChapter`, `chapter`, `endChapter`
 - Writing: `setMode`, `compose` / `putIn`, `putInWriting`, `requestRead`, `toggleClean`, `toggleLetters`, `peek`, `showText`
 - Caret and typing: `placeCaret`, `nudgeCaret`, `caretAtEnd`, `paragraphBreak`, `deleteAtCaret`, `typeIn`, `key`, `typeFont`, `refont`
+- Fonts of your own: `chooseFonts`, `addFonts`, `removeFont`. `Fonts.kt` keeps them in `files/fonts`, each called by an id (its name and the start of its contents' sum), which is what a typed word's `Tags.FONT`, `type-font` and the theme's `font` say. `FontFile.kt` (core) reads what a file says it is. A page fills and strokes typed words at once, and Android then goes by which way each outline runs, so `FontGlyphs` joins outlines that overlap and turns each the right way (`Winding.kt`, core)
 - Selection: `selection`, `wordAt`, `selectBetween`, `selectAll`, `selectedItems`, `dragSelection`, `resize`, `copySelection`, `pasteInk`, `deleteSelection`
 - Styles: `target()` gives what to act on, then `style`, `heading`, `quote`, `setList`, `indent`, `clearStyle`, `wrapSelection`
 - Drawings and layers: `colourFigure`, `scaleFigure`, `rotateFigure`, `inLine`, `wrapText`, `toFront`, `addLayer`, `lockLayer`, `showLayer`, `moveLayer`, `joinDrawings`, `splitDrawing`

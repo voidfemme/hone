@@ -27,9 +27,11 @@ object Ui {
     /** Lets the typeface be loaded. Call it first thing in an activity. */
     fun prepare(c: Context) { if (assets == null) assets = c.applicationContext.assets }
 
+    /** The theme's typeface at weight [w]: a font of yours, or Jost. Null: the system's. One of yours that isn't here is Jost. */
+    private fun own(w: Int): Typeface? = if (theme.font == "system") null else (if (theme.font == "jost") null else Fonts.typeface(theme.font, w)) ?: jost(w)
+
     /** Jost (a Futura revival, SIL OFL, in assets/fonts) at weight [w], or null if it can't load. */
     private fun jost(w: Int): Typeface? {
-        if (theme.font != "jost") return null
         jost[w]?.let { return it }
         val a = assets ?: return null
         val f = runCatching { Typeface.Builder(a, "fonts/Jost.ttf").setFontVariationSettings("'wght' $w").setWeight(w).build() }.getOrNull() ?: return null
@@ -38,15 +40,15 @@ object Ui {
     }
 
     /** Weight 400. */
-    val sans: Typeface get() = jost(400) ?: sysSans
+    val sans: Typeface get() = own(400) ?: sysSans
     /** Weight 500. */
-    val sansMedium: Typeface get() = jost(500) ?: sysMedium
+    val sansMedium: Typeface get() = own(500) ?: sysMedium
     /** Weight 500, for what is written over the page (condensed when the typeface is the system's). */
-    val serif: Typeface get() = jost(500) ?: sysCondensed
+    val serif: Typeface get() = own(500) ?: sysCondensed
     /** The documents' own voice, for their titles. */
-    val letter: Typeface get() = jost(400) ?: sysLetter
+    val letter: Typeface get() = own(400) ?: sysLetter
     /** Weight 700. */
-    val display: Typeface get() = jost(700) ?: sysDisplay
+    val display: Typeface get() = own(700) ?: sysDisplay
 
     /** The weight of a structural line, px (the theme's rule, in dp). */
     fun rule(c: Context): Int = maxOf(1, dpi(c, theme.rule.toFloat()))
