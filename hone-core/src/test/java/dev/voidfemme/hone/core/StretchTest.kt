@@ -78,4 +78,37 @@ class StretchTest {
         assertNotNull(odd.template("mill"))
         assertEquals(size(fair), size(odd), 0.05 * size(fair))
     }
+
+    /** [text] with its letters in even cells, every stroke by its id. */
+    private fun cells(w: DocWord, text: String, letter: Double = 30.0): Map<Long, InkStroke> {
+        val ink = WordInk.forText(w.group, w.metrics, text)
+        return Monospace.applyLine(listOf(Monospace.LineWord(w.group, Aligner.align(ink, text, Fake.library("minuleagh")), ink.strokes)),
+            w.group.strokes.associateBy { it.id }, 1.15, 1.0, w.metrics, letter)
+    }
+    private fun made(text: String, xh: Double = 30.0) = Fake.Style(xh = xh, slantDeg = 0.0).let { st -> DocWord(Doc.newId(), Fake.word(text, st).strokes.take(1), emptyList(), Fake.metrics(st)) }
+    private fun wide(ss: Collection<InkStroke>) = Box.of(ss.flatMap { it.points.vecs() })!!.width
+
+    @Test fun evenCellsAreAsWideInEveryWord() {
+        // all tall letters: measured by itself, such a word takes their height for a small letter's
+        val cell = 1.15 * 30
+        for (t in listOf("ill", "all", "hill", "mill", "nine")) {
+            val w = made(t)
+            assertTrue("$t: ${wide(cells(w, t).values) / cell} cells for ${t.length} letters", wide(cells(w, t).values) < (t.length + 0.6) * cell)
+        }
+    }
+
+    @Test fun aBarAcrossTheLettersStaysOverThem() {
+        val w = made("nail"); val b = w.group.box
+        val bar = Fake.line(b.maxX - 50, b.minY + 8, b.maxX + 4, b.minY + 6)
+        val out = cells(DocWord(w.id, w.main + bar, emptyList(), w.metrics), "nail")
+        val word = Box.of(out.getValue(w.main[0].id).points.vecs())!!; val now = Box.of(out.getValue(bar.id).points.vecs())!!
+        assertEquals("its end over the same letter", 4.0, now.maxX - word.maxX, 6.0)
+        assertTrue("as long as the letters under it: ${now.width}", now.width in 40.0..90.0)
+    }
+
+    @Test fun lettersNotFoundForSureAreLeftAlone() {
+        // read as something else entirely: no cells for letters that aren't there
+        val w = made("nine")
+        for ((id, s) in cells(w, "hallelujah")) assertEquals(wide(w.main.filter { it.id == id }), wide(listOf(s)), 0.01)
+    }
 }
