@@ -40,12 +40,10 @@ class HandTest : Drawers() {
         open("practice"); picture("hand-practice"); press("practice words"); idle(400); picture("practice")
         practise(); picture("practice-looked")
         // a letter's end moved by its dot
-        val w = key("letters of minimum") as InkBounds
-        val before = work { samplesNow() }
-        val (x, y) = at(w, 0f, 0f); val at = views().filterIsInstance<InkBounds>().first().let { v -> v.dots()[0] }
-        val i0 = (0..999).first { w.x(it) == at.first && w.y(it) == at.second }
-        val f = finger().down(x + at.first to y + at.second); for (j in 1..4) f.to(x + w.x(i0 + j) to y + w.y(i0 + j)); f.up(); idle(200)
-        assertNotEquals("the end moved", at.first, w.dots()[0].first)
+        val w = key("letters of minimum") as StrokeSlider; val before = work { samplesNow() }; val had0 = w.now.start(1)
+        val (x, y) = at(w, 0f, 0f); val (bx, by) = w.boundary(1)
+        finger().down(x + bx to y + by).to(x + bx + 14 * d to y + by).up(); idle(200)
+        assertNotEquals("the end moved", had0, w.now.start(1)); press("undo the last change to the letters"); assertEquals(had0, w.now.start(1))
         press("keep these letters"); wait("them kept") { work { samplesNow() } > before }; idle(300)
         // three more goes at the same word, so there are averages
         repeat(3) { press("another line to copy"); idle(100); (views().filterIsInstance<Pad>().single()); while (find("minimum") == null && page.activity.window.decorView.let { views().filterIsInstance<android.widget.TextView>().none { v -> v.text == "minimum" } }) { press("another line to copy"); idle(32) }
@@ -56,10 +54,10 @@ class HandTest : Drawers() {
         press(names("letters: m")[0]); wait("its samples") { names("sample 1 of m").isNotEmpty() }; idle(200); picture("hand-letters")
         val had = samples("m"); assertTrue("$had", had >= 4)
         pressIn(names("sample 1 of m")[0]); idle(200); picture("hand-letters-picked")
-        pressIn("the word it came from"); wait("the word") { find("ends of m") != null }; idle(200); reach("ends of m"); picture("hand-letter-word")
-        val e = key("ends of m") as InkBounds; val (ex, ey) = at(e, 0f, 0f); val end = e.dots()[1]
-        finger().down(ex + end.first to ey + end.second).to(ex + end.first - 12 * d to ey + end.second).up(); idle(200)
-        pressIn("keep these ends"); wait("it cut again") { names("sample 1 of m").isNotEmpty() && find("keep these ends") == null }; assertEquals(had, samples("m"))
+        pressIn("the word it came from"); wait("the word") { find("strokes of minimum") != null }; idle(2500); picture("hand-letter-word")
+        val e = reach("strokes of minimum") as StrokeSlider; val (ex, ey) = at(e, 0f, 0f); val (cx, cy) = e.boundary(1)
+        finger().down(ex + cx to ey + cy).to(ex + cx - 12 * d to ey + cy).up(); idle(200)
+        pressIn("keep the letters as they are now"); wait("it cut again") { names("sample 1 of m").isNotEmpty() && find("strokes of minimum") == null }; assertEquals(had, samples("m"))
         // deleted, and put back (each time once the list shows it too: it is made again after the samples have changed, and lets go of what is picked)
         idle(300); pressIn(names("sample 1 of m")[0]); pressIn("delete what is picked"); wait("one fewer") { samples("m") == had - 1 && find("put back what was deleted") != null }; idle(300)
         press("put back what was deleted"); wait("it back") { samples("m") == had && find("put back what was deleted") == null }; idle(300)
@@ -135,7 +133,6 @@ class HandTest : Drawers() {
     }
 
     private fun samplesNow() = page.library.libraryStats().values.sum()
-    private fun InkBounds.dots(): List<Pair<Float, Float>> = handles()
 
     @Test fun lettersFromAPageLeadBackToItAndMendIt() {
         // a page teaches only letters that are sure, so practice comes first
@@ -153,7 +150,7 @@ class HandTest : Drawers() {
         page.openNew("Elsewhere"); wait("another page") { page.document.id != home && page.document.words.isEmpty() }; idle(400)
         open("letters"); wait("the letters") { names("letters: m").isNotEmpty() }; idle(200); press(names("letters: m")[0]); idle(400)
         val mine = work { page.library.templates().filter { it.char == "m" }.mapIndexed { f, v -> page.library.samplesOfVariant(v).indexOfFirst { it.source == home }.let { k -> "sample ${k + 1} of m, form ${f + 1}".takeIf { k >= 0 } } }.filterNotNull().first() }
-        pressIn(names(mine)[0]); pressIn("the word it came from"); wait("the word") { find("ends of m") != null }; idle(200)
+        pressIn(names(mine)[0]); pressIn("the word it came from"); wait("the word") { find("strokes of minimum") != null }; idle(200)
         pressIn("open the page with its word"); wait("its page") { page.document.id == home && words.size == 1 }
     }
 

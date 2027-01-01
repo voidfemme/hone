@@ -1,24 +1,16 @@
 package dev.voidfemme.hone
 
 import dev.voidfemme.hone.core.Aligner
-import dev.voidfemme.hone.core.Form
 import dev.voidfemme.hone.core.Gestures
-import dev.voidfemme.hone.core.LetterMatch
-import dev.voidfemme.hone.core.LetterStatus
-import dev.voidfemme.hone.core.Letters
+import dev.voidfemme.hone.core.Recording
 import dev.voidfemme.hone.core.SampleText
-import dev.voidfemme.hone.core.WordAlignment
-import dev.voidfemme.hone.core.WordInk
-import dev.voidfemme.hone.core.WordLibrary
 import dev.voidfemme.ink.InkStroke
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.random.Random
 
 /**
  * Collecting samples of your handwriting: something to copy, the check of where each letter
- * starts and ends in what you wrote, moving those boundaries, and keeping the result. No
+ * starts and ends in what you wrote, setting that right, and keeping the result. No
  * interface: capture the ink with an InkCanvas (as [HonePage] does) and hand it to [check].
  *
  * Everything here is called on the screen thread, and answers on it.
@@ -28,53 +20,12 @@ class Practice(private val engine: Engine, private val rnd: Random = Random(Syst
     /** What there is to copy. */
     enum class Kind { WORDS, PUNCTUATION, SENTENCES, NUMBERS }
 
-    /** One word of what you wrote: its ink and its letters, whose boundaries can move. */
-    class Word internal constructor(val ink: WordInk, val text: String, private val found: MutableList<LetterMatch>) {
-        /** Each letter with the ink points it covers (start until end). */
-        val letters: List<LetterMatch> get() = found
-        /** Letters of the text not found in the ink. */
-        val missing: List<Char> get() = found.filter { it.status == LetterStatus.MISSING }.map { it.char }
-
-        // distance along the ink, where a pen lift costs nothing: a boundary moves on to the
-        // next stroke as easily as along this one
-        private val arc = DoubleArray(ink.size).also { a ->
-            for (i in 1 until ink.size) a[i] = a[i - 1] + if (ink.strokeStart[i]) 0.0 else ink.points[i].dist(ink.points[i - 1])
-        }
-
-        /** The ink points the boundary before letter [letter] (1 or more) may sit at. */
-        fun range(letter: Int): IntRange {
-            val before = found[letter - 1]
-            val after = found[letter]
-            val lo = before.start + if (before.status == LetterStatus.MISSING) 0 else 1
-            val hi = after.end - if (after.status == LetterStatus.MISSING) 0 else 1
-            // a letter not found at the end of the word starts one past its last point: only real points
-            return maxOf(0, lo)..minOf(hi, ink.size - 1)
-        }
-
-        /**
-         * Moves the boundary before letter [letter] to the ink nearest ([x], [y]), in the
-         * ink's own coordinates. It follows the stroke through loops and crossings instead of
-         * jumping to another pass of the line. False when it has nowhere to go.
-         */
-        fun moveBoundary(letter: Int, x: Double, y: Double): Boolean {
-            if (letter !in 1 until found.size || ink.size == 0) return false
-            val r = range(letter)
-            if (r.first > r.last) return false
-            val cur = found[letter].start.coerceIn(0, ink.size - 1)
-            val i = r.minBy { j -> hypot(ink.points[j].x - x, ink.points[j].y - y) + 0.5 * abs(arc[j] - arc[cur]) }
-            found[letter - 1] = settle(found[letter - 1].copy(end = i))
-            found[letter] = settle(found[letter].copy(start = i))
-            return true
-        }
-
-        /** A letter given ink is found (you checked it by eye); one left with none is missing. */
-        private fun settle(l: LetterMatch): LetterMatch = when {
-            l.end > l.start && l.status == LetterStatus.MISSING -> l.copy(status = LetterStatus.WEAK)
-            l.end <= l.start -> l.copy(status = LetterStatus.MISSING, end = l.start)
-            else -> l
-        }
-
-        internal fun alignment() = WordAlignment(text, found.toList(), emptyList(), 0.0)
+    /** One word of what you wrote, with its strokes shared out among its letters. Both can be changed until it is kept. */
+    class Word internal constructor(val bench: Engine.Bench) {
+        val text: String get() = bench.word.text
+        var recording: Recording = bench.recording
+        /** Letters that weren't found, and haven't been put in their place since. They aren't kept. */
+        var missing: Set<Int> = bench.guessed
     }
 
     /** The words checked so far, in order. */
@@ -120,8 +71,7 @@ class Practice(private val engine: Engine, private val rnd: Random = Random(Syst
         engine.run({
             engine.alignPromptWords(snapshot, text, { gen.get() != g }) { k, n, r ->
                 if (gen.get() != g) return@alignPromptWords
-                checked.add(Word(r.first, r.second.text, r.second.letters.toMutableList()))
-                word(k, n)
+                if (r != null) { checked.add(Word(r)); word(k, n) }
             }
         }, urgent = true, name = "engine.sample_check") { res ->
             if (gen.get() != g) return@run
@@ -144,22 +94,15 @@ class Practice(private val engine: Engine, private val rnd: Random = Random(Syst
      */
     fun accept(done: (Int?) -> Unit) {
         if (checking || checked.isEmpty()) return done(null)
-        val parts = checked.map { it.ink to it.alignment() }
+        val parts = checked.map { Triple(it.bench, it.recording, it.missing) }
         val line = text
         val all = strokes
         engine.run({
             var n = 0
-            for ((ink, a) in parts) {
-                val marks = ink.marks ?: emptyList()
-                val letters = Aligner.samples(ink, a, Form.CURSIVE, "prompt", acceptWeak = true, marks = marks)
-                // whole-word samples are single words of letters (they're for rebuilding words)
-                val oneWord = a.text.isNotEmpty() && a.text.none { it.isWhitespace() || Letters.isSymbol(it) }
-                val word = if (a.missingCount == 0 && oneWord) listOf(WordLibrary.sample(ink, a.text, "prompt", marks)) else emptyList()
-                n += engine.addSamples(letters) + engine.addWordSamples(word)
-            }
+            for ((b, r, missing) in parts) engine.keep(b, r, missing)?.let { n += it.added + if (it.word.id.isNotEmpty()) 1 else 0 }
             // every accepted line is also kept whole, ink with timing and the text, for later
-            val (ink, a) = if (parts.size == 1) parts[0] else Aligner.joinParts(parts, line, parts[0].first.metrics)
-            engine.recordSample(line, all, a, ink)
+            val inks = parts.mapNotNull { (b, r, _) -> val a = engine.lettersOf(b, r); b.ink?.first?.let { i -> a?.let { i to it } } }
+            if (inks.isNotEmpty()) { val (ink, a) = if (inks.size == 1) inks[0] else Aligner.joinParts(inks, line, inks[0].first.metrics); engine.recordSample(line, all, a, ink) }
             n
         }, name = "engine.sample_accept") { res ->
             if (res.isSuccess) clear()

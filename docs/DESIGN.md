@@ -257,7 +257,13 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Compare letter samples by where they disagree (heat map) | hand, letters |
 | List which letters are written alike | hand, letters |
 | Delete, move, merge or restore letter and word samples | hand, letters and words, a sample's own keys |
-| Correct where one letter ends and the next begins in a sample | hand, letters, a sample's own keys |
+| Correct where one letter ends and the next begins in a sample | hand, letters and words, a sample's own keys |
+| Write new examples of a letter or a word by hand, for one that is there or a new one | hand, letters and words |
+| Numbers are learned digit by digit, never as words | hand, letters and words |
+| Words are kept without the punctuation round them | hand, words |
+| Name a letter with two or more characters and it becomes a word | hand, letters |
+| Digits beside each other match in height, line and spacing, and each has its own square on the grid | hand, tidying; page, paper and measures |
+| Give a stroke to several earlier letters, put strokes in another order, or take one out of a sample | hand, letters and words, a sample's own keys |
 | Take a letter sample back to the word it came from, or open that word in its document | hand, letters, a sample's own keys |
 | Rebuild averages of letters and words | hand, letters |
 | Only keep whole-word forms that are in the word list (on or off) | hand, words |

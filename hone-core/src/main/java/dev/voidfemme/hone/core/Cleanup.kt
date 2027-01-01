@@ -23,8 +23,12 @@ data class CleanupSettings(
     val cellWidth: Double = 1.15,
 )
 
-/** Where a word sits after cleanup: its baseline height (at the word) and its x-height. */
-data class WordFrame(val baseline: Double, val xHeight: Double)
+/**
+ * Where a word sits after cleanup: its baseline height (at the word) and its x-height. A number
+ * whose digits each have a square of the grid ([Digits]) also says where its first square begins
+ * ([from]) and its last one ends ([to]): it is set by those, not by where its ink begins.
+ */
+data class WordFrame(val baseline: Double, val xHeight: Double, val from: Double? = null, val to: Double? = null)
 
 /** Your average, which cleanup pulls toward. */
 data class StyleTarget(

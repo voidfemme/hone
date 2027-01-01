@@ -592,7 +592,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** After settings changed (saved, or set by a control): what they touch follows. [final]: the heavy parts too. */
     private fun settingsApplied(fx: Set<Settings.Effect>, final: Boolean) {
         if (final) {
-            if (Settings.Effect.CLEANUP in fx) tuningChanged()
+            // in grid mode the squares follow the room between lines, and digits stand in them
+            if (Settings.Effect.CLEANUP in fx || Settings.Effect.LAYOUT in fx && prefs.gridMode) tuningChanged()
             if (Settings.Effect.PALM in fx) {
                 surface.guarding = prefs.palmGuard
                 surface.palmMm = prefs.palmMm
@@ -4583,7 +4584,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val tuning = prefs.tuning
         background(+1)
         // cleanup is what you're looking at, so it goes ahead of background reading
-        engine.run({ engine.clean(d, tuning, wordLayer.showLetters) }, urgent = true, name = "engine.clean") { res ->
+        engine.run({ engine.clean(d, tuning, wordLayer.showLetters, if (prefs.gridMode) gridCell() else null) }, urgent = true, name = "engine.clean") { res ->
             background(-1)
             // val r = res.getOrNull() ?: return@run say("Cleanup failed: ${res.exceptionOrNull()?.message}")
             val error = res.exceptionOrNull()
