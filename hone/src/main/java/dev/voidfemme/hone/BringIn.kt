@@ -254,13 +254,12 @@ object BringIn {
             File(File(from, "checkpoints"), id).listFiles().orEmpty().forEach { c -> into(c, File(File(File(root, "checkpoints"), to), c.name)) }
         }
         for (part in listOf("images", "pages", "sounds", "fonts")) File(from, part).listFiles().orEmpty().forEach { into(it, File(File(root, part), it.name)) }
-        val tmp = File(root, "brought-in.tsv.tmp")
-        tmp.writeText(before.entries.joinToString("") { (id, c) -> "$id\t${c.was}\t${c.here}\t${c.wrote}\n" }); tmp.renameTo(record(root))
+        dev.voidfemme.hone.core.SafeFile.write(record(root), before.entries.joinToString("") { (id, c) -> "$id\t${c.was}\t${c.here}\t${c.wrote}\n" })
         return Docs(ids, counts[1], counts[2], counts[3], counts[0], unreadable)
     }
 
     private fun beside(d: Doc) = d.copy(meta = d.meta.copy(title = "${d.title()} (from Hone)"))
-    private fun into(f: File, to: File) { if (to.exists()) return; to.parentFile!!.mkdirs(); f.copyTo(to); to.setLastModified(f.lastModified()) }
+    private fun into(f: File, to: File) { if (to.exists()) return; to.parentFile!!.mkdirs(); dev.voidfemme.hone.core.SafeFile.copy(f, to); to.setLastModified(f.lastModified()) }
 
     /** A saved document's text with its own id and its links as they are here. */
     private fun relinked(text: String, id: String, ids: Map<String, String>): String {

@@ -84,7 +84,7 @@ class WordInk(
             val a = anchors[q]; val b = anchors[q + 1]
             val gap = s[min(b, n - 1)] - s[a]
             if (gap > 1.6) {
-                val steps = (gap / 0.6).toInt()
+                val steps = min((gap / 0.6).toInt(), 200)   // ink measured as if it were a speck has no end of them
                 for (t in 1..steps) {
                     val target = s[a] + gap * t / (steps + 1)
                     weak.add((a until min(b, n)).minBy { kotlin.math.abs(s[it] - target) })
@@ -250,6 +250,8 @@ class AlignCache(val ink: WordInk, val library: LetterLibrary?, val params: Alig
     private val libraryVersion = library?.version
     private val pieces = HashMap<Long, Aligner.Piece>()
     private val scores = HashMap<Long, Aligner.LetterScore>()
+    /** What a score not worked out to the end is sure to be more than. */
+    private val atLeast = HashMap<Long, Double>()
 
     fun fits(ink: WordInk, library: LetterLibrary?, params: AlignParams) =
         ink === this.ink && library === this.library && library?.version == libraryVersion && params == this.params
@@ -260,12 +262,29 @@ class AlignCache(val ink: WordInk, val library: LetterLibrary?, val params: Alig
     fun score(c: Char, a: Int, b: Int): Aligner.LetterScore =
         scores.getOrPut((c.code.toLong() shl 42) or pair(a, b)) { Aligner.letterCost(c, piece(a, b), library, params) }
 
+    fun knows(c: Char, a: Int, b: Int): Boolean = scores.containsKey((c.code.toLong() shl 42) or pair(a, b))
+
+    /**
+     * [score], or null when it is more than [bound]: then the shapes are only compared until that
+     * is sure. Of what an alignment asks, nearly all is for stretches that can't be the letter.
+     */
+    fun scoreWithin(c: Char, a: Int, b: Int, bound: Double): Aligner.LetterScore? {
+        val key = (c.code.toLong() shl 42) or pair(a, b)
+        scores[key]?.let { return if (it.cost > bound) null else it }
+        atLeast[key]?.let { if (it >= bound) return null }
+        val s = Aligner.letterCost(c, piece(a, b), library, params, bound)
+        if (s == null) { atLeast[key] = bound; return null }
+        scores[key] = s
+        return if (s.cost > bound) null else s
+    }
+
     /**
      * A cost [score] is sure not to go below, without comparing shapes: the rough
      * priors part. The shape and width terms only ever add to it.
      */
     fun floor(c: Char, a: Int, b: Int): Double {
         scores[(c.code.toLong() shl 42) or pair(a, b)]?.let { return it.cost }
+        atLeast[(c.code.toLong() shl 42) or pair(a, b)]?.let { return it }
         val p = piece(a, b)
         if (p.size < 2 || library == null || library.shapes(c.toString()).isEmpty()) return score(c, a, b).cost
         return 0.35 * Aligner.priorCost(c, p)
@@ -309,6 +328,9 @@ object Aligner {
         return cost
     }
 
+    /** How often [align] guesses at the best alignment before going through them all. */
+    private const val GUESSES = 12
+
     /** What [liftCost] charges for each end of a digit that's partway through a stroke. */
     const val DIGIT_MID_STROKE = 1.0
 
@@ -322,6 +344,8 @@ object Aligner {
         ink: WordInk, text: String, library: LetterLibrary? = null, params: AlignParams = AlignParams(),
         /** Share one across several texts for the same ink (see [AlignCache]). */
         cache: AlignCache? = null,
+        /** False: everything is compared to the end, for the tests to hold the short way against. */
+        short: Boolean = true,
     ): WordAlignment {
         val scores = cache?.takeIf { it.fits(ink, library, params) } ?: AlignCache(ink, library, params)
         val chars = text.withIndex().filter { !it.value.isWhitespace() }
@@ -337,6 +361,49 @@ object Aligner {
         val s = cumulative(ink.norm)
 
         fun lenOf(a: Int, b: Int) = s[min(b, ink.size - 1)] - s[min(a, ink.size - 1)]
+
+        fun missing(j: Int) = if (Letters.isSymbol(chars[j].value)) 0.5 * params.missPenalty else params.missPenalty
+        fun left(m: Int) = params.extraBase + params.extraPenaltyPerXh * lenOf(cuts[m], cuts[m + 1])
+        /** What the letters from j on and the ink from cut m on cost at the very least, and the step that is from: 0 missing, 1 left over, else the cut the letter ends at. */
+        val rest = Array(L + 1) { DoubleArray(M) }
+        val step = Array(L + 1) { IntArray(M) }
+        /** What a whole alignment costs that has been worked out. */
+        var known = inf
+        // From what each letter costs at the least, the cheapest alignment there could be; then what that
+        // one really costs. What is found out on the way makes the next one a better guess. Nothing past
+        // the best of them need be looked at, and that is nearly everything.
+        if (short) for (guess in 0 until GUESSES) {
+            for (m in M - 1 downTo 0) for (j in L downTo 0) {
+                if (j == L && m == M - 1) continue
+                var best = inf; var by = 0
+                if (j < L) { best = rest[j + 1][m] + missing(j); by = 0 }
+                if (m + 1 < M) { val c = rest[j][m + 1] + left(m); if (c < best) { best = c; by = 1 } }
+                if (j < L) {
+                    val ch = chars[j].value; val limit = pathLimit(ch, params); val own = symbolNeedsOwnStrokes(ch)
+                    for (m2 in m + 1 until M) {
+                        if (lenOf(cuts[m], cuts[m2]) > limit) break
+                        if (rest[j + 1][m2] >= best) continue
+                        if (own && !(startsStroke(ink, cuts[m]) && endsStroke(ink, cuts[m2]))) continue
+                        val c = rest[j + 1][m2] + scores.floor(ch, cuts[m], cuts[m2]) + liftCost(ch, ink, cuts[m], cuts[m2])
+                        if (c < best) { best = c; by = m2 + 1 }
+                    }
+                }
+                rest[j][m] = best; step[j][m] = by
+            }
+            if (!(rest[0][0] < inf)) break   // ink with a point that is nowhere (not a number): nothing to guess from
+            var j = 0; var m = 0; var cost = 0.0; var new = false
+            while (j < L || m < M - 1) when (val by = step[j][m]) {
+                0 -> { cost += missing(j); j++ }
+                1 -> { cost += left(m); m++ }
+                else -> {
+                    val ch = chars[j].value
+                    if (!scores.knows(ch, cuts[m], cuts[by - 1])) new = true
+                    cost += scores.score(ch, cuts[m], cuts[by - 1]).cost + liftCost(ch, ink, cuts[m], cuts[by - 1]); j++; m = by - 1
+                }
+            }
+            known = min(known, cost)
+            if (!new) break
+        }
 
         for (m in 0 until M) for (j in 0..L) {
             val here = dp[j][m]
@@ -360,8 +427,13 @@ object Aligner {
                 // boundary glitch, and pushed every letter after it along
                 if (symbolNeedsOwnStrokes(chars[j].value) && !(startsStroke(ink, cuts[m]) && endsStroke(ink, cuts[m2]))) continue
                 // skip the shape comparison when even its cheapest outcome can't win here
-                if (here + scores.floor(chars[j].value, cuts[m], cuts[m2]) >= dp[j + 1][m2]) continue
-                val c = scores.score(chars[j].value, cuts[m], cuts[m2]).cost + liftCost(chars[j].value, ink, cuts[m], cuts[m2])
+                val floor = scores.floor(chars[j].value, cuts[m], cuts[m2])
+                if (here + floor >= dp[j + 1][m2]) continue
+                val lift = liftCost(chars[j].value, ink, cuts[m], cuts[m2])
+                // nor when with the least that the rest can cost it is more than an alignment already known
+                val most = if (!short) inf else (min(dp[j + 1][m2], known - rest[j + 1][m2]) - here - lift).let { it + 1e-9 * (1 + kotlin.math.abs(it) + here) }
+                if (floor > most) continue
+                val c = (scores.scoreWithin(chars[j].value, cuts[m], cuts[m2], most) ?: continue).cost + lift
                 val t = here + c
                 if (t < dp[j + 1][m2]) { dp[j + 1][m2] = t; backKind[j + 1][m2] = 0; backCut[j + 1][m2] = m }
             }
@@ -501,7 +573,11 @@ object Aligner {
         return cost
     }
 
-    fun letterCost(c: Char, seg: Piece, library: LetterLibrary?, params: AlignParams = AlignParams()): LetterScore {
+    fun letterCost(c: Char, seg: Piece, library: LetterLibrary?, params: AlignParams = AlignParams()): LetterScore =
+        letterCost(c, seg, library, params, Double.POSITIVE_INFINITY)!!
+
+    /** [letterCost], or null as soon as it is sure to be more than [bound]. */
+    internal fun letterCost(c: Char, seg: Piece, library: LetterLibrary?, params: AlignParams, bound: Double): LetterScore? {
         // a period or a dot can be a single point; letters can't
         if (seg.size < 2 && !(seg.size == 1 && Letters.isSymbol(c))) return LetterScore(50.0, null, 0.0)
         val w = seg.width
@@ -514,15 +590,19 @@ object Aligner {
             return if (library == null || library.size == 0) LetterScore(cost, null, 0.0)
             else LetterScore(0.35 * cost + params.templateWeight * params.unknownShape, null, 0.0)
         }
-        if (c.isDigit()) return digitCost(cost, seg, variants, params)
+        // the furthest a shape may be with the whole still within the bound
+        val furthest = if (bound == Double.POSITIVE_INFINITY) bound else (bound - 0.35 * cost) / params.templateWeight * (1 + 1e-9) + 1e-12
+        if (furthest < 0.0) return null
+        if (c.isDigit()) return digitCost(cost, seg, variants, params, furthest)
         // closest variant; a comparison stops early once it can't beat the best so far
         val shape = seg.features
         var best = variants[0]
-        var d = Dtw.distance(shape, best.features)
+        var d = Dtw.distance(shape, best.features, abandonAbove = furthest)
         for (k in 1 until variants.size) {
-            val dk = Dtw.distance(shape, variants[k].features, abandonAbove = d)
+            val dk = Dtw.distance(shape, variants[k].features, abandonAbove = min(d, furthest))
             if (dk < d) { d = dk; best = variants[k] }
         }
+        if (d > furthest) return null
         val limit = max(params.goodShapeMin, params.goodShapeSpread * best.spread)
         // Ink much wider or narrower than your own version of the letter is probably more
         // (or less) than one letter. DTW alone forgives this, since it stretches freely.
@@ -537,15 +617,16 @@ object Aligner {
      * digit of several strokes also with its strokes put left to right, so the order you
      * wrote them in doesn't matter.
      */
-    private fun digitCost(cost: Double, seg: Piece, variants: List<Template>, params: AlignParams): LetterScore {
+    private fun digitCost(cost: Double, seg: Piece, variants: List<Template>, params: AlignParams, furthest: Double): LetterScore? {
         val shapes = seg.heightFeatures
         if (shapes.isEmpty()) return LetterScore(50.0, null, 0.0)
         var best = variants[0]
         var d = Double.POSITIVE_INFINITY
         for (v in variants) for (f in shapes) {
-            val dk = Dtw.distance(f, v.heightFeatures, abandonAbove = d)
+            val dk = Dtw.distance(f, v.heightFeatures, abandonAbove = min(d, furthest))
             if (dk < d) { d = dk; best = v }
         }
+        if (d > furthest) return null
         val limit = max(params.goodShapeMin, params.goodShapeSpread * best.spread)
         val tw = best.heightWidth
         val w = seg.heightWidth

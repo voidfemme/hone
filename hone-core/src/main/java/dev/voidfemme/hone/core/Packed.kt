@@ -41,15 +41,9 @@ object Packed {
         return out.toByteArray()
     }
 
-    private fun replace(f: File, data: ByteArray) {
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeBytes(data)
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
-    }
-
     fun write(f: File, text: String, compress: Boolean) {
         val b = text.toByteArray(Charsets.UTF_8)
-        replace(f, if (compress) gzip(b) else b)
+        SafeFile.write(f, if (compress) gzip(b) else b)
     }
 
     /**
@@ -62,7 +56,7 @@ object Packed {
         val data = if (compress) gzip(plain) else plain
         if (compress && !GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() }.contentEquals(plain)) return false
         val stamp = f.lastModified()
-        replace(f, data)
+        SafeFile.write(f, data)
         f.setLastModified(stamp)
         return true
     }

@@ -67,7 +67,7 @@ class Shelf(private val dir: File, private val pages: Pages) {
         }
     }
     private fun save() = write(book, Json.write(mapOf("settings" to settings, "age" to age, "pages" to entries.values.map { mapOf("id" to it.id, "path" to it.path, "stamp" to it.stamp.toString(), "hash" to it.hash, "age" to it.age, "left" to it.left, "ink" to it.ink) })))
-    private fun write(f: File, s: String) { val t = File(f.path + ".new"); t.writeText(s); if (!t.renameTo(f)) { f.writeText(s); t.delete() } }
+    private fun write(f: File, s: String) = dev.voidfemme.hone.core.SafeFile.write(f, s)
 
     @Synchronized fun settings(new: Map<String, String>) {
         if (new == settings) return

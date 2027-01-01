@@ -52,7 +52,7 @@ class Link(dir: File, val shelf: Shelf, private val device: () -> String, privat
     /** Your word on [asking]: that the digits are the same, or not. */
     fun say(yes: Boolean) = synchronized(lock) { asking?.yes = yes; lock.notifyAll() }
     fun forget(c: Computer) { synchronized(lock) { computers = computers - c; save() }; changed() }
-    private fun save() { val t = File(book.path + ".new"); t.writeText(Json.write(computers.map { mapOf("name" to it.name, "since" to it.since.toString(), "token" to it.token) })); if (!t.renameTo(book)) { book.writeText(t.readText()); t.delete() } }
+    private fun save() = dev.voidfemme.hone.core.SafeFile.write(book, Json.write(computers.map { mapOf("name" to it.name, "since" to it.since.toString(), "token" to it.token) }))
 
     private fun no(why: String, code: Int = 403) = Answer.json(mapOf("error" to why), code)
 

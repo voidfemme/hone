@@ -59,7 +59,8 @@ class FrontBufferInkCanvas(context: Context) : InkCanvas {
             override fun onRedrawRequested(canvas: Canvas, width: Int, height: Int) {
                 canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
                 for (s in committed) whole.stroke(canvas, s)
-                whole.points(canvas, live, color, strokeWidth)
+                // a copy: this is the render thread, and the pen's thread empties [live] when it lifts
+                whole.points(canvas, java.util.ArrayList(live), color, strokeWidth)
             }
 
             @WorkerThread

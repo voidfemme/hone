@@ -4575,6 +4575,10 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     // cleanup and reading (background)
     // ======================================================================
 
+    private val toldLeft = HashSet<Long>()
+    /** A damaged file, and what was done about it, said once. */
+    private fun storeNews() { while (true) host.failed(engine.store.news.poll() ?: break) }
+
     private fun requestClean() {
         if (loading != null) return
         val d = doc
@@ -4585,7 +4589,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         // cleanup is what you're looking at, so it goes ahead of background reading
         engine.run({ engine.clean(d, tuning, wordLayer.showLetters) }, urgent = true, name = "engine.clean") { res ->
             background(-1)
-            // val r = res.getOrNull() ?: return@run say("Cleanup failed: ${res.exceptionOrNull()?.message}")
+            storeNews()
             val error = res.exceptionOrNull()
             if (error != null) {
                 android.util.Log.e("HONE_CLEANUP", "Cleanup failed", error)
@@ -4593,6 +4597,9 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             }
             val r = res.getOrThrow()
             if (gen != cleanGen) return@run
+            // said once: the same word goes wrong again at every cleanup
+            val new = r.leftAlone - toldLeft
+            if (new.isNotEmpty()) { toldLeft += new; host.failed("${if (new.size == 1) "1 word" else "${new.size} words"} couldn't be tidied and stayed as written.") }
             cleaned = r
             cleanedFor = d
             recent.remove(d.id); recent[d.id] = d to r
@@ -4632,6 +4639,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     private fun onRead(res: Result<Engine.ReadResult>, read: Doc) {
+        storeNews()
         val r = res.getOrNull() ?: return host.failed("Reading failed: ${res.exceptionOrNull()?.message}")
         if (read.id != doc.id || loading != null) return
         if (engine.mlKit && engine.modelStatus.values.none { it == "ready" }) {
@@ -4655,7 +4663,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         if (prefs.linesAsWritten) doc = WrittenLines.signs(doc, r.texts.keys + r.splits.values.mapNotNull { it.firstOrNull()?.id }, writtenXh())
         // nothing new to read is nothing to say
         if (r.read + r.unsure + r.learned + r.splits.size > 0) say("Read ${r.read} word(s)" + (if (r.unsure > 0) ", ${r.unsure} unsure (marked ?)" else "") + ", ${r.handsOff} left alone, learned ${r.learned} sample(s)" +
-            (if (r.splits.isNotEmpty()) ", split ${r.splits.size} joined word(s)" else ""))
+            (if (r.splits.isNotEmpty()) ", split ${r.splits.size} joined word(s)" else "") + (if (r.failed > 0) ", ${r.failed} went wrong and will be read again" else ""))
         refreshLibrary()
         changed()
         display()
@@ -6311,7 +6319,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     fun rename(id: String, title: String, done: () -> Unit) {
         if (id == doc.id) { if (loading == null) { setDetails(title, doc.meta.notes); save() }; return done() }
         DocIo.run({ DocIo.load(engine.store, id) }) { r ->
-            r.getOrNull()?.let { d -> DocIo.save(engine.store, d.copy(meta = d.meta.copy(title = title.trim().ifEmpty { null }))) { e -> host.failed("Couldn't save: ${e.message}") } } ?: host.failed("Couldn't open that page: ${r.exceptionOrNull()?.message}")
+            r.getOrNull()?.let { d -> DocIo.save(engine.store, d.copy(meta = d.meta.copy(title = title.trim().ifEmpty { null }))) { e -> host.failed("Couldn't save yet: ${e.message}. It is kept and tried again.") } } ?: host.failed("Couldn't open that page: ${r.exceptionOrNull()?.message}")
             gathering.again(doc); done()
         }
     }
@@ -6611,7 +6619,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val d = doc
         if (d.id.isEmpty() || loading != null || d.id == unreadable) return
         prefs.lastPage = d.id
-        DocIo.save(engine.store, d) { e -> host.failed("Couldn't save: ${e.message}") }
+        DocIo.save(engine.store, d) { e -> host.failed("Couldn't save yet: ${e.message}. It is kept and tried again.") }
     }
 
     // ---------- a wiki on a computer (Wiki.kt) ----------
@@ -6813,10 +6821,11 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         resetForDoc()
         val cause = Perf.lastInput
         DocIo.run({
-            Perf.span("load_doc", cause) { span -> DocIo.load(engine.store, id).also { span?.put("words", it.words.size) } }
+            Perf.span("load_doc", cause) { span -> DocIo.open(engine.store, id).also { span?.put("words", it.words.size) } }
         }) { res ->
             if (loading != id || activity.isFinishing) return@run   // another document asked for meanwhile
             loading = null
+            storeNews()
             val d = res.getOrNull()
             if (d == null) {
                 unreadable = id

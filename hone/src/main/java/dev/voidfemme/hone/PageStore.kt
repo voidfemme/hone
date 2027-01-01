@@ -20,7 +20,10 @@ import dev.voidfemme.hone.core.Wrap
 import dev.voidfemme.hone.core.StyleHistory
 import dev.voidfemme.hone.core.WordLibrary
 import dev.voidfemme.hone.core.InkCodec
+import dev.voidfemme.hone.core.Packed
 import dev.voidfemme.hone.core.Reading
+import dev.voidfemme.hone.core.SafeFile
+import dev.voidfemme.hone.core.inked
 import dev.voidfemme.ink.InkJson
 import dev.voidfemme.ink.InkStroke
 import org.json.JSONArray
@@ -82,6 +85,41 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
     private val vocabFile = File(root, "vocab.tsv")
     /** What the recognizer read and what you corrected it to, counted (see Misreads). */
     private val misreadsFile = File(root, "misreads.tsv")
+
+    init { for (d in listOf(root, docsDir, pagesDir)) SafeFile.sweep(d) }
+
+    /** What went wrong with a file and what was done about it, for the page to say once. */
+    val news = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
+    private fun sparesDir() = File(base, "spare")
+    /**
+     * What [read] makes of [f], or null where there is none yet. A file that can't be read is put
+     * aside (never written over) and the copy from a day or so before is used, or null again:
+     * one bad file must not stop every page from being read and tidied.
+     */
+    private fun <T : Any> learned(f: File, what: String, read: (File) -> T): T? {
+        if (!f.isFile) return null
+        fun whole(x: File): T? = try { if (x.length() == 0L) null else read(x) } catch (e: Exception) { if (!damage(e)) throw e; android.util.Log.e("HONE_STORE", "${x.name} can't be read", e); null }
+        whole(f)?.let { return it }
+        val aside = File(File(base, "damaged").apply { mkdirs() }, "${f.name}.${System.currentTimeMillis()}")
+        if (!f.renameTo(aside)) SafeFile.copy(f, aside)
+        val spare = File(sparesDir(), f.name)
+        val then = if (spare.isFile) whole(spare) else null
+        if (then != null) SafeFile.copy(spare, f)
+        news.add(if (then != null) "The file of $what was damaged, so the copy from ${day(spare.lastModified())} is used." else "The file of $what was damaged, so it starts again. The damaged file is kept.")
+        return then
+    }
+    private fun day(at: Long) = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at))
+    /** Whether [e] says that the file itself is broken, rather than that it couldn't be got at now. */
+    private fun damage(e: Throwable) = e is org.json.JSONException || e is java.util.zip.ZipException || e is java.io.EOFException || e is RuntimeException
+
+    /** Writes [f], one of the files of what Hone has learned. As it was is kept too, once a day. */
+    private fun keep(f: File, text: String, packed: Boolean = false) {
+        val spare = File(sparesDir(), f.name)
+        if (f.length() > 0 && System.currentTimeMillis() - spare.lastModified() > 20 * 3_600_000L) runCatching { SafeFile.copy(f, spare) }
+        val t = text.ifEmpty { "\n" }   // nothing in it is not the same as a file cut off at the start
+        if (packed) Packed.write(f, t, compress()) else SafeFile.write(f, t)
+    }
     /** Return marks you drew as samples, as shapes (see Gestures.shape), one per line. */
     private val returnsFile = File(root, "returns.tsv")
     /** The last laid-out document of each page, from an early version. Safe to delete. */
@@ -130,22 +168,22 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
             .put("created", page.created)
             .put("ink", JSONObject(InkJson.encode(page.strokes)))
             .put("words", words)
-        atomicWrite(File(pagesDir, "${page.id}.json"), root.toString())
+        SafeFile.write(File(pagesDir, "${page.id}.json"), root.toString())
     }
 
     fun delete(id: String) { File(pagesDir, "$id.json").delete(); File(docCacheDir, "$id.json").delete() }
 
-    fun loadLibrary(): LetterLibrary = (if (libraryFile.isFile) LetterLibrary.fromTsv(libraryFile.readText()) else LetterLibrary()).also { lib ->
-        if (lookAlikesFile.isFile) lib.loadLookAlikes(lookAlikesFile.readText())
+    fun loadLibrary(): LetterLibrary = (learned(libraryFile, "your letters") { LetterLibrary.fromTsv(it.readText()) } ?: LetterLibrary()).also { lib ->
+        learned(lookAlikesFile, "letters you write alike") { lib.loadLookAlikes(it.readText()) }
     }
     fun saveLibrary(lib: LetterLibrary) {
-        atomicWrite(libraryFile, lib.toTsv())
+        keep(libraryFile, lib.toTsv())
         // letters you write the same way (kept apart, so older builds just don't see them)
-        if (lib.lookAlikePairs().isNotEmpty() || lookAlikesFile.isFile) atomicWrite(lookAlikesFile, lib.lookAlikesTsv())
+        if (lib.lookAlikePairs().isNotEmpty() || lookAlikesFile.isFile) keep(lookAlikesFile, lib.lookAlikesTsv())
     }
 
-    fun loadWords(): WordLibrary = if (wordsFile.isFile) WordLibrary.fromTsv(dev.voidfemme.hone.core.Packed.read(wordsFile)) else WordLibrary()
-    fun saveWords(w: WordLibrary) = dev.voidfemme.hone.core.Packed.write(wordsFile, w.toTsv(), compress())
+    fun loadWords(): WordLibrary = learned(wordsFile, "your words") { WordLibrary.fromTsv(Packed.read(it)) } ?: WordLibrary()
+    fun saveWords(w: WordLibrary) = keep(wordsFile, w.toTsv(), packed = true)
 
     /** Adds one line to another file of the corpus folder (files/corpus/[name]). */
     fun appendCorpusFile(name: String, line: String) {
@@ -163,32 +201,25 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
     }
 
     /** Your vocabulary (words and word pairs you write), or null before there is one. */
-    fun loadVocabulary(): Vocabulary? = if (vocabFile.isFile) Vocabulary.fromTsv(vocabFile.readText()) else null
-    fun saveVocabulary(v: Vocabulary) = atomicWrite(vocabFile, v.toTsv())
+    fun loadVocabulary(): Vocabulary? = learned(vocabFile, "your vocabulary") { Vocabulary.fromTsv(it.readText()) }
+    fun saveVocabulary(v: Vocabulary) = keep(vocabFile, v.toTsv())
 
     /** Your misreads (see [dev.voidfemme.hone.core.Misreads]), or null before there are any. */
-    fun loadMisreads(): dev.voidfemme.hone.core.Misreads? = if (misreadsFile.isFile) dev.voidfemme.hone.core.Misreads.fromTsv(misreadsFile.readText()) else null
-    fun saveMisreads(m: dev.voidfemme.hone.core.Misreads) = atomicWrite(misreadsFile, m.toTsv())
+    fun loadMisreads(): dev.voidfemme.hone.core.Misreads? = learned(misreadsFile, "your corrections") { dev.voidfemme.hone.core.Misreads.fromTsv(it.readText()) }
+    fun saveMisreads(m: dev.voidfemme.hone.core.Misreads) = keep(misreadsFile, m.toTsv())
 
     fun loadReturns(): List<List<dev.voidfemme.hone.core.Vec>> = if (!returnsFile.isFile) emptyList() else
         returnsFile.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { line ->
             line.split(';').mapNotNull { p -> p.split(',').takeIf { it.size == 2 }?.let { (x, y) -> x.toDoubleOrNull()?.let { a -> y.toDoubleOrNull()?.let { b -> dev.voidfemme.hone.core.Vec(a, b) } } } }
         }.filter { it.size >= 4 }
 
-    fun saveReturns(shapes: List<List<dev.voidfemme.hone.core.Vec>>) = atomicWrite(returnsFile, buildString {
+    fun saveReturns(shapes: List<List<dev.voidfemme.hone.core.Vec>>) = SafeFile.write(returnsFile, buildString {
         appendLine("# return marks: x,y;x,y;... (box from 0 to 1)")
         for (s in shapes) { LetterLibrary.appendPath(this, s); append('\n') }
     })
 
-    fun loadHistory(): StyleHistory = if (historyFile.isFile) StyleHistory.fromTsv(historyFile.readText()) else StyleHistory()
-    fun saveHistory(h: StyleHistory) = atomicWrite(historyFile, h.toTsv())
-
-    /** Write to a temp file then rename, so a crash mid-save never leaves half a page. */
-    private fun atomicWrite(f: File, text: String) {
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
-    }
+    fun loadHistory(): StyleHistory = learned(historyFile, "your style") { StyleHistory.fromTsv(it.readText()) } ?: StyleHistory()
+    fun saveHistory(h: StyleHistory) = keep(historyFile, h.toTsv())
 
     // ---------------- documents ----------------
 
@@ -206,11 +237,25 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
         return loadDocFile(f)
     }
 
+    /**
+     * [id]'s document, and where its file is damaged the newest checkpoint of it that isn't:
+     * the damaged file is kept in files/damaged, and what happened is in [news].
+     */
+    fun loadOrRescue(id: String): Doc = try { loadDoc(id) } catch (e: Exception) {
+        if (!damage(e)) throw e
+        val good = checkpoints(id).firstNotNullOfOrNull { c -> runCatching { loadCheckpoint(c, id) }.getOrNull()?.let { c to it } } ?: throw e
+        val f = File(docsDir, "$id.json")
+        SafeFile.copy(f, File(File(base, "damaged").apply { mkdirs() }, "$id.${System.currentTimeMillis()}.json"))
+        saveDoc(good.second)
+        android.util.Log.e("HONE_STORE", "$id can't be read", e)
+        news.add("This page's file was damaged, so this is its copy from ${day(good.first.at)}. The damaged file is kept.")
+        good.second
+    }
+
     /** The document saved in [f], wherever that is. */
     fun readDoc(f: File): Doc = loadDocFile(f)
 
-    private fun loadDocFile(f: File): Doc {
-        val id = f.name.removeSuffix(".json")
+    private fun loadDocFile(f: File, id: String = f.name.removeSuffix(".json")): Doc {
         val root = Perf.part("read") { JSONObject(dev.voidfemme.hone.core.Packed.read(f)) }
         val paras = root.getJSONArray("paragraphs")
         val boxes = root.optJSONArray("boxes") ?: JSONArray()
@@ -485,7 +530,7 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
 
     private val placesFile = File(root, "map.tsv")
     fun loadPlaces(): Map<String, dev.voidfemme.hone.core.MapPlaces.Cell> = if (placesFile.isFile) dev.voidfemme.hone.core.MapPlaces.decode(placesFile.readText()) else emptyMap()
-    fun savePlaces(at: Map<String, dev.voidfemme.hone.core.MapPlaces.Cell>) = atomicWrite(placesFile, dev.voidfemme.hone.core.MapPlaces.encode(at))
+    fun savePlaces(at: Map<String, dev.voidfemme.hone.core.MapPlaces.Cell>) = SafeFile.write(placesFile, dev.voidfemme.hone.core.MapPlaces.encode(at))
 
     // ---------------- pictures ----------------
 
@@ -498,9 +543,7 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
     fun addImage(input: java.io.InputStream, ext: String): String {
         imagesDir.mkdirs()
         val name = java.util.UUID.randomUUID().toString().take(12) + "." + ext
-        val tmp = File(imagesDir, "$name.part")
-        tmp.outputStream().use { input.copyTo(it) }
-        tmp.renameTo(File(imagesDir, name))
+        SafeFile.copy(input, File(imagesDir, name))
         return name
     }
 
@@ -529,18 +572,14 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
         val at = System.currentTimeMillis()
         val tag = note.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(30)
         val f = File(dir, if (tag.isEmpty()) "$at.json" else "${at}_$tag.json")
-        src.copyTo(f, overwrite = true)
+        SafeFile.copy(src, f)
         checkpoints(docId).drop(keep).forEach { it.file.delete() }
         thinCheckpoints(docId)
         return Checkpoint(docId, at, f, note)
     }
 
     /** A checkpoint opened as a document (with [asId] as its id). */
-    fun loadCheckpoint(c: Checkpoint, asId: String): Doc {
-        val tmp = File(docsDir, ".checkpoint-$asId.json")
-        c.file.copyTo(tmp, overwrite = true)
-        return try { loadDocFile(tmp).copy(id = asId) } finally { tmp.delete() }
-    }
+    fun loadCheckpoint(c: Checkpoint, asId: String): Doc = loadDocFile(c.file, asId)
 
     /** Documents and checkpoints not yet in the form the compress-files setting asks for. */
     fun unpackedFiles(): List<File> {
@@ -585,8 +624,8 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
     private fun fin(d: Double) = if (d.isFinite()) d else 0.0
     /** Ink as saved: packed (a string), or spelled out (an object, from files before the packed format). */
     private fun strokes(o: Any?): List<InkStroke> = when (o) {
-        is String -> InkCodec.decode(o)
-        is JSONObject -> InkJson.decode(o.toString())
+        is String -> InkCodec.decode(o).inked()
+        is JSONObject -> InkJson.decode(o.toString()).inked()
         else -> emptyList()
     }.let { thinFont(it) }
 

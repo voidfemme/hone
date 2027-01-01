@@ -130,30 +130,51 @@ object ElasticMsm {
         return sqrt(dx * dx + dy * dy + ex * ex + ey * ey)
     }
 
-    /** Cost of moving x (row ix of ax) next to neighbours y and z: [Params.C], plus the nearer distance unless it lies between them. */
-    private fun cost(ax: FloatArray, ix: Int, ay: FloatArray, iy: Int, az: FloatArray, iz: Int): Float {
+    /** Cost of moving a point that is [dxy] and [dxz] from its two neighbours, which are [dyz] apart: [Params.C], plus the nearer distance unless it lies between them. */
+    private fun cost(dxy: Float, dxz: Float, dyz: Float): Float {
         val c = Params.C.toFloat()
-        val dyz = pd(ay, iy, az, iz); val dxy = pd(ax, ix, ay, iy); val dxz = pd(ax, ix, az, iz)
         return if (dxy + dxz <= dyz * 1.0000001f) c else c + min(dxy, dxz)
     }
+
+    /** What [distance] works in, for each thread: two rows of costs, two of how far apart the points are, and each word's own steps. */
+    private val rows = object : ThreadLocal<Array<FloatArray>>() { override fun initialValue() = Array(5) { FloatArray(Params.POINTS) } }
 
     /** MSM distance per point pair (median about 0.14 for the same word, 0.32 for different ones, on your data). Returns [abandonAbove] when it can't come in under. */
     fun distance(a: FloatArray, b: FloatArray, abandonAbove: Double = Double.POSITIVE_INFINITY): Double {
         val n = a.size / W; val m = b.size / W
         val bound = abandonAbove * (n + m)
-        var prev = FloatArray(m); var cur = FloatArray(m)
-        prev[0] = pd(a, 0, b, 0)
-        for (j in 1 until m) prev[j] = prev[j - 1] + cost(b, j, a, 0, b, j - 1)
+        val r = rows.get()!!.let { if (it[0].size >= m) it else Array(5) { FloatArray(m) } }
+        var prev = r[0]; var cur = r[1]
+        // how far each point of a is from every one of b: the row before and this one. Every cost is made of these and the words' own steps
+        var was = r[2]; var now = r[3]
+        val step = r[4]
+        for (j in 1 until m) step[j] = pd(b, j, b, j - 1)
+        for (j in 0 until m) was[j] = pd(a, 0, b, j)
+        prev[0] = was[0]
+        for (j in 1 until m) prev[j] = prev[j - 1] + cost(was[j], step[j], was[j - 1])
         for (i in 1 until n) {
-            cur[0] = prev[0] + cost(a, i, a, i - 1, b, 0)
-            var rowMin = cur[0]
+            val own = pd(a, i, a, i - 1)
+            val d = pd(a, i, b, 0)
+            now[0] = d
+            var left = prev[0] + cost(own, d, was[0])
+            cur[0] = left
+            var rowMin = left
+            // what doesn't depend on the cell before goes first, in a loop of its own: the processor does several at once
+            val ax = a[i * W]; val ay = a[i * W + 1]; val au = a[i * W + 2]; val av = a[i * W + 3]
             for (j in 1 until m) {
-                val v = min(prev[j - 1] + pd(a, i, b, j), min(prev[j] + cost(a, i, a, i - 1, b, j), cur[j - 1] + cost(b, j, a, i, b, j - 1)))
-                cur[j] = v
-                if (v < rowMin) rowMin = v
+                val o = j * W
+                val dx = ax - b[o]; val dy = ay - b[o + 1]; val ex = au - b[o + 2]; val ey = av - b[o + 3]
+                now[j] = sqrt(dx * dx + dy * dy + ex * ex + ey * ey)
+            }
+            for (j in 1 until m) { val e = now[j]; cur[j] = min(prev[j - 1] + e, prev[j] + cost(own, e, was[j])) }
+            for (j in 1 until m) {
+                left = min(cur[j], left + cost(now[j], step[j], now[j - 1]))
+                cur[j] = left
+                rowMin = min(rowMin, left)
             }
             if (rowMin > bound) return abandonAbove
-            val t = prev; prev = cur; cur = t
+            var t = prev; prev = cur; cur = t
+            t = was; was = now; now = t
         }
         return prev[m - 1].toDouble() / (n + m)
     }

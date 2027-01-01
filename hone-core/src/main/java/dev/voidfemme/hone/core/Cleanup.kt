@@ -39,7 +39,7 @@ object Cleanup {
 
     /** Your average as measured on this page. Null when there's no measurable writing. */
     fun target(layout: PageLayout): StyleTarget? {
-        val lines = layout.lines.filter { it.metrics.confident }
+        val lines = layout.lines.filter { it.metrics.confident && it.metrics.xHeight > 0 }
         if (lines.isEmpty()) return null
         val words = lines.flatMap { it.words }
         val xh = median(lines.map { it.metrics.xHeight })
