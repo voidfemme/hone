@@ -311,6 +311,8 @@ Tidying bent some words out of shape, most of all short ones with a tail ("left"
 - The line a word stands on is found from the bottoms of its letters. With one or two feet and a tail, the tail's end was taken for a foot, so the line came out as steep as a cliff and the letters four times too tall. Tidying then straightened a word that was straight.
 - No line steeper than `Metrics.STEEPEST` is believed: the one that most feet stand on is looked for instead. A word that still doesn't agree with the words beside it is tidied by theirs, and none is made more than 1.35 times larger or smaller.
 - Pages written before are measured again when they are opened. The ink itself was never changed.
+- In grid mode ("letters in even cells") each word measured its own cell. One of mostly tall letters ("all", "still") took their height for a small letter's, and its joins were pulled up to three times too long. Every word of a page now has the same cell.
+- There, a bar across a word's letters goes along with the letters under it, and a letter with no ink of its own gets no empty cell. A word whose letters weren't found for sure, or not from left to right, keeps its shape.
 - Your usual shape of a word is worked out from samples at one size, each counting the same. One kept at the wrong size used to widen it.
 
 Tested in core `StretchTest` and by pen in `StretchPageTest`.
