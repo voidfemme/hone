@@ -7,27 +7,40 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import dev.voidfemme.hone.core.Synth
 import dev.voidfemme.hone.core.Vec
+import dev.voidfemme.hone.core.Winding
 
 /**
- * The device's typefaces as pen paths: each outline walked round, a small letter's height 1.
+ * The device's typefaces, and your own ([Fonts]), as pen paths: each outline walked round, a small letter's height 1.
  * Outlines are sampled finely and then simplified, so corners stay corners without a long
  * page carrying a point every pixel.
  */
 object FontGlyphs {
-    private val sources = HashMap<String, Face>()
+    private val sources = HashMap<String, Pair<Typeface?, Face>>()
 
-    @Synchronized fun source(name: String): Face = sources.getOrPut(name) {
-        Face(Typeface.create(when (name) { "sans" -> "sans-serif"; "mono" -> "monospace"; "cursive" -> "cursive"; else -> "serif" }, Typeface.NORMAL))
+    fun source(name: String): Face {
+        // asked for before the lock here is taken: Fonts has one of its own. Another font than last time, or none now, is another face
+        val yours = if (Fonts.isId(name)) Fonts.typeface(name) else null
+        return synchronized(this) {
+            sources[name]?.takeIf { it.first === yours }?.second ?: (if (yours != null) Face(yours, whole = true) else Face(device(name))).also { sources[name] = yours to it }
+        }
     }
 
-    class Face(face: Typeface) : Synth.GlyphSource {
+    private fun device(name: String) = Typeface.create(when (name) { "sans" -> "sans-serif"; "mono" -> "monospace"; "cursive" -> "cursive"; else -> if (Fonts.isId(name)) "sans-serif" else "serif" }, Typeface.NORMAL)
+
+    /** [whole]: words are shaped as one, as the font's maker meant, and where its outlines lie over each other they are joined: a word filled even-odd, as in a PDF, would have holes there. Each runs the way the page needs ([Winding]). */
+    class Face(face: Typeface, private val whole: Boolean = false) : Synth.GlyphSource {
         private val paint = Paint().apply { typeface = face; textSize = 100f; isAntiAlias = true; isLinearText = true; isSubpixelText = true }
         private val xh: Float = Path().let { p -> paint.getTextPath("x", 0, 1, 0f, 0f, p); RectF().also { p.computeBounds(it, true) }.height().coerceAtLeast(1f) }
         private val cache = HashMap<Char, List<List<Vec>>>()
 
         @Synchronized private fun contours(c: Char): List<List<Vec>> = cache.getOrPut(c) {
+            trace(c.toString())
+        }
+
+        private fun trace(text: String): List<List<Vec>> {
             val path = Path()
-            paint.getTextPath(c.toString(), 0, 1, 0f, 0f, path)
+            paint.getTextPath(text, 0, text.length, 0f, 0f, path)
+            val joined = whole && Path().let { j -> j.op(path, Path(), Path.Op.UNION).also { if (it) path.set(j) } }
             val paths = ArrayList<List<Vec>>()
             val pm = PathMeasure(path, false)
             val pos = FloatArray(2)
@@ -38,7 +51,7 @@ object FontGlyphs {
                 val pts = (0..n).map { i -> pm.getPosTan(len * i / n, pos, null); Vec((pos[0] / xh).toDouble(), (pos[1] / xh).toDouble()) }
                 paths.add(simplify(pts, 0.006))
             } while (pm.nextContour())
-            paths
+            return if (!whole) paths else if (joined) Winding.set(paths) else Winding.together(paths)
         }
 
         /** How far into [text] character [index] starts, in x-heights. */
@@ -52,6 +65,10 @@ object FontGlyphs {
         }
 
         override fun word(token: String): Synth.Glyph? {
+            if (whole) {
+                if (token.any { it.isSurrogate() }) return null
+                return synchronized(this) { trace(token) }.takeIf { it.isNotEmpty() }?.let { Synth.Glyph(it, advance(token, token.length)) }
+            }
             val paths = ArrayList<List<Vec>>()
             var i = 0
             while (i < token.length) {

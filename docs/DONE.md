@@ -61,6 +61,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Add a word to the word list, or remove one | the blade, word | `TextTest.whatAWordSays` |
 | Keep a drawing of yours as an emoji, so it is read and typed as one (asked for on 30 December) | the blade, word: type the emoji, then **keep as emoji** | `EmojiPageTest` |
 | Choose how typed words are set: your own hand, serif, sans, mono, cursive | text, typed words; the blade, word | `TextTest.howTypedWordsAreSet` |
+| Fonts of your own, from a .ttf, an .otf or the .zip one came in (asked for on 1 January): for typed words and for Hone's own, in backups too; taken out again, words set in them stay as they are | **add a font** in text, typed words, or in settings, theme, your fonts | `FontsTest`, core `FontFileTest` |
 | Typed letters that vary each time, and the weight of typed words | text, typed words | `TextTest.howTypedWordsAreSet` |
 | In your own hand, a capital with fewer than three examples is drawn in lowercase | happens by itself | `CapitalsTest.aCapitalYouHaveHardlyWrittenIsDrawnInLowercase` |
 | Lines stay as written (not in the list: asked for on 29 December): a dot, dash, number or box starts a line, three short lines under one another stay lines, a drawn ↵ starts a paragraph; on or off | the pen; text, list, **lines stay as written** | `WrittenLinesTest` |

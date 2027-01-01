@@ -271,6 +271,7 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 |---|---|
 | Day or night colours | settings, quick: day, night |
 | Theme: every colour, paper texture, grain, line weight, typeface and lowercase words | settings, quick: theme |
+| Fonts of your own: add them, take them out | settings, theme: your fonts; adding also in text, typed words |
 | Words glide into place when the page changes (on or off) | settings, fit to you |
 | Palm rejection, and how large a touch counts as a palm | settings, quick: palm |
 | Choose how ink is rendered | settings, machine |

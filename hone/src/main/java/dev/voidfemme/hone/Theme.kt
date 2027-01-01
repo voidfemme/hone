@@ -39,7 +39,7 @@ data class Theme(
     val link: Int = 0xff1e4fa3.toInt(),
     /** The weight of structural lines (frames, rules), dp. Heavy lines are twice this. */
     val rule: Double = 1.0,
-    /** The interface's typeface: "jost" (geometric, bundled) or "system". */
+    /** The interface's typeface: "jost" (geometric, bundled), "system", or the id of a font of yours ([Fonts]). */
     val font: String = "system",
     /** Labels in lowercase (kleinschreibung). */
     val lowercase: Boolean = false,
@@ -74,6 +74,9 @@ data class Theme(
     /** A ring round colour [c]: the words' colour, or the page's when that would be lost against it. */
     fun ringFor(c: Int): Int = HexColor.withAlpha(if (contrast(text, c) >= SEEN || contrast(text, c) >= contrast(page, c)) text else page, 0xff)
 
+    /** In the font of yours the interface is set in now, if it is in one: another theme's colours don't take it off. */
+    fun inYourFont(): Theme = if (Fonts.has(Ui.theme.font)) copy(font = Ui.theme.font) else this
+
     /** The colours by their keys. */
     fun colors(): List<Pair<String, Int>> = listOf(
         "page" to page, "ink" to ink, "doodle" to doodleInk, "chrome" to chrome, "surface" to surface,
@@ -106,7 +109,7 @@ data class Theme(
         header = listOf(
             "Hone theme. Colours are #RRGGBBAA (alpha last) or #RRGGBB.",
             "paper = texture strength 0..1, grain = 0.5 (fine) .. 3 (coarse), radius = corner rounding in dp.",
-            "rule = line weight in dp, font = jost or system, lowercase = yes or no.",
+            "rule = line weight in dp, font = jost, system or one you added to Hone, lowercase = yes or no.",
         ),
     )
 
@@ -281,14 +284,14 @@ data class Theme(
             c["grain"]?.toDoubleOrNull()?.let { t = t.copy(grain = it.coerceIn(0.5, 3.0)) }
             c["radius"]?.toDoubleOrNull()?.let { t = t.copy(radius = it.coerceIn(0.0, 32.0)) }
             c["rule"]?.toDoubleOrNull()?.let { t = t.copy(rule = it.coerceIn(0.5, 6.0)) }
-            c["font"]?.lowercase()?.let { if (it in FONTS) t = t.copy(font = it) }
+            c["font"]?.lowercase()?.let { if (it in FONTS || Fonts.isId(it)) t = t.copy(font = it) }
             when (c["lowercase"]?.lowercase()) { "yes", "true", "on" -> t = t.copy(lowercase = true); "no", "false", "off" -> t = t.copy(lowercase = false) }
             return t
         }
 
         fun file(filesDir: File) = File(filesDir, "theme.txt")
 
-        /** The interface typefaces theme text can name. */
+        /** The interface typefaces every Hone has. */
         val FONTS = listOf("jost", "system")
 
         fun load(filesDir: File): Theme {

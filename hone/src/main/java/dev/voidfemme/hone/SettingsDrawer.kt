@@ -47,11 +47,11 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
 
     private fun theme(): List<View> {
         val out = arrayListOf(Parts.heading(c, "theme"),
-            Parts.keys(c, Theme.presets.map { (n, t) -> WordKey(c, n, "theme: $n", { Ui.theme == t }) { put(t) } }),
+            Parts.keys(c, Theme.presets.map { (n, t) -> WordKey(c, n, "theme: $n", { Ui.theme == t.inYourFont() }) { put(t.inYourFont()) } }),
             Parts.heading(c, "colours"), Parts.note(c, "Press one to pick it, or type it as #rrggbb, or #rrggbbaa to let what's under show through."))
         // ones you keep in your wiki's Hone/themes
         val brought = if (page.settings.wikiOn) Wiki.of(c).themes() else emptyList()
-        if (brought.isNotEmpty()) out.add(2, Parts.column(c, Parts.words(c, "from your wiki".shown()), Parts.keys(c, brought.map { (n, t) -> WordKey(c, n, "theme from your wiki: $n", { Ui.theme == t }) { put(t) }.exactly() })))
+        if (brought.isNotEmpty()) out.add(2, Parts.column(c, Parts.words(c, "from your wiki".shown()), Parts.keys(c, brought.map { (n, t) -> WordKey(c, n, "theme from your wiki: $n", { Ui.theme == t.inYourFont() }) { put(t.inYourFont()) }.exactly() })))
         val names = mapOf("page" to "page", "ink" to "writing", "doodle" to "drawings", "chrome" to "round the page", "surface" to "drawers", "text" to "words and lines",
             "accent" to "active", "labels" to "quiet words", "selection" to "selected", "link" to "links")
         for ((k, _) in Ui.theme.colors()) out.add(ColourRow(page, names[k] ?: k, { Ui.theme.colors().first { it.first == k }.second }, seeThrough = true, used = false) { v -> put(Ui.theme.with(k, v)) })
@@ -66,9 +66,21 @@ class SettingsDrawer(private val page: HonePage, private val trying: () -> Unit,
         out.add(range("paper texture", "0 is smooth", 0.0, 1.0, { Ui.theme.paper }) { Ui.theme.copy(paper = it) })
         out.add(range("grain", "fine to coarse", 0.5, 3.0, { Ui.theme.grain }) { Ui.theme.copy(grain = it) })
         out.add(range("line weight", "of the lines that hold things together", 0.5, 6.0, { Ui.theme.rule }) { Ui.theme.copy(rule = it) })
-        out.add(Parts.column(c, Parts.words(c, "typeface".shown()), Parts.keys(c, Theme.FONTS.map { f -> WordKey(c, f, "typeface: $f", { Ui.theme.font == f }) { put(Ui.theme.copy(font = f)) } })))
+        out.add(Living(c, { Fonts.version }, ::typefaces))
         out.add(SwitchRow(c, "lowercase", "the interface's own words", { Ui.theme.lowercase }) { put(Ui.theme.copy(lowercase = it)) })
         return out
+    }
+
+    /** What Hone's own words are set in, and the fonts you brought in. */
+    private fun typefaces(): List<View> {
+        fun key(id: String, name: String) = WordKey(c, name, "typeface: $name", { Ui.theme.font == id }) { put(Ui.theme.copy(font = id)) }
+        val yours = Fonts.all
+        return listOf(Parts.heading(c, "typeface"), Parts.note(c, "What Hone's own words are set in. For the words you type, it is in text, typed words."),
+            Parts.keys(c, Theme.FONTS.map { key(it, it) } + yours.map { key(it.id, it.name).exactly() }),
+            Parts.heading(c, "your fonts"), Parts.note(c, "Files that end in .ttf or .otf, or the .zip a font came in. Out of a .zip comes the regular weight of each font in it.")) +
+            yours.map { f -> Parts.column(c, Parts.words(c, f.name, 24f).apply { Fonts.typeface(f.id)?.let { typeface = it } },
+                Parts.keys(c, listOf(Sure(c, "take out", "take out ${f.name}") { page.removeFont(f.id) }))) } +
+            Parts.keys(c, listOf(WordKey(c, "add a font") { page.chooseFonts() }))
     }
 
     private fun machine() = WikiKeys(page, changed).parts() + listOf(

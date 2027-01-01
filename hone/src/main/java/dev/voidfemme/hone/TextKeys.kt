@@ -66,7 +66,7 @@ class TextKeys(private val page: HonePage, private val changed: () -> Unit) {
         switch("strike through", strike) { act { ids -> val on = !strike(); page.style(ids) { it.copy(strike = on) } } },
         key("clear all", "clear all formatting") { act { page.clearStyle(it) } })
 
-    fun fonts(name: String, lit: (String) -> Boolean, set: (String) -> Unit): List<View> = page.fonts.map { (id, word) -> key(word.lowercase(), "$name: ${word.lowercase()}", { lit(id) }) { set(id); changed() } }
+    fun fonts(name: String, lit: (String) -> Boolean, set: (String) -> Unit): List<View> = page.fonts.map { (id, word) -> key(if (Fonts.isId(id)) word else word.lowercase(), "$name: ${if (Fonts.isId(id)) word else word.lowercase()}", { lit(id) }) { set(id); changed() }.apply { if (Fonts.isId(id)) exactly() } }
 }
 
 /** What **text** pulls out. */
@@ -92,7 +92,7 @@ class TextDrawer(private val page: HonePage, private val type: () -> Unit, priva
             Parts.heading(c, "paragraph"), Parts.keys(c, keys.paragraph()),
             Parts.heading(c, "more"), Parts.keys(c, keys.rest()),
             Parts.heading(c, "typed words"), Parts.keys(c, listOf(keys.key("type", "type with the keyboard") { type() })),
-            Parts.note(c, "What you type next is set in"), Parts.keys(c, keys.fonts("typed words", { page.typeFont == it }) { page.typeFont = it }),
+            Parts.note(c, "What you type next is set in"), Living(c, { Fonts.version }) { listOf(Parts.keys(c, keys.fonts("typed words", { page.typeFont == it }) { page.typeFont = it } + keys.key("add a font") { page.chooseFonts() })) },
             Parts.setting(page, "vary-typed-letters", "vary the letters", changed), Parts.setting(page, "type-weight", "weight", changed),
         )
     }
