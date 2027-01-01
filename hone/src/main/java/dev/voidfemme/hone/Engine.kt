@@ -100,8 +100,20 @@ class Engine private constructor(context: Context) {
     private var lib: LetterLibrary? = null
     private var hist: StyleHistory? = null
     private var wordLib: WordLibrary? = null
-    private fun library() = lib ?: Perf.part("load.library") { store.loadLibrary() }.also { it.store = analysisCache; lib = it }
-    private fun words() = wordLib ?: Perf.part("load.words") { store.loadWords() }.also { it.store = analysisCache; wordLib = it }
+    private fun library() = lib ?: Perf.part("load.library") { store.loadLibrary() }.also { it.store = analysisCache; lib = it; if (it.chars.any { c -> WordLibrary.isSeveral(c) }) words() }
+    private fun words() = wordLib ?: Perf.part("load.words") { store.loadWords() }.also { it.store = analysisCache; wordLib = it; settle() }
+
+    /**
+     * What older versions kept is put where it belongs: words that had punctuation round them under the
+     * word alone, and letters named with more than one under words. What can't be stays set aside, or a letter.
+     */
+    private fun settle() {
+        val l = library(); val w = words(); val f = dev.voidfemme.hone.core.Forms(l, w); var n = 0
+        for (c in l.chars.filter { WordLibrary.isSeveral(it) }) n += f.toWords(l.samples(c), c)
+        val done = Perf.part("settle.words") { store.oddWords().filter { line -> line.substringBefore('\t').none { it.isDigit() } && WordLibrary.sampleOf(line)?.let { s -> runCatching { f.keepBare(s) }.getOrDefault(false) } == true } }
+        if (done.isNotEmpty()) store.notAside(done)
+        if (n + done.size > 0) libraryChanged()
+    }
 
     /**
      * Worked-out letter forms, word averages, alignments and whole-word centres, kept between
@@ -378,7 +390,7 @@ class Engine private constructor(context: Context) {
         kotlin.math.abs(a.pressure - b.pressure) <= 0.03
 
     /** Worker side. Cleans every word of [doc] toward your average, each on its own measured line. */
-    fun clean(doc: Doc, tuning: Tuning, wantAlignments: Boolean): CleanResult {
+    fun clean(doc: Doc, tuning: Tuning, wantAlignments: Boolean, /** How wide the page's squares are, in letter heights, in grid mode. */ grid: Double? = null): CleanResult {
         val layout = Perf.part("layout") { doc.layout() }
         val visible = layout.lines.flatMap { l -> l.words.flatMap { it.strokes } } + layout.doodles
         // typeface words aren't your writing: they don't count toward your average, and are never cleaned
@@ -424,6 +436,9 @@ class Engine private constructor(context: Context) {
 
         val aligns = HashMap<String, Pair<WordInk, WordAlignment>>()
         staleBudget = 12
+        // numbers digit by digit, once the writing round them is tidied
+        val set = Perf.part("digits") { digits(doc.words, fontKeys, cautious, byId, frames, tuning.cleanup, target, grid, held = true) }
+        if (set.isNotEmpty()) cleaned = cleaned.map { set[it.id] ?: it }
         if (wantAlignments || tuning.cleanup.monospace > 0) {
             for (w in doc.words) {
                 // letter boundaries on a long page took minutes, with every other screen waiting behind:
@@ -440,7 +455,8 @@ class Engine private constructor(context: Context) {
             val byId = cleaned.associateBy { it.id }
             val moved = HashMap<Long, InkStroke>()
             for (w in doc.words) {
-                if (w.group.key in fontKeys) continue
+                // a number has its squares already
+                if (w.group.key in fontKeys || frames[w.group.key]?.from != null) continue
                 moved.putAll(Monospace.applyLine(listOf(Monospace.LineWord(w.group, aligns[w.group.key]?.second)), byId, tuning.cleanup.cellWidth, tuning.cleanup.monospace))
             }
             cleaned = cleaned.map { moved[it.id] ?: it }
@@ -464,7 +480,51 @@ class Engine private constructor(context: Context) {
         val cautious = yours.filter { it.text?.let { t -> t.handsOff || (t.unsure && !t.confirmed) } == true }.mapTo(HashSet()) { it.group.key }
         val frames = HashMap<String, WordFrame>()
         val out = Cleanup.apply(yours.flatMap { it.group.strokes }, tuning.cleanup, PageLayout(yours.map { TextLine(listOf(it.group), it.metrics) }, emptyList(), emptyList()), target, cautious, frames)
-        return out.associateBy { it.id } to frames
+        val byId = out.associateBy { it.id }
+        return byId + digits(yours, emptySet(), cautious, byId, frames, tuning.cleanup, target, null, held = false) to frames
+    }
+
+    /** A number as its digits were last set, and what that was worked out from. */
+    private class SetNumber(val of: List<InkStroke?>, val found: Any?, val base: Double, val tall: Double, val cell: Double?, val settings: CleanupSettings, val result: dev.voidfemme.hone.core.Digits.Number.Set?)
+    private val setNumbers = HashMap<Long, SetNumber>()
+    /** How tall digits are on the page; kept until it is clearly otherwise, so that one more digit doesn't move them all. */
+    private var digitHeight = 0.0
+
+    /**
+     * Worker side. The digits of the numbers among [words], matched to each other (see
+     * [dev.voidfemme.hone.core.Digits]): their strokes by id. [now] are the strokes tidied so far; [frames] learns
+     * where each number stands on the [grid]. [held]: these are the page's own words, kept for next time.
+     */
+    private fun digits(words: List<DocWord>, fontKeys: Set<String>, cautious: Set<String>, now: Map<Long, InkStroke>, frames: MutableMap<String, WordFrame>, settings: CleanupSettings, target: StyleTarget?, grid: Double?, held: Boolean): Map<Long, InkStroke> {
+        val rules = dev.voidfemme.hone.core.Digits
+        val even = rules.eager(settings.size)
+        if (words.isEmpty() || even == 0.0 && grid == null) return emptyMap()
+        // a page of nothing but numbers has no average of its own: then the size it is shown by ([HonePage.sourceXHeight])
+        val letter = target?.xHeight ?: words.map { it.metrics.xHeight }.sorted().let { it[it.size / 2] }
+        val found = HashMap<Long, Any?>()
+        fun plain(w: DocWord) = w.group.key !in fontKeys && w.group.key !in cautious
+        val numbers = words.map { w ->
+            val text = w.text?.text?.trim() ?: return@map null
+            if (!plain(w) || !(rules.hasDigit(text) || dev.voidfemme.hone.core.Numbers.isSumPart(text))) null
+            else dev.voidfemme.hone.core.Digits.Number.of(w.group, text) { alignCached(w.group, w.metrics, text).also { found[w.id] = it.second } }
+        }
+        val heights = numbers.flatMap { it?.heights.orEmpty() }
+        if (heights.isEmpty()) return emptyMap()
+        var usual = dev.voidfemme.hone.core.median(heights)
+        if (held) { if (kotlin.math.abs(usual - digitHeight) <= 0.03 * digitHeight) usual = digitHeight else digitHeight = usual }
+        val tall = rules.tall(numbers, usual, settings.size)
+        val out = HashMap<Long, InkStroke>()
+        for ((i, w) in words.withIndex()) {
+            val n = numbers[i] ?: continue; val t = tall[i] ?: continue; val f = frames[w.group.key] ?: WordFrame(w.metrics.baseline.y(w.group.box.centerX), w.metrics.xHeight)
+            val cell = grid?.takeIf { dev.voidfemme.hone.core.Numbers.isSumPart(w.text?.text) }?.let { it * letter / w.size }
+            val of = w.group.strokes.map { now[it.id] }
+            val had = setNumbers[w.id]?.takeIf { held && it.found === found[w.id] && it.base == f.baseline && it.tall == t && it.cell == cell && it.settings == settings && it.of.size == of.size && it.of.indices.all { k -> it.of[k] === of[k] } }
+            val r = (had ?: SetNumber(of, found[w.id], f.baseline, t, cell, settings, n.set(now, f.baseline, t, even, rules.eager(settings.baseline), cell)).also { if (held) setNumbers[w.id] = it }).result ?: continue
+            for (st in r.strokes) out[st.id] = st
+            if (r.from != null) frames[w.group.key] = f.copy(from = r.from, to = r.to)
+        }
+        if (held && setNumbers.size > words.size + 200) { val live = words.mapTo(HashSet()) { it.id }; setNumbers.keys.retainAll(live) }
+        return out
     }
 
     // ---------------- reading and learning ----------------
@@ -688,15 +748,24 @@ class Engine private constructor(context: Context) {
     }
 
     /** What a word would teach: its GOOD letters, and the whole word when it reads cleanly. */
-    private fun samplesFrom(ink: WordInk, a: WordAlignment, source: String, confirmed: Boolean, minor: List<InkStroke>): Pair<List<LetterSample>, WordSample?> {
+    private fun samplesFrom(ink: WordInk, found: WordAlignment, source: String, confirmed: Boolean, minor: List<InkStroke>): Pair<List<LetterSample>, WordSample?> {
+        val a = if (confirmed) dev.voidfemme.hone.core.Digits.apart(ink, found) else found
         // rubbed ink isn't the whole of its letters
         if ((ink.strokes + minor).any { it.tags[dev.voidfemme.hone.core.Rubbing.CUT] == "1" }) return emptyList<LetterSample>() to null
-        val letters = Aligner.samples(ink, a, Form.CURSIVE, source, marks = minor, confirmed = confirmed)
-        // whole-word samples are for rebuilding words: letters only, no punctuation
-        val clean = a.missingCount == 0 && (confirmed || a.goodFraction >= 0.8) && a.text.none { Letters.isSymbol(it) } &&
+        // a digit you have no example of yet can't look like one: when you said what it is, and it stands apart, it is the first
+        val sure = if (!confirmed || a.text.none { it.isDigit() }) a else a.copy(letters = a.letters.map { l ->
+            if (l.char.isDigit() && l.status == dev.voidfemme.hone.core.LetterStatus.WEAK && l.shapeDistance == null && ink.strokeStart.getOrElse(l.start) { true } && ink.strokeStart.getOrElse(l.end) { true }) l.copy(status = dev.voidfemme.hone.core.LetterStatus.GOOD) else l })
+        val letters = Aligner.samples(ink, sure, Form.CURSIVE, source, marks = minor, confirmed = confirmed)
+        // whole-word samples are for rebuilding words: letters only, no numbers, and the punctuation round them cut off
+        val clean = a.missingCount == 0 && (confirmed || a.goodFraction >= 0.8) && WordLibrary.bare(a.text).let { t -> WordLibrary.isForm(t) && t.none { Letters.isSymbol(it) } } &&
             // a word you typed or confirmed is a word whatever the list says; the list guards against misreads
             (confirmed || keepsAsWordForm(a.text))
-        val word = if (clean) WordLibrary.sample(ink, a.text, source, minor, a) else null
+        val said = if (clean) WordLibrary.sample(ink, a.text, source, minor, a) else null
+        val word = said?.let { forms().bare(it) }
+        if (word != null && word.text != a.text) {
+            val lead = WordLibrary.before(a.text); val its = lead until lead + word.text.length
+            return letters.map { if (it.at in its) it.copy(word = word.text, of = word.id, at = it.at - lead) else it } to word
+        }
         // its letters know it, so that cutting one again changes the others
         return (if (word == null || word.id.isEmpty()) letters else letters.map { it.copy(of = word.id) }) to word
     }
@@ -962,7 +1031,7 @@ class Engine private constructor(context: Context) {
         val doc = runCatching { DocIo.load(store, s.source) }.getOrNull() ?: return null
         val order = doc.words
         fun inks(w: DocWord): List<WordInk> = listOf(WordInk.from(w.written, w.metrics), WordInk.withSymbols(w.written, w.metrics)).distinctBy { it.points }
-        val same = order.indices.filter { i -> s.word.isNotEmpty() && order[i].text?.text == s.word }
+        val same = order.indices.filter { i -> s.word.isNotEmpty() && order[i].text?.text?.let { it == s.word || WordLibrary.bare(it) == s.word } == true }
         val rest = order.indices.filter { it !in same && order[it].main.none { st -> st.isSyntheticStroke() } }
         val LS = dev.voidfemme.hone.core.LetterSource
         var hit: Triple<Int, WordInk, dev.voidfemme.hone.core.LetterSource.Spot>? = null
@@ -1091,12 +1160,13 @@ class Engine private constructor(context: Context) {
         return Bench(w, dev.voidfemme.hone.core.Recording(w.text, w.strokes, cut), focus, known = mapOf(focus to o.sample), asWord = false, docId = o.docId, wordId = o.wordId, note = "${o.sample.char} ${o.where}. ${o.how}")
     }
 
-    /** Worker side. A word just written, its letters found as well as they can be; [a] is where they are in [ink]. Null when that can't be said at all. */
-    fun benchOf(ink: WordInk, a: WordAlignment, source: String): Bench? {
+    /** Worker side. A word just written, its letters found as well as they can be; [found] is where they are in [ink]. Null when that can't be said at all. */
+    fun benchOf(ink: WordInk, found: WordAlignment, source: String): Bench? {
+        val a = dev.voidfemme.hone.core.Digits.apart(ink, found)
         val w = WordLibrary.sample(ink, a.text, source, ink.marks.orEmpty(), a).copy(id = ""); val cut = w.cut ?: return null
         val (r, new) = dev.voidfemme.hone.core.Recording(a.text, w.strokes, cut).filled()
         val weak = a.letters.indices.filter { a.letters[it].status != dev.voidfemme.hone.core.LetterStatus.GOOD }
-        return Bench(w.copy(cut = r.cut), r, unsure = new + weak, guessed = new, asWord = a.text.isNotEmpty() && a.text.none { it.isWhitespace() || Letters.isSymbol(it) }, teach = true, ink = ink to a)
+        return Bench(w.copy(cut = r.cut), r, unsure = new + weak, guessed = new, asWord = WordLibrary.bare(a.text).let { t -> WordLibrary.isForm(t) && t.none { it.isWhitespace() || Letters.isSymbol(it) } }, teach = true, ink = ink to a)
     }
 
     /** Worker side. [text], written by hand in [strokes] as an example of it; null when its letters can't be found at all. */
@@ -1177,6 +1247,7 @@ class Engine private constructor(context: Context) {
     fun clearLibrary() {
         library().remove { true }
         words().remove { true }
+        store.forgetAside()
         libraryChanged()
     }
 
@@ -1333,7 +1404,7 @@ class Engine private constructor(context: Context) {
     fun rebuildLibrary(): Int = library().rebuild().also { libraryChanged() }
 
     /** Worker side. Letter samples filed under [char] instead. */
-    fun relabelSamples(these: List<LetterSample>, char: String): Int = library().relabel(these, char).also { if (it > 0) libraryChanged() }
+    fun relabelSamples(these: List<LetterSample>, char: String): Int = (if (WordLibrary.isSeveral(char)) forms().toWords(these, char) else library().relabel(these, char)).also { if (it > 0) libraryChanged() }
 
     /** Worker side. Word samples filed under [text] instead. */
     fun relabelWordSamples(these: List<dev.voidfemme.hone.core.WordSample>, text: String): Int = forms().relabel(these, text).also { if (it > 0) libraryChanged() }

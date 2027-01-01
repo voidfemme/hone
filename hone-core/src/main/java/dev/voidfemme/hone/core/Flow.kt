@@ -381,6 +381,8 @@ object Flow {
             if (frame != null && TypedText.isTypeface(strokes)) X / maxOf(frame.xHeight, 1e-6) else s
         fun natural(w: FlowItem.Word): Double = if (TypedText.isTypeface(w.group.strokes)) w.size
             else (frames[w.group.key]?.xHeight ?: sourceXHeight) / sourceXHeight * w.size
+        /** [box] of the word [key]'s ink, or on the grid the squares its digits stand in. */
+        fun seat(key: String, box: Box): Box = frames[key]?.takeIf { cell > 0 && it.from != null && it.to != null }?.let { box.copy(minX = it.from!!, maxX = it.to!!) } ?: box
         val out = ArrayList<InkStroke>()
         val placed = ArrayList<Placed>()
         val clearance = 0.25 * X
@@ -540,7 +542,7 @@ object Flow {
                     val ci = when (item) {
                         is FlowItem.Word -> {
                             val st = item.group.strokes.mapNotNull { shown[it.id] }
-                            val b = inkBox(st) ?: continue
+                            val b = seat(item.group.key, inkBox(st) ?: continue)
                             val fr = frames[item.group.key] ?: WordFrame(b.maxY - 0.3 * sourceXHeight, sourceXHeight)
                             // a word wider than its column shrinks to fit it
                             val kw = minOf(scaleOf(st, fr) * item.size * shrink, room / maxOf(b.width, 1e-6))
@@ -686,7 +688,7 @@ object Flow {
         }
         /** How wide [item] comes out in a line of text, px; null if it has no ink. */
         fun widthOf(item: FlowItem, block: Int = -1): Double? = when (item) {
-            is FlowItem.Word -> if (item.look.todo != 0) todoWidth(item.look, X * (todoScales[block] ?: 1.0)) else inkBox(item.group.strokes.mapNotNull { shown[it.id] })?.let { it.width * scaleOf(item.group.strokes, frames[item.group.key]) * item.size }
+            is FlowItem.Word -> if (item.look.todo != 0) todoWidth(item.look, X * (todoScales[block] ?: 1.0)) else inkBox(item.group.strokes.mapNotNull { shown[it.id] })?.let { seat(item.group.key, it).width * scaleOf(item.group.strokes, frames[item.group.key]) * item.size }
             is FlowItem.Figure -> inkBox(item.strokes.mapNotNull { shown[it.id] })?.let { b ->
                 b.width * figureScale(b, item.scale, right - left)
             }
@@ -909,7 +911,7 @@ object Flow {
                                     val sz = X * todoScale
                                     Item(item.group.key, strokes, Box(0.0, -1.6 * sz / k, todoWidth(item.look, sz) / k, 0.35 * sz / k), 0.0, k, look = item.look, size = todoScale)
                                 } else {
-                                val box = inkBox(strokes) ?: continue
+                                val box = seat(item.group.key, inkBox(strokes) ?: continue)
                                 val frame = frames[item.group.key] ?: WordFrame(box.maxY - 0.3 * sourceXHeight, sourceXHeight)
                                 Item(item.group.key, strokes, box, frame.baseline, scaleOf(strokes, frame) * item.size * boost, look = item.look, size = item.size * boost)
                                 }

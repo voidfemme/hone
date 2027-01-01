@@ -4,6 +4,7 @@ import dev.voidfemme.hone.core.Doc
 import dev.voidfemme.hone.core.MapPlaces
 import dev.voidfemme.hone.core.Packed
 import dev.voidfemme.hone.core.PageSizes
+import dev.voidfemme.hone.core.WordLibrary
 import dev.voidfemme.hone.core.title
 import java.io.BufferedInputStream
 import java.io.EOFException
@@ -55,7 +56,7 @@ object BringIn {
     // ---------------- out of the file ----------------
 
     private val NAME = Regex("[A-Za-z0-9_][A-Za-z0-9._-]*")
-    private val TOP = setOf("library.tsv", "words.tsv", "vocab.tsv", "misreads.tsv", "lookalikes.tsv", "returns.tsv", "style-history.tsv", "custom-words.txt",
+    private val TOP = setOf("library.tsv", "words.tsv", "words-aside.tsv", "vocab.tsv", "misreads.tsv", "lookalikes.tsv", "returns.tsv", "style-history.tsv", "custom-words.txt",
         "map.tsv", "paper-sizes.txt", "theme.txt", Backup.MARK)
     /** A deleted document still kept: its id, and when it went. */
     private val GONE = Regex("([A-Za-z0-9_][A-Za-z0-9._-]*)@([0-9]+)\\.json")
@@ -297,7 +298,14 @@ object BringIn {
             return new.size
         }
         val letters = samples("library.tsv", 3, 4, false)
+        // numbers kept as words there are put by, as those here are; punctuation is cut off once the words are read
+        val kept = lines(File(from, "words.tsv")); val numbers = WordLibrary.oddLines(kept.joinToString("\n")).filter { l -> l.substringBefore('\t').any { it.isDigit() } }
+        if (numbers.isNotEmpty()) {
+            Packed.write(File(from, "words.tsv"), (kept - numbers.toSet()).joinToString("") { it + "\n" }, false)
+            Packed.write(File(from, "words-aside.tsv"), (lines(File(from, "words-aside.tsv")) + numbers).joinToString("") { it + "\n" }, false)
+        }
         val words = samples("words.tsv", 1, 2, compress)
+        samples("words-aside.tsv", 1, 2, compress)
         // counts: the larger of the two, so the same file twice counts once
         for (name in listOf("vocab.tsv", "misreads.tsv")) {
             val got = lines(File(from, name)); if (got.isEmpty()) continue

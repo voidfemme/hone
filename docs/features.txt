@@ -183,3 +183,7 @@ Parts: each is a small red dot with a triangle. There is always another one to t
 - Carry one back to storage to put it away.
 
 Both make small sounds as parts click together.
+Numbers are learned digit by digit, never as words
+Words are kept without the punctuation round them
+Name a letter with two or more characters and it becomes a word
+Digits beside each other match in height, line and spacing, and each has its own square on the grid

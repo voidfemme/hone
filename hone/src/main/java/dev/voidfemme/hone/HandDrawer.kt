@@ -21,6 +21,7 @@ import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.Influence
 import dev.voidfemme.hone.core.LetterSample
 import dev.voidfemme.hone.core.Vec
+import dev.voidfemme.hone.core.WordLibrary
 import dev.voidfemme.hone.core.WordSample
 import dev.voidfemme.hone.core.apparatus.Cue
 import dev.voidfemme.hone.core.apparatus.CueKind
@@ -298,7 +299,8 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
         into.addView(Parts.words(context, "${these.size} picked", 13f, quiet = true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
         into.addView(Parts.keys(context, listOf(WordKey(context, "delete", "delete what is picked") { gone = these; change({ delete(these) }) },
             WordKey(context, "move", "move what is picked") { more.removeAllViews(); more.addView(Parts.note(context, "It is really")); more.addView(FieldRow(context, "really is", { name.orEmpty() }, { v ->
-                if (v.isNotBlank() && v != name) { var n = 0; engine.run({ n = move(these, v.trim()) }) { if (n > 0) name = v.trim(); if (n > 0) page.host.say("Moved $n.") else page.host.wrong("Those can't go there."); load() } }; null })) }) + extra(these, more)))
+                if (v.isNotBlank() && v != name) { var n = 0; engine.run({ n = move(these, v.trim()) }) { val several = what == "letters" && WordLibrary.isSeveral(v.trim()); if (n > 0 && !several) name = if (what == "words") WordLibrary.bare(v.trim()) else v.trim()
+                    if (n > 0) page.host.say(if (!several) "Moved $n." else if (v.any { it.isDigit() }) "Moved $n, digit by digit." else "Moved $n to words: more than one letter is a word.") else page.host.wrong(if (what == "words" && v.any { it.isDigit() }) "Numbers aren't kept as words, only digit by digit." else "Those can't go there."); load() } }; null })) }) + extra(these, more)))
         into.addView(more)
     }
 }

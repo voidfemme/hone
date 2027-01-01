@@ -168,6 +168,35 @@ class Recording(val text: String, val strokes: List<List<Vec>>, val cut: WordCut
     /** As if the stroke written at [stroke] hadn't been. The only one stays. */
     fun without(stroke: Int): Recording = if (begins.size < 2) this else arranged(begins.indices.filter { it != stroke })
 
+    /**
+     * Only the letters [these]: a word without the punctuation round it. Ink that is no letter's stays if it lies
+     * among theirs. It begins at 0 again. Null when one of them has no ink, or shares it with one that goes.
+     */
+    fun only(these: IntRange): Recording? {
+        if (these.any { body(it) == null } || letters.indices.any { it !in these && body(it) == null }) return null
+        if ((0 until pieces).any { p -> owners(p).any { it in these } && owners(p).any { it !in these } }) return null
+        val mine = (0 until pieces).filter { p -> owners(p).any { it in these } }
+        val xs = mine.flatMap { p -> points.subList(start(p), end(p)) }; val from = xs.minOf { it.x }; val to = xs.maxOf { it.x }
+        val stays = (0 until pieces).filter { p -> p in mine || owners(p).isEmpty() && points.subList(start(p), end(p)).let { q -> val m = (q.minOf { it.x } + q.maxOf { it.x }) / 2; m in from..to } }
+        val at = ArrayList<Int>(); val owners = ArrayList<Set<Int>>(); val out = ArrayList<Pair<Int, List<Vec>>>(); var n = 0
+        for (k in begins.indices) {
+            val a = begins[k]; val b = a + strokes[cut.order[k]].size; var run = ArrayList<Vec>(); var piece = -1; var upTo = a
+            fun close() { if (run.size >= 2) { out.add(cut.order[k] to run); n += run.size } else while (at.isNotEmpty() && at.last() >= n) { at.removeAt(at.lastIndex); owners.removeAt(owners.lastIndex) }; run = ArrayList() }
+            for (p in stays) {
+                val x = maxOf(start(p), a); val y = minOf(end(p), b); if (x >= y) continue
+                if (x != upTo) close()
+                if (p != piece) { at.add(n + run.size); owners.add(owners(p).mapTo(LinkedHashSet()) { it - these.first }) }
+                piece = p; upTo = y; run.addAll(points.subList(x, y))
+            }
+            close()
+        }
+        if (out.isEmpty()) return null
+        // as the strokes lay before: by the stroke each comes from
+        val lie = out.indices.sortedBy { out[it].first }; val left = out.minOf { (_, s) -> s.minOf { it.x } }
+        val cut = WordCut(out.indices.map { lie.indexOf(it) }, at, owners); val now = lie.map { i -> out[i].second.map { Vec(it.x - left, it.y) } }
+        return Recording(String(letters.subList(these.first, these.last + 1).toCharArray()), now, cut).takeIf { it.cut.fits(now) && it.letters.indices.all { i -> it.body(i) != null } }
+    }
+
     // ---------------- its letters ----------------
 
     /** The piece that is the body of [letter]: the first that is only its own, or else the first it has. Null: it has none. */

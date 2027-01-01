@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.voidfemme.hone.core.Recording
+import dev.voidfemme.hone.core.WordLibrary
 import dev.voidfemme.hone.core.apparatus.Cue
 import dev.voidfemme.hone.core.apparatus.CueKind
 
@@ -68,7 +69,9 @@ class CutDesk(private val page: HonePage, private val bench: Engine.Bench, priva
             val k = x.getOrNull() ?: return@run if (x.isFailure) page.host.failed("That couldn't be kept.") else page.host.wrong("There is too little ink to keep.")
             val parts = listOfNotNull(k.changed.takeIf { it > 0 }?.let { "$it ${n(it)} changed with it" }, k.added.takeIf { it > 0 }?.let { "$it new ${n(it)}" }, k.gone.takeIf { it > 0 }?.let { "$it ${n(it)} taken out" })
             val left = skip.map { said[it] }.joinToString(" and "); val note = if (left.isEmpty()) "" else " Not $left: slide where it begins first."
-            page.host.say("Kept" + (if (parts.isEmpty()) "." else ": ${parts.joinToString(", ")}.") + note)
+            val digits = if (bench.word.text.length < 2 || WordLibrary.bare(bench.word.text) == bench.word.text && WordLibrary.isForm(bench.word.text)) "" else if (bench.word.text.any { it.isDigit() }) " Numbers are kept digit by digit, under letters."
+                else if (bench.asWord && skip.isEmpty()) " The word is kept as ${WordLibrary.bare(bench.word.text)}, without its punctuation." else ""
+            page.host.say("Kept" + (if (parts.isEmpty()) "." else ": ${parts.joinToString(", ")}.") + digits + note)
             done(true)
         }
     }
@@ -83,14 +86,16 @@ class CutDesk(private val page: HonePage, private val bench: Engine.Bench, priva
 /**
  * Examples written by hand, for a letter or a word that is there already or for a new one: what
  * it says, and a place to write it, as often as you like. A letter is kept as it is written; of a
- * word the letters are shown first ([look], with what it says and how many were kept before it).
+ * word (or of more than one letter) the letters are shown first ([look], with what it says and how many were kept before it).
  */
 @SuppressLint("ViewConstructor")
 class WriteDesk(private val page: HonePage, private val letter: Boolean, said: String, private var kept: Int, private val look: (Engine.Bench, String, Int) -> Unit, private val done: (String?) -> Unit) : LinearLayout(page.activity) {
     private val what = FieldRow(context, if (letter) "which letter it is" else "what it says", { said }, { null }).apply { setText(said); keeps = true; hint = if (letter) "a letter" else "a word"; setHintTextColor(Ui.theme.labels) }
     private val pad = Pad(context, page.settings, if (letter) 64f else 48f).also { it.width(Ui.dp(context, page.settings.strokeWidthDp) * 2) }
     private val count: TextView = Parts.words(context, "", 13f, quiet = true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-    private var last: String? = said.takeIf { kept > 0 }
+    /** What [s] is kept under here, to go back to: a word without its punctuation. Null for what has gone elsewhere: a number is only its digits, and two letters are a word. */
+    private fun under(s: String) = if (letter) s.takeUnless { WordLibrary.isSeveral(it) } else WordLibrary.bare(s).takeIf { WordLibrary.isForm(it) }
+    private var last: String? = if (kept > 0) under(said) else null
 
     init {
         orientation = VERTICAL
@@ -107,15 +112,15 @@ class WriteDesk(private val page: HonePage, private val letter: Boolean, said: S
     private fun ready(): String? {
         val s = what.text.toString().trim()
         if (s.isEmpty() || s.any { it.isWhitespace() }) { page.host.needs(Spot.of(what), if (s.isEmpty()) "Say what it is first." else "One word at a time."); return null }
-        if (letter && s.codePointCount(0, s.length) > 1) { page.host.needs(Spot.of(what), "One letter at a time. Whole words are written under words."); return null }
         if (pad.strokes.isEmpty()) { page.host.needs(Spot.of(pad), "Write it with the pen first."); return null }
         what.finish(); return s
     }
-    private fun again(s: String) { last = s; kept++; pad.clear(); tell() }
+    private fun again(s: String) { under(s)?.let { last = it }; kept++; pad.clear(); tell() }
     private fun tell() { count.text = if (kept == 0) "" else "$kept kept"; count.setPadding(Parts.px(context, 12f), Parts.px(context, 16f), 0, 0) }
 
     private fun keep() {
-        val s = ready() ?: return; val ink = pad.strokes; val base = pad.base.toDouble(); val high = pad.letter.toDouble()
+        val s = ready() ?: return; if (WordLibrary.isSeveral(s)) { page.host.say("More than one letter is a word: it goes under words."); return find() }
+        val ink = pad.strokes; val base = pad.base.toDouble(); val high = pad.letter.toDouble()
         page.library.run({ page.library.keepLetter(ink, s, base, high) }, urgent = true) { r -> if (r.getOrDefault(false)) again(s) else page.host.failed("That couldn't be kept.") }
     }
     private fun find() {

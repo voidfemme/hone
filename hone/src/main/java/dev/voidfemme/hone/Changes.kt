@@ -109,5 +109,7 @@ object Changes {
         "A word's strokes pull taut into one line, in the order you wrote them, with a red circle for each place where a letter ends. Slide a circle and it clicks where you lifted the pen. Slide a stroke to change when it was written, or pull it down and out to remove it.",
         "Pull a stroke up to an earlier letter and it belongs to that one too, so one dash can cross every t in a word.",
         "A word and its letters are one thing now: change where a letter ends, and the word and the letters beside it change with it. Pick an example and press its letters, or its word.",
+        "Numbers are learned digit by digit and are never words. Words are kept without the punctuation round them, so hello, and hello- are both examples of hello. What was kept before is sorted the same way, and the numbers' ink is put by, not deleted. A letter you name with two or more characters goes to words.",
+        "Digits beside each other come out equally tall, on the line and evenly spaced when your writing is tidied. On the grid each digit has a square of its own.",
     ))
 }
