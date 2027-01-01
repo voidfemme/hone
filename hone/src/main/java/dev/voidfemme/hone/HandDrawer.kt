@@ -8,7 +8,6 @@ import android.graphics.Path
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -22,9 +21,10 @@ import dev.voidfemme.hone.core.HexColor
 import dev.voidfemme.hone.core.Influence
 import dev.voidfemme.hone.core.LetterSample
 import dev.voidfemme.hone.core.Vec
+import dev.voidfemme.hone.core.WordLibrary
 import dev.voidfemme.hone.core.WordSample
-import kotlin.math.abs
-import kotlin.math.hypot
+import dev.voidfemme.hone.core.apparatus.Cue
+import dev.voidfemme.hone.core.apparatus.CueKind
 
 /** What **hand** pulls out: how your handwriting is read and tidied, and the letters and words Hone has learned from it. */
 class HandDrawer(private val page: HonePage, private val drawer: () -> Drawer, private val practice: (Practice.Kind?) -> Unit, private val analyse: () -> Unit, private val changed: () -> Unit) {
@@ -33,7 +33,7 @@ class HandDrawer(private val page: HonePage, private val drawer: () -> Drawer, p
     private fun shut() { drawer().close(); changed() }
     private fun setting(key: String, name: String) = Parts.setting(page, key, name, changed)
     private val letters = LetterBrowser(page, ::aboutLetters) { shut() }
-    private val words = WordBrowser(page, ::aboutWords) { look(true, it) }
+    private val words = WordBrowser(page, ::aboutWords, { shut() }) { look(true, it) }
 
     val pulls = Pulls("hand", listOf(
         Quick("read now", act = { page.requestRead(manual = true) }),
@@ -151,7 +151,8 @@ private class NameCell(context: Context, private val shows: (String) -> Boolean,
  * them ([Examples.find]). What else there is to set about them ([about]) takes the examples' place while **more** is lit.
  */
 @SuppressLint("ViewConstructor")
-abstract class Browser<S : Any>(protected val page: HonePage, private val what: String, private val across: Int, private val wide: Float, private val about: () -> List<View>) : LinearLayout(page.activity), Follows {
+abstract class Browser<S : Any>(protected val page: HonePage, private val what: String, private val across: Int, private val wide: Float, private val about: () -> List<View>,
+                                   /** Puts the drawer away, to show a page. */ private val shut: () -> Unit) : LinearLayout(page.activity), Follows {
     class Group<S>(val average: List<List<Vec>>?, val samples: List<S>, val heat: List<DoubleArray>? = null, val each: List<List<DoubleArray>>? = null)
     /** All that is read for what shows: every name, those found, the one that shows, and its examples. */
     private class Read<S>(val all: List<Pair<String, List<S>>>, val found: List<Examples.Found>, val name: String?, val groups: List<Group<S>>)
@@ -168,6 +169,8 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
     private var gen = 0
     private var asked = ""
     private var more = false
+    /** In place of the list and the examples: a word being cut into letters, or a new example being written. */
+    private var desk: View? = null
     /** The list is to go to the one that shows: it was chosen somewhere else. */
     private var reach = false
 
@@ -182,6 +185,7 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
     private val wait = Runnable { pane.scrollTo(0, 0); names.setSelection(0); load() }
     private val clear = WordKey(context, "clear", "clear the search") { field.setText("") }
     private val rule = View(context)
+    private val head = LinearLayout(context)
 
     init {
         orientation = VERTICAL
@@ -191,8 +195,9 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
             override fun afterTextChanged(s: Editable) { if (s.toString() != asked) { asked = s.toString(); clear.visibility = if (asked.isEmpty()) GONE else VISIBLE; close(); removeCallbacks(wait); postDelayed(wait, 120) } }
         })
         clear.visibility = GONE
-        addView(LinearLayout(context).apply { gravity = android.view.Gravity.CENTER_VERTICAL
-            addView(field, LayoutParams(0, -2, 1f)); addView(clear); addView(WordKey(context, "more", "more about $what", { more }) { if (more) close() else { more = true; rest.removeAllViews(); about().forEach { rest.addView(it, LayoutParams(-1, -2)) }; side() } }.opening()) }, LayoutParams(-1, -2))
+        head.apply { gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(field, LayoutParams(0, -2, 1f)); addView(clear); addView(WordKey(context, "new", "write a new ${what.dropLast(1)}") { write(if (found.isEmpty()) asked.trim() else "") }); addView(WordKey(context, "more", "more about $what", { more }) { if (more) close() else { more = true; rest.removeAllViews(); about().forEach { rest.addView(it, LayoutParams(-1, -2)) }; side() } }.opening()) }
+        addView(head, LayoutParams(-1, -2))
         val m = Parts.px(context, 16f)
         addView(LinearLayout(context).apply {
             addView(names, LayoutParams(Parts.px(context, wide), -1)); addView(rule, LayoutParams(Ui.rule(context), -1)); addView(pane, LayoutParams(0, -1, 1f).apply { leftMargin = m })
@@ -219,10 +224,21 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
     /** Under the examples of [name]: where to go from it. */
     protected open fun onward(name: String): List<View> = emptyList()
     /** The title of the page it was written on. */
-    private fun on(s: S) = if (source(s) == "prompt") "practice" else titles[source(s)].orEmpty()
+    private fun on(s: S) = if (source(s) == "prompt") "practice" else if (source(s) == Engine.BY_HAND) "written here" else titles[source(s)].orEmpty()
 
-    private fun side() { shapes.visibility = if (more) GONE else VISIBLE; rest.visibility = if (more) VISIBLE else GONE; pane.scrollTo(0, 0); cells.notifyDataSetChanged() }
-    private fun close() { if (more) { more = false; rest.removeAllViews(); side(); follow() } }
+    private fun side() {
+        shapes.visibility = if (more || desk != null) GONE else VISIBLE; rest.visibility = if (more || desk != null) VISIBLE else GONE
+        for (v in listOf(head, names, rule)) v.visibility = if (desk != null) GONE else VISIBLE
+        pane.scrollTo(0, 0); cells.notifyDataSetChanged()
+    }
+    private fun close() { if (more || desk != null) { more = false; desk = null; rest.removeAllViews(); side(); follow() } }
+    private fun out(v: View) { more = false; desk = v; rest.removeAllViews(); rest.addView(v, LayoutParams(-1, -2)); side() }
+    /** Back to the examples, those of [n] if it is given. */
+    private fun back(n: String? = null) { close(); if (n != null) pick(n); load() }
+    /** [b]'s strokes and letters to set right; then the examples of [n] again, or whatever [then] does. */
+    protected fun cut(b: Engine.Bench, n: String?, then: (Boolean) -> Unit = { back(n) }) = out(CutDesk(page, b, { id, w -> page.openAt(id, w); shut() }, then))
+    /** A place to write examples of [said], or of whatever is typed there. */
+    private fun write(said: String, kept: Int = 0) { out(WriteDesk(page, what == "letters", said, kept, { b, s, n -> cut(b, null) { ok -> write(s, if (ok) n + 1 else n) } }, { n -> back(n) })) }
     private fun choose(n: String) { close(); if (n != name) { name = n; pane.scrollTo(0, 0) }; load() }
     /** [n] is what shows next, whatever was searched for. */
     fun pick(n: String) { close(); removeCallbacks(wait); asked = ""; field.setText(""); clear.visibility = GONE; if (n != name) pane.scrollTo(0, 0); name = n; reach = true }
@@ -257,9 +273,9 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
         shapes.removeAllViews()
         if (gone.isNotEmpty()) shapes.addView(Parts.keys(context, listOf(WordKey(context, "put ${gone.size} back", "put back what was deleted") { val g = gone; gone = emptyList(); change({ putBack(g) }) })))
         val f = found.firstOrNull { all[it.at].first == name }
-        if (f == null) { shapes.addView(Parts.note(context, if (all.isEmpty()) "None yet. Practise, or let Hone learn as you write." else "Nothing you have written has “${asked.trim()}” in it, and no page with examples is called that.")); return }
+        if (f == null) { shapes.addView(Parts.note(context, if (all.isEmpty()) "None yet. Press new to write one, practise, or let Hone learn as you write." else "Nothing you have written has “${asked.trim()}” in it, and no page with examples is called that.")); return }
         val (n, mine) = all[f.at]; val some = f.which?.mapTo(java.util.Collections.newSetFromMap(java.util.IdentityHashMap<S, Boolean>())) { mine[it] }
-        shapes.addView(Parts.words(context, n, 28f, heavy = true))
+        shapes.addView(LinearLayout(context).apply { gravity = android.view.Gravity.CENTER_VERTICAL; addView(Parts.words(context, n, 28f, heavy = true), LayoutParams(0, -2, 1f)); addView(WordKey(context, "write another", "write another $n") { write(n) }) })
         val how = if (mine.size == 1) "example" else "examples"
         shapes.addView(Parts.note(context, when { some == null -> "${mine.size} $how. Press ${if (mine.size == 1) "it to pick it" else "them to pick them"}."; f.by == Examples.By.WORD -> "${some.size} of ${mine.size} $how, from words with “${asked.trim()}”."; else -> "${some.size} of ${mine.size} $how, from pages called “${asked.trim()}”." }))
         gs.forEachIndexed { i, g ->
@@ -283,14 +299,15 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
         into.addView(Parts.words(context, "${these.size} picked", 13f, quiet = true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
         into.addView(Parts.keys(context, listOf(WordKey(context, "delete", "delete what is picked") { gone = these; change({ delete(these) }) },
             WordKey(context, "move", "move what is picked") { more.removeAllViews(); more.addView(Parts.note(context, "It is really")); more.addView(FieldRow(context, "really is", { name.orEmpty() }, { v ->
-                if (v.isNotBlank() && v != name) { var n = 0; engine.run({ n = move(these, v.trim()) }) { if (n > 0) name = v.trim(); if (n > 0) page.host.say("Moved $n.") else page.host.wrong("Those can't go there."); load() } }; null })) }) + extra(these, more)))
+                if (v.isNotBlank() && v != name) { var n = 0; engine.run({ n = move(these, v.trim()) }) { val several = what == "letters" && WordLibrary.isSeveral(v.trim()); if (n > 0 && !several) name = if (what == "words") WordLibrary.bare(v.trim()) else v.trim()
+                    if (n > 0) page.host.say(if (!several) "Moved $n." else if (v.any { it.isDigit() }) "Moved $n, digit by digit." else "Moved $n to words: more than one letter is a word.") else page.host.wrong(if (what == "words" && v.any { it.isDigit() }) "Numbers aren't kept as words, only digit by digit." else "Those can't go there."); load() } }; null })) }) + extra(these, more)))
         into.addView(more)
     }
 }
 
 /** Every letter. */
 @SuppressLint("ViewConstructor")
-class LetterBrowser(page: HonePage, about: () -> List<View>, private val shut: () -> Unit) : Browser<LetterSample>(page, "letters", 2, 144f, about) {
+class LetterBrowser(page: HonePage, about: () -> List<View>, shut: () -> Unit) : Browser<LetterSample>(page, "letters", 2, 144f, about, shut) {
     override fun list() = engine.libraryStats().keys.sorted().map { it to engine.samplesOf(it) }
     override fun groups(name: String, heat: Boolean): List<Group<LetterSample>> {
         val forms = engine.templates().filter { it.char == name }.map { t ->
@@ -310,25 +327,15 @@ class LetterBrowser(page: HonePage, about: () -> List<View>, private val shut: (
 
     override fun extra(these: List<LetterSample>, into: LinearLayout): List<View> = listOf(
         WordKey(context, "merge", "merge what is picked into one") { if (these.size < 2) page.host.wrong("Pick two or more to merge them.") else change({ engine.mergeSamples(these) }) },
-        WordKey(context, "its word", "the word it came from") { if (these.size != 1) page.host.wrong("Pick one to see its word.") else origin(these[0], into) })
+        WordKey(context, "its word", "the word it came from") { if (these.size != 1) page.host.wrong("Pick one to see its word.") else origin(these[0]) })
 
-    /** The word a sample was cut from, with its letter's two ends to move. */
-    private fun origin(s: LetterSample, into: LinearLayout) = engine.run({ engine.findOrigin(s) }) { r ->
-        into.removeAllViews()
-        val o = r.getOrNull() ?: return@run into.addView(Parts.note(context, "Its word can't be found any more: it was merged, or its page or word is gone."))
-        var from = o.start; var to = o.end
-        val ink = InkBounds(context, "ends of ${s.char}", o.ink.points, o.ink.strokeStart, o.marks.map { m -> m.points.map { Vec(it.x.toDouble(), it.y.toDouble()) } }, { listOf(InkBounds.Part(from, to, s.char, true)) }, { listOf(from, to) }) { i, at, _ ->
-            if (i == 0) from = at.coerceIn(0, to - 2) else to = at.coerceIn(from + 2, o.ink.size) }
-        into.addView(Parts.note(context, "${s.char} ${o.where}. ${o.how} Drag a dot to where the letter begins or ends."))
-        into.addView(ink, LayoutParams(-1, Parts.px(context, 168f)))
-        into.addView(Parts.keys(context, listOfNotNull(WordKey(context, "keep these ends") { var ok = false; engine.run({ ok = engine.saveTrim(o, from, to) != null }) { if (ok) page.host.say("Cut again.") else page.host.wrong("That is too little ink."); load() } },
-            o.docId?.let { id -> WordKey(context, "open its page", "open the page with its word") { page.openAt(id, o.wordId); shut() } })))
-    }
+    /** The word a sample was cut from, with this letter as what it is about. */
+    private fun origin(s: LetterSample) = engine.run({ engine.benchOf(s) }, urgent = true) { r -> r.getOrNull()?.let { cut(it, s.char) } ?: page.host.failed("Its word couldn't be laid out.") }
 }
 
 /** Every whole word. */
 @SuppressLint("ViewConstructor")
-class WordBrowser(page: HonePage, about: () -> List<View>, private val letter: (String) -> Unit) : Browser<WordSample>(page, "words", 1, 168f, about) {
+class WordBrowser(page: HonePage, about: () -> List<View>, shut: () -> Unit, private val letter: (String) -> Unit) : Browser<WordSample>(page, "words", 1, 168f, about, shut) {
     override fun list() = engine.wordList().map { (w, _) -> w to engine.wordSamplesOf(w) }
     override fun groups(name: String, heat: Boolean): List<Group<WordSample>> {
         val t = engine.wordTemplateOf(name); val rest = engine.wordSamplesOf(name).filter { s -> t?.second.orEmpty().none { it === s } }
@@ -342,6 +349,9 @@ class WordBrowser(page: HonePage, about: () -> List<View>, private val letter: (
     override fun paths(s: WordSample) = s.strokes
     override fun word(s: WordSample) = ""
     override fun source(s: WordSample) = s.source
+    override fun extra(these: List<WordSample>, into: LinearLayout): List<View> = listOf(
+        WordKey(context, "its letters", "where its letters begin and end") { if (these.size != 1) page.host.wrong("Pick one to see its letters.") else
+            engine.run({ engine.benchOf(these[0]) }, urgent = true) { r -> r.getOrNull()?.let { cut(it, these[0].text) } ?: page.host.wrong("No letters can be told apart in that one.") } })
     override fun onward(name: String): List<View> = listOf(LettersOf(page, name, letter))
     override fun delete(these: List<WordSample>) = engine.removeWordSamples(these)
     override fun putBack(these: List<WordSample>) { engine.addWordSamples(these) }
@@ -390,63 +400,6 @@ private class Listed(private val page: HonePage) : LinearLayout(page.activity) {
     }
 }
 
-/** A word's ink in parts, with a round handle at each place where one letter ends and the next begins. */
-@SuppressLint("ViewConstructor")
-class InkBounds(context: Context, name: String, private val ink: List<Vec>, private val starts: BooleanArray, private val marks: List<List<Vec>>,
-                private val parts: () -> List<Part>, private val bounds: () -> List<Int>, private val put: (Int, Int, Vec) -> Unit) : View(context) {
-    /** Ink from [start] until [end], what it is, and whether it was found surely. */
-    class Part(val start: Int, val end: Int, val label: String, val sure: Boolean)
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    private val all = ink + marks.flatten()
-    private val l = all.minOf { it.x }; private val t = all.minOf { it.y }; private val r = all.maxOf { it.x }; private val b = all.maxOf { it.y }
-    private val pad = Ui.dp(context, 28f)
-    private var held = -1
-    init { contentDescription = name }
-    private val k get() = minOf((width - 2 * pad) / maxOf(r - l, 1.0), (height - 2 * pad) / maxOf(b - t, 1.0)).coerceAtLeast(0.01)
-    /** Where ink point [i] is in this view. */
-    fun x(i: Int) = sx(ink[i.coerceIn(0, ink.lastIndex)]); fun y(i: Int) = sy(ink[i.coerceIn(0, ink.lastIndex)])
-    private fun sx(v: Vec) = (pad + (v.x - l) * k).toFloat()
-    private fun sy(v: Vec) = (pad + (v.y - t) * k).toFloat()
-    /** Where its handles are, in this view. */
-    fun handles(): List<Pair<Float, Float>> = bounds().map { x(it) to y(it) }
-    val widthFor: Float get() = ((r - l) / maxOf(b - t, 1.0)).toFloat()
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                held = bounds().withIndex().minByOrNull { hypot(x(it.value) - e.x, y(it.value) - e.y) }?.takeIf { hypot(x(it.value) - e.x, y(it.value) - e.y) < Ui.dp(context, 32f) }?.index ?: -1
-                if (held < 0) return false
-                parent.requestDisallowInterceptTouchEvent(true)
-            }
-            MotionEvent.ACTION_MOVE -> if (held >= 0) {
-                // along the ink from where it is, so it doesn't leap to another pass of the line
-                val now = bounds()[held]
-                put(held, ink.indices.minBy { hypot(x(it) - e.x, y(it) - e.y) + 0.4f * abs(it - now) }, Vec(l + (e.x - pad) / k, t + (e.y - pad) / k))
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> held = -1
-        }
-        invalidate(); return true
-    }
-
-    override fun onDraw(c: Canvas) {
-        val th = Ui.theme; c.drawColor(HexColor.withAlpha(th.page, 0xff))
-        p.style = Paint.Style.STROKE; p.strokeWidth = Ui.dp(context, 3f); p.color = HexColor.withAlpha(th.text, 0x60)
-        fun line(from: Int, to: Int) { for (i in from + 1..minOf(to, ink.lastIndex)) if (!starts[i]) c.drawLine(x(i - 1), y(i - 1), x(i), y(i), p) }
-        line(0, ink.lastIndex)
-        for (m in marks) for (i in 1 until m.size) c.drawLine(sx(m[i - 1]), sy(m[i - 1]), sx(m[i]), sy(m[i]), p)
-        val ps = parts()
-        // every other letter is heavier, so neighbours are told apart without colour
-        ps.forEachIndexed { i, q -> if (q.end > q.start) { p.color = th.text; p.strokeWidth = Ui.dp(context, if (i % 2 == 0) 4.5f else 2.5f); line(q.start, q.end) } }
-        p.style = Paint.Style.FILL; p.typeface = Ui.display; p.textSize = Ui.dp(context, 15f); p.textAlign = Paint.Align.CENTER
-        for (q in ps) { p.color = if (q.sure) th.text else th.signal
-            val mid = if (q.end > q.start) (q.start until q.end).let { s -> (x(s.first) + x(s.last)) / 2 } else x(q.start)
-            c.drawText(if (q.end > q.start) q.label + (if (q.sure) "" else " ?") else "no ${q.label}", mid, height - Ui.dp(context, 6f), p) }
-        p.color = th.signal
-        for ((i, at) in bounds().withIndex()) c.drawCircle(x(at), y(at), Ui.dp(context, if (i == held) 11f else 7f), p)
-    }
-}
-
 /** **practice**: a line to copy, a place to write it, and a look at each letter before it is kept. */
 @SuppressLint("ViewConstructor")
 class PracticeCard(context: Context, private val page: HonePage, changed: () -> Unit) : Low(context, changed) {
@@ -491,15 +444,18 @@ class PracticeCard(context: Context, private val page: HonePage, changed: () -> 
 
     private fun show(): Unit {
         val row = LinearLayout(context); pad = null; room?.removeAllViews()
-        for (w in practice.words) if (w.ink.size > 1) {
-            val v = InkBounds(context, "letters of ${w.text}", w.ink.points, w.ink.strokeStart, w.ink.marks.orEmpty().map { s -> s.points.map { Vec(it.x.toDouble(), it.y.toDouble()) } },
-                { w.letters.map { InkBounds.Part(it.start, it.end, it.char.toString(), it.status == dev.voidfemme.hone.core.LetterStatus.GOOD) } }, { w.letters.drop(1).map { it.start } }) { i, _, q -> w.moveBoundary(i + 1, q.x, q.y) }
-            row.addView(v, LinearLayout.LayoutParams((Ui.dp(context, 152f) * v.widthFor + Ui.dp(context, 56f)).toInt().coerceIn(Parts.px(context, 120f), Parts.px(context, 640f)), Parts.px(context, 208f)))
+        // a word alone has all the width there is; several stand side by side
+        val one = practice.words.size == 1; var touched: StrokeSlider? = null
+        for (w in practice.words) {
+            val r = w.recording; lateinit var v: StrokeSlider
+            v = StrokeSlider(context, "letters of ${w.text}", r, w.bench.unsure, null, page.host::say, { page.feel?.cue(Cue(CueKind.RATIO, listOf(1.0))) }) { w.recording = v.now; w.missing = w.bench.guessed intersect v.unsure; touched = v }
+            val wide = if (one) maxOf(room?.width ?: 0, Parts.px(context, 320f)) else Parts.px(context, maxOf(200f, 56f * r.letters.size + 40f, 48f * r.strokes.size + 40f))
+            row.addView(v, LinearLayout.LayoutParams(wide, Parts.px(context, 312f)))
         }
         room?.addView(android.widget.HorizontalScrollView(context).apply { addView(row) })
         bar(key("keep them", "keep these letters") { practice.accept { n -> if (n == null) page.host.failed("Those couldn't be kept.") else { page.host.say("Kept $n samples."); index++; if (isOpen) ask() } } },
-            key("write it again") { again() }, key("another", "another line to copy") { index++; ask() },
-            Parts.note(context, "Drag a dot to where one letter ends and the next begins. ? marks a letter that wasn't sure.").apply { setPadding(Parts.px(context, 12f), 0, 0, paddingBottom) })
+            key("undo", "undo the last change to the letters") { touched?.undo() }, key("write it again") { again() }, key("another", "another line to copy") { index++; ask() },
+            Parts.note(context, "${CutDesk.HOW.removeSuffix(" Tap one for more.")} ? marks a letter that wasn't sure.").apply { setPadding(Parts.px(context, 12f), 0, 0, paddingBottom) })
     }
     override fun close() { practice.clear(); super.close(); pad = null; room = null; said = null; keys = null }
 }

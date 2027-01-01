@@ -592,7 +592,8 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     /** After settings changed (saved, or set by a control): what they touch follows. [final]: the heavy parts too. */
     private fun settingsApplied(fx: Set<Settings.Effect>, final: Boolean) {
         if (final) {
-            if (Settings.Effect.CLEANUP in fx) tuningChanged()
+            // in grid mode the squares follow the room between lines, and digits stand in them
+            if (Settings.Effect.CLEANUP in fx || Settings.Effect.LAYOUT in fx && prefs.gridMode) tuningChanged()
             if (Settings.Effect.PALM in fx) {
                 surface.guarding = prefs.palmGuard
                 surface.palmMm = prefs.palmMm
@@ -637,7 +638,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** The day or the night theme. */
-    fun setNight(on: Boolean) = setTheme(if (on) Theme.BAUHAUS_NIGHT else Theme.BAUHAUS)
+    fun setNight(on: Boolean) = setTheme((if (on) Theme.BAUHAUS_NIGHT else Theme.BAUHAUS).inYourFont())
 
     private fun pageControls() = ControlLayer(activity).apply {
         onSet = { s, v, done -> setControl(s.control, v, done) }
@@ -4583,7 +4584,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         val tuning = prefs.tuning
         background(+1)
         // cleanup is what you're looking at, so it goes ahead of background reading
-        engine.run({ engine.clean(d, tuning, wordLayer.showLetters) }, urgent = true, name = "engine.clean") { res ->
+        engine.run({ engine.clean(d, tuning, wordLayer.showLetters, if (prefs.gridMode) gridCell() else null) }, urgent = true, name = "engine.clean") { res ->
             background(-1)
             // val r = res.getOrNull() ?: return@run say("Cleanup failed: ${res.exceptionOrNull()?.message}")
             val error = res.exceptionOrNull()
@@ -5830,13 +5831,13 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
     }
 
     /** The typefaces typed words can be set in: id and name. "hand" writes them with your letters. */
-    val fonts = listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono", "cursive" to "Cursive", "hand" to "In my hand")
+    val fonts get() = listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Mono", "cursive" to "Cursive", "hand" to "In my hand") + Fonts.all.map { it.id to it.name }
     fun fontFace(id: String): android.graphics.Typeface = when (id) {
         "serif" -> android.graphics.Typeface.SERIF
         "mono" -> android.graphics.Typeface.MONOSPACE
         "cursive" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
         "hand" -> Ui.letter
-        else -> android.graphics.Typeface.SANS_SERIF
+        else -> Fonts.typeface(id) ?: android.graphics.Typeface.SANS_SERIF
     }
 
     /** The typeface for new typed words. */
@@ -6684,6 +6685,41 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
         }
     }
 
+    // ---------- fonts of your own ----------
+
+    private val pickFonts = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val some = r.data?.clipData?.takeIf { r.resultCode == android.app.Activity.RESULT_OK }
+        val uris = if (some != null) (0 until some.itemCount).mapNotNull { some.getItemAt(it).uri } else listOfNotNull(chosen(r))
+        if (uris.isNotEmpty()) addFonts(uris.map { uri -> { activity.contentResolver.openInputStream(uri) ?: error("it can't be opened") } })
+    }
+
+    /** Asks for font files, one or several. Any file can be picked: few apps know a font's kind, and would grey it out. */
+    fun chooseFonts() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        runCatching { pickFonts.launch(i) }.onFailure { host.failed("No app here offers files") }
+    }
+
+    /** The fonts in the files that [from] open, brought in off the screen's thread ([Fonts.add]). */
+    fun addFonts(from: List<() -> java.io.InputStream>, done: (Result<Fonts.Told>) -> Unit = {}) {
+        val cache = activity.cacheDir
+        DocIo.run({ Fonts.add(from, cache) }) { r ->
+            r.fold({ if (it.added.isEmpty() && it.here.isEmpty()) host.failed(it.say()) else say(it.say()) }, { host.failed("The font couldn't be kept: ${it.message}") })
+            // the theme may have named it before it was here
+            if (r.getOrNull()?.added?.isNotEmpty() == true && Fonts.has(Ui.theme.font)) setTheme(Ui.theme)
+            stateChanged(); host.changed(); done(r)
+        }
+    }
+
+    /** Font [id] taken out. Words set in it stay as they are; what was to be set in it next goes back to Hone's own. */
+    fun removeFont(id: String) {
+        val name = Fonts.get(id)?.name ?: return
+        val typed = prefs.typeFont == id
+        Fonts.remove(id)
+        if (typed) prefs.typeFont = "sans"
+        if (Ui.theme.font == id) setTheme(Ui.theme.copy(font = Theme.DEFAULT.font))
+        say("$name is out. Words set in it stay as they are."); stateChanged(); host.changed()
+    }
+
     // ---------- another Hone's documents, letters and words ----------
 
     /** Something is being brought in now. */
@@ -6715,6 +6751,7 @@ class HonePage(val activity: ComponentActivity, val host: Host) {
             val got = u.getOrElse { over(Result.failure(it)); return@background }
             DocIo.run({ BringIn.docs(got.files, root, store, DocIo.waiting() + setOfNotNull(DocIo.open)) }) { r ->
                 val docs = r.getOrElse { over(Result.failure(it)); return@run }
+                Fonts.reload()
                 engine.run({ engine.bringIn(got.files, docs.ids) }, urgent = true, name = "engine.bring_in") { l ->
                     val (letters, words) = l.getOrElse { over(Result.failure(it)); return@run }
                     DocIo.run({ val theme = BringIn.rest(got.files, root, store, docs.ids); adopt(got.prefs, docs, got.backup) to theme }) { a ->

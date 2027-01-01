@@ -109,8 +109,7 @@ object Layout {
             val b = boxes.getValue(s)
             when {
                 !s.isMarkedText() && b.height > params.doodleHeight * unit && !wordLike(s, b, unit) -> unsure.add(s)
-                max(b.width, b.height) < 0.45 * unit -> minor.add(s)          // dots
-                b.height < 0.3 * unit && b.width < 2.0 * unit -> minor.add(s)  // t-crosses, dashes
+                isMinor(b, unit) -> minor.add(s)   // dots, t-crosses, dashes
                 else -> main.add(s)
             }
         }
@@ -328,6 +327,18 @@ object Layout {
             sum
         }
     }
+
+    /** One word's [strokes]: its letters' bodies, and the small ones that are dots and crosses, told apart by size. */
+    fun parted(strokes: List<InkStroke>): WordGroup {
+        val boxes = strokes.associateWith { Box.of(it.points.vecs())!! }; val unit = sizeUnit(boxes.values.toList())
+        val (minor, main) = strokes.partition { s -> isMinor(boxes.getValue(s), unit) }
+        return if (main.isEmpty()) WordGroup(minor, emptyList()) else WordGroup(main, minor)
+    }
+
+    /** Too small to be a letter's body: a dot, a t's cross, a dash. */
+    /** The same of a path in the library's own space, where a letter is 1 tall. */
+    fun isMinor(path: List<Vec>) = Box.of(path)?.let { isMinor(it, 1.0) } != false
+    private fun isMinor(b: Box, unit: Double) = max(b.width, b.height) < 0.45 * unit || b.height < 0.3 * unit && b.width < 2.0 * unit
 
     /**
      * A rough letter size: the typical height of the bigger strokes. Dots and crosses

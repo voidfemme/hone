@@ -4,6 +4,7 @@ import dev.voidfemme.hone.core.Doc
 import dev.voidfemme.hone.core.MapPlaces
 import dev.voidfemme.hone.core.Packed
 import dev.voidfemme.hone.core.PageSizes
+import dev.voidfemme.hone.core.WordLibrary
 import dev.voidfemme.hone.core.title
 import java.io.BufferedInputStream
 import java.io.EOFException
@@ -23,7 +24,7 @@ import java.util.zip.ZipInputStream
  * that is here. The same file brought in twice adds nothing the second time.
  *
  * A [Backup] is such a copy too, and holds more: deleted documents, the map, paper sizes, the
- * theme, sounds and every setting. Those come in where there is nothing of the kind here.
+ * theme, sounds, fonts and every setting. Those come in where there is nothing of the kind here.
  */
 object BringIn {
     class BadFile(message: String) : Exception(message)
@@ -55,7 +56,7 @@ object BringIn {
     // ---------------- out of the file ----------------
 
     private val NAME = Regex("[A-Za-z0-9_][A-Za-z0-9._-]*")
-    private val TOP = setOf("library.tsv", "words.tsv", "vocab.tsv", "misreads.tsv", "lookalikes.tsv", "returns.tsv", "style-history.tsv", "custom-words.txt",
+    private val TOP = setOf("library.tsv", "words.tsv", "words-aside.tsv", "vocab.tsv", "misreads.tsv", "lookalikes.tsv", "returns.tsv", "style-history.tsv", "custom-words.txt",
         "map.tsv", "paper-sizes.txt", "theme.txt", Backup.MARK)
     /** A deleted document still kept: its id, and when it went. */
     private val GONE = Regex("([A-Za-z0-9_][A-Za-z0-9._-]*)@([0-9]+)\\.json")
@@ -72,6 +73,7 @@ object BringIn {
             p.size == 1 && p[0] in TOP -> p[0]
             p.size == 2 && p[0] in setOf("docs", "pages") && p[1].endsWith(".json") -> p.joinToString("/")
             p.size == 2 && p[0] == "images" && !p[1].endsWith(".part") -> p.joinToString("/")
+            p.size == 2 && p[0] == "fonts" && Fonts.isFile(p[1]) -> p.joinToString("/")
             p.size == 2 && p[0] == "sounds" && p[1].endsWith(".wav") -> p.joinToString("/")
             p.size == 2 && p[0] == "corpus" && p[1].endsWith(".jsonl") -> p.joinToString("/")
             p.size == 3 && p[0] == "checkpoints" && p[2].endsWith(".json") -> p.joinToString("/")
@@ -252,7 +254,7 @@ object BringIn {
             before[f.name] = Came(sha(text), to, sha(Packed.read(out)))
             File(File(from, "checkpoints"), id).listFiles().orEmpty().forEach { c -> into(c, File(File(File(root, "checkpoints"), to), c.name)) }
         }
-        for (part in listOf("images", "pages", "sounds")) File(from, part).listFiles().orEmpty().forEach { into(it, File(File(root, part), it.name)) }
+        for (part in listOf("images", "pages", "sounds", "fonts")) File(from, part).listFiles().orEmpty().forEach { into(it, File(File(root, part), it.name)) }
         val tmp = File(root, "brought-in.tsv.tmp")
         tmp.writeText(before.entries.joinToString("") { (id, c) -> "$id\t${c.was}\t${c.here}\t${c.wrote}\n" }); tmp.renameTo(record(root))
         return Docs(ids, counts[1], counts[2], counts[3], counts[0], unreadable)
@@ -297,7 +299,14 @@ object BringIn {
             return new.size
         }
         val letters = samples("library.tsv", 3, 4, false)
+        // numbers kept as words there are put by, as those here are; punctuation is cut off once the words are read
+        val kept = lines(File(from, "words.tsv")); val numbers = WordLibrary.oddLines(kept.joinToString("\n")).filter { l -> l.substringBefore('\t').any { it.isDigit() } }
+        if (numbers.isNotEmpty()) {
+            Packed.write(File(from, "words.tsv"), (kept - numbers.toSet()).joinToString("") { it + "\n" }, false)
+            Packed.write(File(from, "words-aside.tsv"), (lines(File(from, "words-aside.tsv")) + numbers).joinToString("") { it + "\n" }, false)
+        }
         val words = samples("words.tsv", 1, 2, compress)
+        samples("words-aside.tsv", 1, 2, compress)
         // counts: the larger of the two, so the same file twice counts once
         for (name in listOf("vocab.tsv", "misreads.tsv")) {
             val got = lines(File(from, name)); if (got.isEmpty()) continue

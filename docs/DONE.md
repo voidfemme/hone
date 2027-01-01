@@ -61,6 +61,7 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Add a word to the word list, or remove one | the blade, word | `TextTest.whatAWordSays` |
 | Keep a drawing of yours as an emoji, so it is read and typed as one (asked for on 30 December) | the blade, word: type the emoji, then **keep as emoji** | `EmojiPageTest` |
 | Choose how typed words are set: your own hand, serif, sans, mono, cursive | text, typed words; the blade, word | `TextTest.howTypedWordsAreSet` |
+| Fonts of your own, from a .ttf, an .otf or the .zip one came in (asked for on 1 January): for typed words and for Hone's own, in backups too; taken out again, words set in them stay as they are | **add a font** in text, typed words, or in settings, theme, your fonts | `FontsTest`, core `FontFileTest` |
 | Typed letters that vary each time, and the weight of typed words | text, typed words | `TextTest.howTypedWordsAreSet` |
 | In your own hand, a capital with fewer than three examples is drawn in lowercase | happens by itself | `CapitalsTest.aCapitalYouHaveHardlyWrittenIsDrawnInLowercase` |
 | Lines stay as written (not in the list: asked for on 29 December): a dot, dash, number or box starts a line, three short lines under one another stay lines, a drawn ↵ starts a paragraph; on or off | the pen; text, list, **lines stay as written** | `WrittenLinesTest` |
@@ -156,7 +157,13 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Look up your other writings of the selected words, and of their letters | the blade, **forms** | `HandTest.aHighlightedWordLeadsToItsExamples` |
 | Compare letter samples by where they disagree (heat map) | hand, letters, more: where they disagree | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
 | Delete, move, merge or restore letter and word samples | hand, letters or words: press samples, then the keys under them (merging is for letters) | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| Correct where one letter ends and the next begins in a sample | practice, or a letter's own word: drag the round handles | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Correct where one letter ends and the next begins in a sample | practice; a letter, its word; or a word, its letters: slide the red circles under it, which click at pen lifts. The word and the letters beside it change too | `SliderTest.aWordWrittenByHandIsSharedOutAndKept` |
+| Write new examples of a letter or a word by hand, for one that is there or a new one | hand, letters or words: new, or write another | `SliderTest.aNewLetterIsWritten`, `SliderTest.aWordWrittenByHandIsSharedOutAndKept` |
+| Numbers are learned digit by digit, never as words | hand, letters; older numbers leave **words** by themselves | `NumbersTest.numbersKeptBeforeLeaveTheListAndTheirInkIsPutBy` |
+| Words are kept without the punctuation round them | hand, **words**: by itself, when a word is learned | `NumbersTest.punctuationIsCutOffAWordAndTwoCharactersAreOne` |
+| Name a letter with two or more characters and it becomes a word | hand, letters: move, or new | `NumbersTest.punctuationIsCutOffAWordAndTwoCharactersAreOne` |
+| Digits beside each other match in height, line and spacing, and each has its own square on the grid | by itself with tidying; page, paper: **grid** | `NumbersTest.aNumberOnThePageIsMatchedAndLearnedByItsDigits`, `DigitsTest` |
+| Give a stroke to several earlier letters, put strokes in another order, or take one out of a sample | the same place: pull it up, sideways, or down; or tap it, then the keys | `SliderTest.strokesAreTiedRearrangedAndRemoved` |
 | Take a letter sample back to the word it came from, or open that word in its document | hand, letters: pick one, its word; open its page | `HandTest.lettersFromAPageLeadBackToItAndMendIt` |
 | Rebuild averages of letters and words | hand, letters, more: work out the averages again | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
 | List which letters are written alike | hand, letters, more, written alike | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |

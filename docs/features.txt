@@ -65,6 +65,7 @@ First line indent
 Flip book: frames of a drawing made on the page itself, played by a flick
 Follow: a drawing turns, stretches, fills or changes frame with the time, a value on the page or a list's ticked boxes; a readout shows the time, the date or how many are ticked
 Forget all collected letters, or all style history
+Give a stroke to several earlier letters, put strokes in another order, or take one out of a sample
 Go back to where you were before following a link
 Go to a heading in this document
 Go to the opening document
@@ -150,6 +151,7 @@ Words glide into place when the page changes (on or off)
 Wrap words in brackets or quotation marks, or unwrap them
 Write a few words larger than the page shows them, then place them
 Write by hand
+Write new examples of a letter or a word by hand, for one that is there or a new one
 
 
 The apparatus and the pivots: fixed. Design around them, don't change them.
@@ -181,3 +183,7 @@ Parts: each is a small red dot with a triangle. There is always another one to t
 - Carry one back to storage to put it away.
 
 Both make small sounds as parts click together.
+Numbers are learned digit by digit, never as words
+Words are kept without the punctuation round them
+Name a letter with two or more characters and it becomes a word
+Digits beside each other match in height, line and spacing, and each has its own square on the grid

@@ -232,7 +232,7 @@ class Pad(context: Context, prefs: Prefs, private val letterDp: Float, private v
     private val p = Paint()
     /** One letter's height here, px, and the line they stand on. */
     val letter get() = Ui.dp(context, letterDp)
-    private val base get() = height / 2f + letter / 2
+    val base get() = height / 2f + letter / 2
     val strokes: List<InkStroke> get() = ink.strokes
     /** With no lines to write between. */
     var plain = false
