@@ -104,5 +104,10 @@ object Changes {
         "Your pages can be the same as a vimwiki on your computer. Turn it on in settings, machine, and pair the computer once; from then on Neovim syncs over your own network. Edit a page on either, or on both: different words are joined, and where the same words changed you choose.",
         "What nobody changed stays as it was, on both: your ink on the page, and every letter and space in the wiki's files. Words that come from the wiki are typed; written between two pairs of semicolons there, they come in your own letters.",
         "To-dos can be begun, half done, nearly done or dropped, as in vimwiki. A box with others set in under it fills up as those are ticked.",
+    ), listOf(
+        "Write examples by hand: in hand, letters or words, press new, or write another under a name. Say what it says and write it.",
+        "A word's strokes pull taut into one line, in the order you wrote them, with a red circle for each place where a letter ends. Slide a circle and it clicks where you lifted the pen. Slide a stroke to change when it was written, or pull it down and out to remove it.",
+        "Pull a stroke up to an earlier letter and it belongs to that one too, so one dash can cross every t in a word.",
+        "A word and its letters are one thing now: change where a letter ends, and the word and the letters beside it change with it. Pick an example and press its letters, or its word.",
     ))
 }

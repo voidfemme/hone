@@ -156,7 +156,9 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Look up your other writings of the selected words, and of their letters | the blade, **forms** | `HandTest.aHighlightedWordLeadsToItsExamples` |
 | Compare letter samples by where they disagree (heat map) | hand, letters, more: where they disagree | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
 | Delete, move, merge or restore letter and word samples | hand, letters or words: press samples, then the keys under them (merging is for letters) | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
-| Correct where one letter ends and the next begins in a sample | practice, or a letter's own word: drag the round handles | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
+| Correct where one letter ends and the next begins in a sample | practice; a letter, its word; or a word, its letters: slide the red circles under it, which click at pen lifts. The word and the letters beside it change too | `SliderTest.aWordWrittenByHandIsSharedOutAndKept` |
+| Write new examples of a letter or a word by hand, for one that is there or a new one | hand, letters or words: new, or write another | `SliderTest.aNewLetterIsWritten`, `SliderTest.aWordWrittenByHandIsSharedOutAndKept` |
+| Give a stroke to several earlier letters, put strokes in another order, or take one out of a sample | the same place: pull it up, sideways, or down; or tap it, then the keys | `SliderTest.strokesAreTiedRearrangedAndRemoved` |
 | Take a letter sample back to the word it came from, or open that word in its document | hand, letters: pick one, its word; open its page | `HandTest.lettersFromAPageLeadBackToItAndMendIt` |
 | Rebuild averages of letters and words | hand, letters, more: work out the averages again | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |
 | List which letters are written alike | hand, letters, more, written alike | `HandTest.practiceTeachesLettersAndTheyAreLookedAfter` |

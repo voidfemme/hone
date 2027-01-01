@@ -7,7 +7,13 @@ import java.util.Locale
  * y = 0, upright, x from 0), one path per pen-down. Whole words keep things
  * letters can't: your joins, ligatures and shortcuts in words you write often.
  */
-data class WordSample(val text: String, val strokes: List<List<Vec>>, val source: String = "", val synthetic: Boolean = false)
+data class WordSample(
+    val text: String, val strokes: List<List<Vec>>, val source: String = "", val synthetic: Boolean = false,
+    /** What its letters know it by ([LetterSample.of]); "" for one from before they did. */
+    val id: String = "",
+    /** Which of its marks are which letter; null when that was never kept. */
+    val cut: WordCut? = null,
+)
 
 /** Your average of a word, from samples written with the same number of pen lifts. */
 data class WordTemplate(val text: String, val strokes: List<List<Vec>>, val count: Int)
@@ -39,7 +45,7 @@ class WordLibrary {
     /** [resampled]: points are already at [spacing] (loading from disk), so don't resample again. */
     private fun store(s: WordSample, resampled: Boolean): Boolean {
         if (s.synthetic || s.text.isBlank() || s.strokes.isEmpty() || s.strokes.any { it.size < 2 }) return false
-        val kept = if (resampled) s else s.copy(strokes = s.strokes.map { resampleSpacing(it, spacing) })
+        val kept = if (resampled) s else spaced(s)
         // the same ink again with marks written later: in place of the one without (see [LetterLibrary.add])
         if (!resampled && s.source.isNotEmpty()) {
             val i = samples.indexOfFirst { o -> o.text == s.text && o.source == s.source && o.strokes.size < kept.strokes.size && o.strokes.indices.all { samePath(o.strokes[it], kept.strokes[it]) } }
@@ -50,6 +56,21 @@ class WordLibrary {
         if (mine.size > maxPerWord) { samples.remove(mine.first()); index = null }
         changed(s.text)
         return true
+    }
+
+    private fun spaced(s: WordSample): WordSample {
+        val now = s.strokes.map { resampleSpacing(it, spacing) }
+        return s.copy(strokes = now, cut = s.cut?.takeIf { it.fits(s.strokes) }?.spaced(s.strokes, now))
+    }
+
+    /** [new] in the place of [old] (found by identity), or added when that isn't here. What is kept of it, or null when it can't be. */
+    fun put(old: WordSample, new: WordSample): WordSample? {
+        if (new.synthetic || new.text.isBlank() || new.strokes.isEmpty() || new.strokes.any { it.size < 2 }) return null
+        val i = samples.indexOfFirst { it === old }
+        if (i < 0) return if (add(new)) samples.last { it.id == new.id } else null
+        // its points are spaced already
+        samples[i] = new; index = null; changed(old.text); changed(new.text)
+        return new
     }
 
     private val versions = HashMap<String, Int>()
@@ -111,12 +132,12 @@ class WordLibrary {
     }
 
     /** [these] samples (by identity) kept under [text] instead: for a word that was filed under the wrong text. */
-    fun relabel(these: List<WordSample>, text: String): Int {
+    fun relabel(these: List<WordSample>, text: String, /** Its marks are the same letters' places there. */ keepCut: Boolean = false): Int {
         val group = these.filter { s -> samples.any { it === s } && s.text != text }
         if (group.isEmpty() || text.isBlank()) return 0
         remove { s -> group.any { it === s } }
         var n = 0
-        for (s in group) if (store(s.copy(text = text), resampled = true)) n++
+        for (s in group) if (store(if (keepCut) s.copy(text = text) else s.copy(text = text, id = "", cut = null), resampled = true)) n++
         return n
     }
 
@@ -170,12 +191,13 @@ class WordLibrary {
         return leader.indices.map { Vec(sx[it] / n[it], sy[it] / n[it]) }
     }
 
-    // storage: text \t source \t stroke | stroke, each stroke "x,y;x,y;..."
+    // storage: text \t source \t stroke | stroke, each stroke "x,y;x,y;...", then its id and cut if it has them
     fun toTsv(): String = buildString {
-        appendLine("# text\tsource\tx,y;x,y|x,y;... (| between pen lifts)")
+        appendLine("# text\tsource\tx,y;x,y|x,y;... (| between pen lifts)\tid (optional)\twhich marks are which letter (optional)")
         for (s in samples) {
             append(s.text.replace("\t", " ")).append('\t').append(s.source.replace("\t", " ")).append('\t')
             s.strokes.forEachIndexed { k, st -> if (k > 0) append('|'); LetterLibrary.appendPath(this, st) }
+            if (s.id.isNotEmpty()) append('\t').append(s.id).append('\t').append(s.cut?.encode().orEmpty())
             append('\n')
         }
     }
@@ -195,7 +217,7 @@ class WordLibrary {
                     strokes.add(PathText.parse(path, from, bar, strict = false))
                     from = bar + 1
                 }
-                lib.store(WordSample(f[0], strokes, f[1]), resampled = true)
+                lib.store(WordSample(f[0], strokes, f[1], id = f.getOrNull(3).orEmpty(), cut = f.getOrNull(4)?.let { WordCut.decode(it) }?.takeIf { it.fits(strokes) }), resampled = true)
             }
             return lib
         }
@@ -203,9 +225,10 @@ class WordLibrary {
         /**
          * A word as a sample: its main ink, then its dots and crosses ([minor], page
          * coordinates) in the same normalized space, so a rebuilt word keeps them.
-         * Single-point dots are doubled so they survive as tiny strokes.
+         * Single-point dots are doubled so they survive as tiny strokes. With [a], where its
+         * letters are in [ink], it also keeps which marks are whose, and can be known by them.
          */
-        fun sample(ink: WordInk, text: String, source: String, minor: List<dev.voidfemme.ink.InkStroke> = emptyList()): WordSample {
+        fun sample(ink: WordInk, text: String, source: String, minor: List<dev.voidfemme.ink.InkStroke> = emptyList(), a: WordAlignment? = null): WordSample {
             val strokes = ArrayList<MutableList<Vec>>()
             ink.norm.forEachIndexed { i, v ->
                 if (ink.strokeStart[i] || strokes.isEmpty()) strokes.add(ArrayList())
@@ -220,7 +243,14 @@ class WordLibrary {
                     else -> pts
                 }
             }
-            return WordSample(text, main + marks, source)
+            val plain = WordSample(text, main + marks, source)
+            if (a == null || ink.strokes.size != strokes.size) return plain
+            // where each ink stroke went, and when it was written
+            val went = HashMap<Long, Int>(); val times = ArrayList<Long>()
+            ink.strokes.forEachIndexed { k, s -> if (strokes[k].size >= 2) { went[s.id] = times.size; times.add(s.points.first().timeMs) } }
+            minor.sortedBy { it.points.firstOrNull()?.timeMs ?: 0 }.forEach { s -> if (s.points.isNotEmpty()) { went[s.id] = times.size; times.add(s.points.first().timeMs) } }
+            val cut = WordCut.of(ink, a, minor, plain.strokes, times.indices.sortedBy { times[it] }) { went[it.id] ?: -1 } ?: return plain
+            return plain.copy(id = Forms.newId(), cut = cut)
         }
     }
 }

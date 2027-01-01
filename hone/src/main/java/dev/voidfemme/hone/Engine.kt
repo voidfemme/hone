@@ -696,7 +696,9 @@ class Engine private constructor(context: Context) {
         val clean = a.missingCount == 0 && (confirmed || a.goodFraction >= 0.8) && a.text.none { Letters.isSymbol(it) } &&
             // a word you typed or confirmed is a word whatever the list says; the list guards against misreads
             (confirmed || keepsAsWordForm(a.text))
-        return letters to (if (clean) WordLibrary.sample(ink, a.text, source, minor) else null)
+        val word = if (clean) WordLibrary.sample(ink, a.text, source, minor, a) else null
+        // its letters know it, so that cutting one again changes the others
+        return (if (word == null || word.id.isEmpty()) letters else letters.map { it.copy(of = word.id) }) to word
     }
 
     /**
@@ -823,19 +825,19 @@ class Engine private constructor(context: Context) {
     /**
      * Worker side. A sample line checked word by word, so the first word can be looked at
      * while the rest are still being worked out. The ink is shared out over the prompt's
-     * words ([PromptWords]); each word is aligned on its own and handed to [onWord] on the
+     * words ([PromptWords]); each word is aligned on its own and laid out ([Bench]) for [onWord] on the
      * UI thread as (its index, how many words, its ink and alignment) as soon as it's done.
      * Stops early once [cancelled] says so. A line that can't be shared out, or a single
      * word, is aligned whole and comes back as one part. Null when there's no ink.
      */
     fun alignPromptWords(
         strokes: List<InkStroke>, text: String, cancelled: () -> Boolean,
-        onWord: (Int, Int, Pair<WordInk, WordAlignment>) -> Unit,
+        onWord: (Int, Int, Bench?) -> Unit,
     ): List<Pair<WordInk, WordAlignment>>? {
         val tokens = dev.voidfemme.hone.core.PromptWords.tokens(text)
         Perf.current()?.put("words", tokens.size)
         return Perf.part("align_words") {
-            dev.voidfemme.hone.core.PromptLine.align(strokes, text, library(), cancelled) { k, n, r -> main.post { onWord(k, n, r) } }
+            dev.voidfemme.hone.core.PromptLine.align(strokes, text, library(), cancelled) { k, n, r -> val b = benchOf(r.first, r.second, "prompt"); main.post { onWord(k, n, b) } }
         }
     }
 
@@ -951,7 +953,7 @@ class Engine private constructor(context: Context) {
     fun findOrigin(s: LetterSample): LetterOrigin? = Perf.part("letter_origin") {
         when {
             s.source.startsWith("doc-") -> originInDoc(s)
-            s.source == "prompt" -> originInSamples(s)
+            s.source == "prompt" || s.source == BY_HAND -> originInSamples(s)
             else -> null
         }
     }
@@ -1045,22 +1047,89 @@ class Engine private constructor(context: Context) {
         return LetterOrigin(s, ink, a, focus, spot.start, spot.end, spot.exact, ink.marks.orEmpty(), null, null, "in a practice line: “${c.text}”", context, how)
     }
 
+    // ---------------- a word and its letters ----------------
+
+    private fun forms() = dev.voidfemme.hone.core.Forms(library(), words())
+
     /**
-     * Worker side. [o]'s letter cut out again from [start] to [end] of its word, with its
-     * own dots and crosses, and put in place of the old sample, checked by you. Returns the
-     * new sample, or null when that's too little ink or the old one is gone.
+     * A word laid out with its strokes in the order written, and whose each of them is, to be set
+     * right: [recording] is how it is now. [focus] is the letter it was opened from; [unsure] are
+     * letters whose place isn't sure, and of them [guessed] were not found at all.
      */
-    fun saveTrim(o: LetterOrigin, start: Int, end: Int): LetterSample? {
-        val s = o.sample
-        val base = o.alignment?.letters ?: listOf(dev.voidfemme.hone.core.LetterMatch(s.char.first(), 0, start, end, 0.0, null, dev.voidfemme.hone.core.LetterStatus.GOOD))
-        val focus = o.focus ?: 0
-        val letters = dev.voidfemme.hone.core.LetterSource.withFocus(base, focus, start, end)
-        val a = WordAlignment(o.alignment?.text ?: s.char, letters, emptyList(), 0.0)
-        val cut = Aligner.samples(o.ink, a, s.form, s.source, acceptWeak = true, marks = o.marks, confirmed = true, only = focus).firstOrNull() ?: return null
-        val fresh = cut.copy(char = s.char, word = s.word.ifEmpty { cut.word })
-        if (!library().replace(s, fresh)) return null
-        libraryChanged()
-        return fresh
+    class Bench(
+        val word: dev.voidfemme.hone.core.WordSample, val recording: dev.voidfemme.hone.core.Recording, val focus: Int? = null, val unsure: Set<Int> = emptySet(), val guessed: Set<Int> = emptySet(),
+        internal val known: Map<Int, LetterSample> = emptyMap(), internal val asWord: Boolean = true, internal val teach: Boolean = false,
+        /** The page it is written on, and the word there. */
+        val docId: String? = null, val wordId: Long? = null,
+        /** What there is to say about it. */
+        val note: String = "",
+        /** The ink it was made of, for the record of what was written. */
+        internal val ink: Pair<WordInk, WordAlignment>? = null,
+    ) {
+        /** It is a letter by itself: there is no word around it. */
+        val alone get() = !asWord && recording.letters.size == 1 && ink == null
+    }
+
+    /** Worker side. One of the whole words kept, to be set right; null when its letters can't be told apart. */
+    fun benchOf(w: dev.voidfemme.hone.core.WordSample): Bench? = forms().recording(w)?.let { r -> val (f, new) = r.filled(); Bench(w, f, unsure = new, guessed = new, docId = w.source.takeIf { it.startsWith("doc-") }) }
+
+    /** Worker side. The word [s] was cut from, with [s] as its focus: the one kept with it, or found again in its page or practice line; else the letter by itself. */
+    fun benchOf(s: LetterSample): Bench = Perf.part("letter_bench") {
+        val doc = s.source.takeIf { it.startsWith("doc-") }
+        forms().wordOf(s)?.let { (w, i) -> benchOf(w)?.let { b -> return@part Bench(w, b.recording, i, b.unsure, b.guessed, mapOf(i to s), docId = doc) } }
+        findOrigin(s)?.let { o -> fromOrigin(o)?.let { return@part it } }
+        val strokes = listOf(s.points) + s.marks; val at = strokes.runningFold(0) { n, p -> n + p.size }.dropLast(1)
+        val word = dev.voidfemme.hone.core.WordSample(s.char, strokes, s.source, cut = dev.voidfemme.hone.core.WordCut(strokes.indices.toList(), at, at.map { setOf(0) }))
+        Bench(word, dev.voidfemme.hone.core.Recording(s.char.take(1), strokes, word.cut!!), 0, known = mapOf(0 to s), asWord = false,
+            note = if (s.word.isEmpty()) "" else "Its word can't be found any more: it was merged, or its page or word is gone. This is the letter by itself.")
+    }
+
+    private fun fromOrigin(o: LetterOrigin): Bench? {
+        val a0 = o.alignment ?: return null; val focus = o.focus ?: return null
+        val a = a0.copy(letters = dev.voidfemme.hone.core.LetterSource.withFocus(a0.letters, focus, o.start, o.end))
+        val w = WordLibrary.sample(o.ink, a.text, o.sample.source, o.marks, a).copy(id = ""); val cut = w.cut ?: return null
+        return Bench(w, dev.voidfemme.hone.core.Recording(w.text, w.strokes, cut), focus, known = mapOf(focus to o.sample), asWord = false, docId = o.docId, wordId = o.wordId, note = "${o.sample.char} ${o.where}. ${o.how}")
+    }
+
+    /** Worker side. A word just written, its letters found as well as they can be; [a] is where they are in [ink]. Null when that can't be said at all. */
+    fun benchOf(ink: WordInk, a: WordAlignment, source: String): Bench? {
+        val w = WordLibrary.sample(ink, a.text, source, ink.marks.orEmpty(), a).copy(id = ""); val cut = w.cut ?: return null
+        val (r, new) = dev.voidfemme.hone.core.Recording(a.text, w.strokes, cut).filled()
+        val weak = a.letters.indices.filter { a.letters[it].status != dev.voidfemme.hone.core.LetterStatus.GOOD }
+        return Bench(w.copy(cut = r.cut), r, unsure = new + weak, guessed = new, asWord = a.text.isNotEmpty() && a.text.none { it.isWhitespace() || Letters.isSymbol(it) }, teach = true, ink = ink to a)
+    }
+
+    /** Worker side. [text], written by hand in [strokes] as an example of it; null when its letters can't be found at all. */
+    fun benchOf(strokes: List<InkStroke>, text: String): Bench? =
+        dev.voidfemme.hone.core.PromptLine.align(strokes, text, library())?.singleOrNull()?.let { (ink, a) -> benchOf(ink, a, BY_HAND) }
+
+    /** Worker side. One letter written by itself, standing on the line at [base] in letters [xHeight] tall. Whether it was kept. */
+    fun keepLetter(strokes: List<InkStroke>, char: String, base: Double, xHeight: Double): Boolean {
+        // as upright as your writing would make it
+        val lean = history().average(System.currentTimeMillis(), 30.0)?.slant ?: 0.0
+        val m = LineMetrics(dev.voidfemme.hone.core.Line(0.0, base), xHeight, lean, true)
+        val g = Layout.parted(strokes); val w = WordLibrary.sample(WordInk.from(g, m), char, BY_HAND, g.minor)
+        if (w.strokes.isEmpty()) return false
+        val n = forms().keep(w, dev.voidfemme.hone.core.Recording(char, w.strokes, dev.voidfemme.hone.core.WordCut(w.strokes.indices.toList(), listOf(0), listOf(setOf(0)))), asWord = false)?.added ?: 0
+        if (n > 0) libraryChanged()
+        return n > 0
+    }
+
+    /** Worker side. [b] as [r] now has it: the word, and every letter that this changes. [skip]: letters whose place is still a guess stay out, and with any of them so does a word not kept before. */
+    fun keep(b: Bench, r: dev.voidfemme.hone.core.Recording, skip: Set<Int> = emptySet()): dev.voidfemme.hone.core.Forms.Kept? =
+        forms().keep(b.word, r, b.known, b.asWord && skip.isEmpty() && r.letters.indices.all { r.body(it) != null }, b.teach, skip)?.also { libraryChanged() }
+
+    /** Where each letter of [b]'s ink is as [r] has it, for the record: from its first point to its last. */
+    fun lettersOf(b: Bench, r: dev.voidfemme.hone.core.Recording): WordAlignment? {
+        val (ink, a) = b.ink ?: return null
+        val strokeOf = b.word.strokes.withIndex().associate { (k, s) -> System.identityHashCode(s) to k }
+        // the word's first strokes are the ink's, in its order; its marks follow them
+        val first = ArrayList<Int>(); var n = 0; for (s in ink.strokes) { if (s.points.size >= 2) first.add(n); n += s.points.size }
+        return a.copy(letters = a.letters.mapIndexed { i, l ->
+            val p = r.body(i) ?: return@mapIndexed l.copy(status = dev.voidfemme.hone.core.LetterStatus.MISSING, end = l.start)
+            val at = (r.start(p) until r.end(p)).mapNotNull { q -> val k = r.strokeAt(q); first.getOrNull(strokeOf[System.identityHashCode(r.strokes[r.cut.order[k]])] ?: -1)?.plus(q - r.begins[k]) }
+            if (at.isEmpty()) l else l.copy(start = at.min(), end = at.max() + 1, status = if (l.status == dev.voidfemme.hone.core.LetterStatus.MISSING) dev.voidfemme.hone.core.LetterStatus.WEAK else l.status)
+        })
     }
 
     /** Worker side. Every whole word you've written samples of, with how many, most first. */
@@ -1267,7 +1336,7 @@ class Engine private constructor(context: Context) {
     fun relabelSamples(these: List<LetterSample>, char: String): Int = library().relabel(these, char).also { if (it > 0) libraryChanged() }
 
     /** Worker side. Word samples filed under [text] instead. */
-    fun relabelWordSamples(these: List<dev.voidfemme.hone.core.WordSample>, text: String): Int = words().relabel(these, text).also { if (it > 0) libraryChanged() }
+    fun relabelWordSamples(these: List<dev.voidfemme.hone.core.WordSample>, text: String): Int = forms().relabel(these, text).also { if (it > 0) libraryChanged() }
 
     // ---------------- typing in your hand, look-alikes ----------------
 
@@ -1310,6 +1379,9 @@ class Engine private constructor(context: Context) {
     }
 
     companion object {
+        /** Where an example comes from that was written in the letters' or words' own drawer. */
+        const val BY_HAND = "hand"
+
         /** Changes whenever the strokes do (added, removed, moved, retagged). */
         fun fingerprint(strokes: List<InkStroke>): Long {
             var h = 1125899906842597L
