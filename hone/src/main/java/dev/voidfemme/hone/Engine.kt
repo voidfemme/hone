@@ -441,7 +441,9 @@ class Engine private constructor(context: Context) {
             val moved = HashMap<Long, InkStroke>()
             for (w in doc.words) {
                 if (w.group.key in fontKeys) continue
-                moved.putAll(Monospace.applyLine(listOf(Monospace.LineWord(w.group, aligns[w.group.key]?.second)), byId, tuning.cleanup.cellWidth, tuning.cleanup.monospace))
+                // letters guessed at are left where they are, and one letter height for the whole page keeps the cells equal
+                val (ink, letters) = aligns[w.group.key]?.takeIf { w.group.key !in cautious } ?: continue
+                moved.putAll(Monospace.applyLine(listOf(Monospace.LineWord(w.group, letters, ink.strokes)), byId, tuning.cleanup.cellWidth, tuning.cleanup.monospace, w.metrics, target?.xHeight))
             }
             cleaned = cleaned.map { moved[it.id] ?: it }
             Perf.current()?.put("monospace", 1)
