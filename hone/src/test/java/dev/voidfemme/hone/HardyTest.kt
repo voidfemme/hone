@@ -63,6 +63,13 @@ class HardyTest : Drawers() {
         return Doc("odd", 0L, listOf(Paragraph(ws)))
     }
 
+    @Test fun oneBadNumberStaysAsWritten() {
+        val d = written(4, "12") { trap(it, "Digits") }
+        val r = work { engine.clean(d, grid, true, 1.3) }
+        assertEquals(setOf(d.words[1].id), r.leftAlone); assertEquals(4, r.strokes.size)
+        assertTrue(work { engine.clean(written(4, "12") { it }, grid, true, 1.3) }.leftAlone.isEmpty())
+    }
+
     @Test fun oneBadWordDoesNotKeepThePageFromBeingTidied() {
         for (step in listOf("Cleanup", "WordInk")) {
             val d = written(4, "nun") { trap(it, step) }
