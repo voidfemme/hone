@@ -98,7 +98,7 @@ class HardyTest : Drawers() {
         }
         checkAll(PropTestConfig(seed = 192146, iterations = 60), Arb.list(Arb.list(word, 1..4), 1..3)) { ps ->
             val d = Doc("any", 0L, ps.map { Paragraph(it) })
-            work { engine.clean(d, grid, true) }.let { r -> assertEquals(why(), emptySet<Long>(), r.leftAlone) }
+            work { engine.clean(d, grid, true, 1.3) }.let { r -> assertEquals(why(), emptySet<Long>(), r.leftAlone) }
             work { engine.read(d, null, learn = false, reread = true) }.let { r -> assertEquals(why(), 0, r.failed) }
             engine.store.saveDoc(d)
             // everything with any ink in it

@@ -447,7 +447,7 @@ class Engine private constructor(context: Context) {
         val aligns = HashMap<String, Pair<WordInk, WordAlignment>>()
         staleBudget = 12
         // numbers digit by digit, once the writing round them is tidied
-        val set = Perf.part("digits") { digits(doc.words, fontKeys, cautious, byId, frames, tuning.cleanup, target, grid, held = true) }
+        val set = Perf.part("digits") { digits(doc.words, fontKeys, cautious, byId, frames, tuning.cleanup, target, grid, held = true) { w, e -> Log.e("HONE_CLEANUP", "number ${w.id} left as written", e); left.add(w.id) } }
         if (set.isNotEmpty()) cleaned = cleaned.map { set[it.id] ?: it }
         if (wantAlignments || tuning.cleanup.monospace > 0) {
             for (w in doc.words) {
@@ -522,7 +522,8 @@ class Engine private constructor(context: Context) {
      * [dev.voidfemme.hone.core.Digits]): their strokes by id. [now] are the strokes tidied so far; [frames] learns
      * where each number stands on the [grid]. [held]: these are the page's own words, kept for next time.
      */
-    private fun digits(words: List<DocWord>, fontKeys: Set<String>, cautious: Set<String>, now: Map<Long, InkStroke>, frames: MutableMap<String, WordFrame>, settings: CleanupSettings, target: StyleTarget?, grid: Double?, held: Boolean): Map<Long, InkStroke> {
+    private fun digits(words: List<DocWord>, fontKeys: Set<String>, cautious: Set<String>, now: Map<Long, InkStroke>, frames: MutableMap<String, WordFrame>, settings: CleanupSettings, target: StyleTarget?, grid: Double?, held: Boolean,
+                       /** Told of a word it goes wrong on, which stays as it is. */ wrong: (DocWord, Exception) -> Unit = { w, e -> Log.e("HONE_CLEANUP", "number ${w.id} left alone", e) }): Map<Long, InkStroke> {
         val rules = dev.voidfemme.hone.core.Digits
         val even = rules.eager(settings.size)
         if (words.isEmpty() || even == 0.0 && grid == null) return emptyMap()
@@ -533,7 +534,7 @@ class Engine private constructor(context: Context) {
         val numbers = words.map { w ->
             val text = w.text?.text?.trim() ?: return@map null
             if (!plain(w) || !(rules.hasDigit(text) || dev.voidfemme.hone.core.Numbers.isSumPart(text))) null
-            else dev.voidfemme.hone.core.Digits.Number.of(w.group, text) { alignCached(w.group, w.metrics, text).also { found[w.id] = it.second } }
+            else try { dev.voidfemme.hone.core.Digits.Number.of(w.group, text) { alignCached(w.group, w.metrics, text).also { found[w.id] = it.second } } } catch (e: Exception) { wrong(w, e); null }
         }
         val heights = numbers.flatMap { it?.heights.orEmpty() }
         if (heights.isEmpty()) return emptyMap()
@@ -546,7 +547,9 @@ class Engine private constructor(context: Context) {
             val cell = grid?.takeIf { dev.voidfemme.hone.core.Numbers.isSumPart(w.text?.text) }?.let { it * letter / w.size }
             val of = w.group.strokes.map { now[it.id] }
             val had = setNumbers[w.id]?.takeIf { held && it.found === found[w.id] && it.base == f.baseline && it.tall == t && it.cell == cell && it.settings == settings && it.of.size == of.size && it.of.indices.all { k -> it.of[k] === of[k] } }
-            val r = (had ?: SetNumber(of, found[w.id], f.baseline, t, cell, settings, n.set(now, f.baseline, t, even, rules.eager(settings.baseline), cell)).also { if (held) setNumbers[w.id] = it }).result ?: continue
+            val set = had ?: try { SetNumber(of, found[w.id], f.baseline, t, cell, settings, n.set(now, f.baseline, t, even, rules.eager(settings.baseline), cell)) } catch (e: Exception) { wrong(w, e); continue }
+            if (held) setNumbers[w.id] = set
+            val r = set.result ?: continue
             for (st in r.strokes) out[st.id] = st
             if (r.from != null) frames[w.group.key] = f.copy(from = r.from, to = r.to)
         }
