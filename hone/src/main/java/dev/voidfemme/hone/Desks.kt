@@ -70,7 +70,7 @@ class CutDesk(private val page: HonePage, private val bench: Engine.Bench, priva
             val parts = listOfNotNull(k.changed.takeIf { it > 0 }?.let { "$it ${n(it)} changed with it" }, k.added.takeIf { it > 0 }?.let { "$it new ${n(it)}" }, k.gone.takeIf { it > 0 }?.let { "$it ${n(it)} taken out" })
             val left = skip.map { said[it] }.joinToString(" and "); val note = if (left.isEmpty()) "" else " Not $left: slide where it begins first."
             val digits = if (bench.word.text.length < 2 || WordLibrary.bare(bench.word.text) == bench.word.text && WordLibrary.isForm(bench.word.text)) "" else if (bench.word.text.any { it.isDigit() }) " Numbers are kept digit by digit, under letters."
-                else if (bench.asWord && skip.isEmpty()) " The word is kept as ${WordLibrary.bare(bench.word.text)}, without its punctuation." else ""
+                else if (bench.asWord && skip.isEmpty()) " The word is kept as ${WordLibrary.bare(bench.word.text)}, and its marks by themselves." else ""
             page.host.say("Kept" + (if (parts.isEmpty()) "." else ": ${parts.joinToString(", ")}.") + digits + note)
             done(true)
         }
@@ -93,7 +93,7 @@ class WriteDesk(private val page: HonePage, private val letter: Boolean, said: S
     private val what = FieldRow(context, if (letter) "which letter it is" else "what it says", { said }, { null }).apply { setText(said); keeps = true; hint = if (letter) "a letter" else "a word"; setHintTextColor(Ui.theme.labels) }
     private val pad = Pad(context, page.settings, if (letter) 64f else 48f).also { it.width(Ui.dp(context, page.settings.strokeWidthDp) * 2) }
     private val count: TextView = Parts.words(context, "", 13f, quiet = true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-    /** What [s] is kept under here, to go back to: a word without its punctuation. Null for what has gone elsewhere: a number is only its digits, and two letters are a word. */
+    /** What [s] is kept under here, to go back to: a word without its punctuation. Null for what has gone elsewhere: a number is only its digits, and several letters are each by themselves. */
     private fun under(s: String) = if (letter) s.takeUnless { WordLibrary.isSeveral(it) } else WordLibrary.bare(s).takeIf { WordLibrary.isForm(it) }
     private var last: String? = if (kept > 0) under(said) else null
 
@@ -119,13 +119,13 @@ class WriteDesk(private val page: HonePage, private val letter: Boolean, said: S
     private fun tell() { count.text = if (kept == 0) "" else "$kept kept"; count.setPadding(Parts.px(context, 12f), Parts.px(context, 16f), 0, 0) }
 
     private fun keep() {
-        val s = ready() ?: return; if (WordLibrary.isSeveral(s)) { page.host.say("More than one letter is a word: it goes under words."); return find() }
+        val s = ready() ?: return; if (WordLibrary.isSeveral(s)) { return find() }
         val ink = pad.strokes; val base = pad.base.toDouble(); val high = pad.letter.toDouble()
         page.library.run({ page.library.keepLetter(ink, s, base, high) }, urgent = true) { r -> if (r.getOrDefault(false)) again(s) else page.host.failed("That couldn't be kept.") }
     }
     private fun find() {
         val s = ready() ?: return; val ink = pad.strokes; val was = kept
-        page.library.run({ page.library.benchOf(ink, s) }, urgent = true) { r ->
+        page.library.run({ page.library.benchOf(ink, s, lettersOnly = letter) }, urgent = true) { r ->
             val b = r.getOrNull() ?: return@run page.host.wrong("The letters couldn't be found. Writing it larger helps.")
             if (isAttachedToWindow && kept == was) look(b, s, was)
         }

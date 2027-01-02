@@ -64,25 +64,28 @@ class Forms(private val letters: LetterLibrary, private val words: WordLibrary) 
     fun keepBare(w: WordSample): Boolean {
         val b = bare(w) ?: return false
         if (words.samples(b.text).size >= words.maxPerWord || !words.add(b)) return false
+        for (s in around(w)) if (letters.samples(s.char).size < letters.maxPerChar) letters.add(s)
         if (w.id.isNotEmpty()) { val lead = WordLibrary.before(w.text); val n = b.text.count { !it.isWhitespace() }
             for (s in letters.all().filter { it.of == w.id }) letters.replace(s, if (s.at - lead in 0 until n) s.copy(word = b.text, at = s.at - lead) else s.copy(of = "", at = -1)) }
         return true
     }
 
-    /**
-     * [these] letters are really [text], which is more than one: they are kept as words, or, a number, as its
-     * digits. How many were; the rest stay as they are.
-     */
-    fun toWords(these: List<LetterSample>, text: String): Int {
-        var moved = 0
-        for (s in these) {
-            val w = WordSample(text, listOf(s.points) + s.marks, s.source); val name = WordLibrary.bare(text)
-            val done = if (text.any { it.isDigit() }) recording(w)?.takeIf { r -> r.letters.indices.all { r.body(it) != null } }?.let { keep(w, it, asWord = false)!!.added > 0 } ?: false
-                else if (name != text) bare(w)?.let { words.add(it) } ?: false
-                else words.add(recording(w)?.takeIf { r -> r.letters.indices.all { r.body(it) != null } }?.let { w.copy(id = newId(), cut = it.cut) } ?: w)
-            if (done) { letters.remove { it === s }; moved++ }
-        }
-        return moved
+    /** The marks round the word in [w], each a sample of its own: "hello-" is a hello and a dash. Those whose ink can't be told apart are left out. */
+    private fun around(w: WordSample): List<LetterSample> {
+        val r = recording(w) ?: return emptyList()
+        return r.letters.indices.filter { Letters.isSymbol(r.letters[it]) }.mapNotNull { i -> r.letter(i)?.let { (p, m) -> LetterSample(r.letters[i].toString(), Form.CURSIVE, p, confirmed = false, source = w.source, marks = m, word = w.text) } }
+    }
+
+    /** [w] is one mark and nothing else, kept as a word by an older version: it is kept among the letters. */
+    fun keepMark(w: WordSample): Boolean {
+        if (w.text.length != 1 || !Letters.isSymbol(w.text[0]) || w.strokes.isEmpty() || letters.samples(w.text).size >= letters.maxPerChar) return false
+        return letters.add(LetterSample(w.text, Form.CURSIVE, w.strokes[0], confirmed = false, source = w.source, marks = w.strokes.drop(1)))
+    }
+
+    /** The letter sample [s] as what it really is, the several letters of [text], to be shared out among them. Null when that can't be told at all. */
+    fun several(s: LetterSample, text: String): Pair<WordSample, Recording>? {
+        val w = WordSample(text, listOf(s.points) + s.marks, s.source)
+        return recording(w)?.let { w to it.settled() }
     }
 
     /** What [keep] did: the word as it is now, and how many letters are new, were changed, and went. */
@@ -96,7 +99,7 @@ class Forms(private val letters: LetterLibrary, private val words: WordLibrary) 
      * The punctuation round a word is cut off it, and kept among the letters. [teach]: letters
      * that no sample was kept of, and that this doesn't change, are kept too; [skip] are not.
      */
-    fun keep(w: WordSample, r: Recording, known: Map<Int, LetterSample> = emptyMap(), asWord: Boolean = true, teach: Boolean = true, skip: Set<Int> = emptySet()): Kept? {
+    fun keep(w: WordSample, r: Recording, known: Map<Int, LetterSample> = emptyMap(), asWord: Boolean = true, teach: Boolean = true, skip: Set<Int> = emptySet(), /** The word it was all written in, when [w] is only some letters of it. */ within: String? = null): Kept? {
         val was = recording(w)
         val mine = (if (was == null) r.letters.map { null } else kept(w, was)).mapIndexed { i, s -> known[i] ?: s }
         val whole = WordLibrary.isForm(w.text) && (asWord || words.samples(w.text).any { it === w })
@@ -114,7 +117,7 @@ class Forms(private val letters: LetterLibrary, private val words: WordLibrary) 
             if (cut == null) { if (old != null) { letters.remove { it === old }; gone++ }; continue }
             val kept = old != null && i !in known && before != null; val same = kept && before == cut   // what it doesn't change stays to the point
             val s = LetterSample(old?.char ?: r.letters[i].toString(), old?.form ?: Form.CURSIVE, if (kept && before!!.first == cut.first) old!!.points else cut.first, confirmed = true, source = w.source,
-                marks = if (kept && before!!.second == cut.second) old!!.marks else cut.second, word = if (r.letters.size == 1 && !whole) old?.word.orEmpty() else if (its != null && i in its) core.text else w.text, of = if (its != null && i in its) core.id else id, at = if (its != null) (if (i in its) i - lead else -1) else i)
+                marks = if (kept && before!!.second == cut.second) old!!.marks else cut.second, word = if (within != null) within else if (r.letters.size == 1 && !whole) old?.word.orEmpty() else if (its != null && i in its) core.text else w.text, of = if (its != null && i in its) core.id else id, at = if (its != null) (if (i in its) i - lead else -1) else i)
             if (old != null && letters.replace(old, s)) { if (!same) changed++ } else if (old == null && (teach || before != cut) && letters.add(s)) added++
         }
         return Kept(stored, added, changed, gone)

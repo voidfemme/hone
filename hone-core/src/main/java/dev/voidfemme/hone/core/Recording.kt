@@ -86,6 +86,9 @@ data class WordCut(val order: List<Int>, val at: List<Int>, val owners: List<Set
     }
 }
 
+/** How much of a stroke, at its end, is too little to be another letter: see [Recording.settled]. */
+private const val SLIVER = 0.15
+
 /**
  * A word as it was written down, mark after mark, and what belongs to which letter. Every change
  * gives a new one, so taking a step back is keeping the one before.
@@ -143,6 +146,18 @@ class Recording(val text: String, val strokes: List<List<Vec>>, val cut: WordCut
             val two = r.divided(p); r = two.with(owners = two.cut.owners.toMutableList().also { it[if (before != null) p + 1 else p] = setOf(i) }); new.add(i)
         }
         return r to new
+    }
+    /** Without the slivers: a few points at the end of a stroke that is another letter's otherwise go with the rest of it, unless they are all their letter has. */
+    fun settled(): Recording {
+        for (p in 0 until pieces) {
+            val k = strokeAt(start(p)); val from = begins[k]; val to = from + strokes[cut.order[k]].size
+            if (end(p) > to || end(p) - start(p) > (to - from) * SLIVER) continue
+            val r = when { start(p) > from && start(p - 1) >= from -> joined(p)
+                end(p) < to && end(p + 1) <= to -> with(cut.at.toMutableList().also { it.removeAt(p + 1) }, cut.owners.toMutableList().also { it.removeAt(p) })
+                else -> continue }
+            if (letters.indices.all { body(it) == null || r.body(it) != null }) return r.settled()
+        }
+        return this
     }
     private fun owners0() = cut.owners.indices.firstOrNull { owners(it).isEmpty() }
 

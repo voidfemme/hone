@@ -66,7 +66,7 @@ class Page(val id: String, val created: Long) {
  *   pages/<id>.json      the old free-form pages, kept untouched after converting
  *   library.tsv          every letter sample (see LetterLibrary)
  *   words.tsv            whole-word samples (see WordLibrary)
- *   words-aside.tsv      what older versions kept as whole words and no longer are (numbers, words whose punctuation can't be cut off), set aside: nothing reads them
+ *   words-aside.tsv      what older versions kept as whole words and no longer are (numbers, words whose punctuation can't be cut off), set aside: only tried again when the words are read, in case they can be now
  *   style-history.tsv    your measured style per page
  * All plain text, so `adb pull` and a script can read them.
  */
@@ -153,8 +153,8 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
     }
     private val asideFile = File(root, "words-aside.tsv")
     private fun aside() = if (asideFile.isFile) dev.voidfemme.hone.core.Packed.read(asideFile).lines().filter { it.isNotBlank() } else emptyList()
-    /** The lines of words.tsv that aren't words, as it stands. They are set aside already. */
-    fun oddWords(): List<String> = if (wordsFile.isFile) WordLibrary.oddLines(dev.voidfemme.hone.core.Packed.read(wordsFile)) else emptyList()
+    /** What is set aside, from words.tsv now or by an older version: [loadWords] comes first. */
+    fun oddWords(): List<String> = synchronized(PageStore::class.java) { aside() }
     /** [lines] have become words after all. */
     fun notAside(lines: Collection<String>) = synchronized(PageStore::class.java) { val had = aside(); val left = had - lines.toSet(); if (left.size < had.size) writeAside(left) }
     private fun writeAside(l: List<String>) { if (l.isEmpty()) asideFile.delete() else dev.voidfemme.hone.core.Packed.write(asideFile, l.joinToString("") { it + "\n" }, compress()) }

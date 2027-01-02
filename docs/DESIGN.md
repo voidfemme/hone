@@ -261,7 +261,7 @@ The existing undo keeps 100 steps until another document is opened. Redo keeps t
 | Write new examples of a letter or a word by hand, for one that is there or a new one | hand, letters and words |
 | Numbers are learned digit by digit, never as words | hand, letters and words |
 | Words are kept without the punctuation round them | hand, words |
-| Name a letter with two or more characters and it becomes a word | hand, letters |
+| Name a letter with two or more characters and share it out among them on the slider | hand, letters |
 | Digits beside each other match in height, line and spacing, and each has its own square on the grid | hand, tidying; page, paper and measures |
 | Give a stroke to several earlier letters, put strokes in another order, or take one out of a sample | hand, letters and words, a sample's own keys |
 | Take a letter sample back to the word it came from, or open that word in its document | hand, letters, a sample's own keys |

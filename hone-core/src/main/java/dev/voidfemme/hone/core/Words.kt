@@ -211,6 +211,9 @@ class WordLibrary {
          */
         fun isForm(text: String): Boolean = text.isNotBlank() && (Emoji.isEmoji(text) || text.none { it.isDigit() } && bare(text) == text)
 
+        /** Whether [text], as written on a page, teaches a whole word: letters, and the apostrophes and hyphens inside it. So "don't" is a word of its own beside "dont". */
+        fun isWord(text: String): Boolean = isForm(text) && text.none { it.isWhitespace() || Letters.isSymbol(it) && it !in "'\u2019\u2018-\u2010" }
+
         private fun outside(c: Char) = c.isWhitespace() || Letters.isSymbol(c) && Character.getType(c).let { it != Character.NON_SPACING_MARK.toInt() && it != Character.COMBINING_SPACING_MARK.toInt() }
         /** [text] without the punctuation round it; what is inside it (don't) stays. Empty when there is nothing else. */
         fun bare(text: String): String = if (Emoji.isEmoji(text)) text else text.trim { outside(it) }
