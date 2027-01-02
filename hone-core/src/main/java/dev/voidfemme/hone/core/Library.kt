@@ -37,6 +37,9 @@ data class LetterSample(
     val marks: List<List<Vec>> = emptyList(),
     /** The word it was written in ("common"), so you can see whether it was cut out right; empty for older samples. */
     val word: String = "",
+    /** The whole word kept with it ([WordSample.id]) and which of its letters this is; "" when there is none. */
+    val of: String = "",
+    val at: Int = -1,
 ) {
     val script: Script get() = Script.of(char.first())
 }
@@ -176,7 +179,7 @@ class LetterLibrary {
         if (group.isEmpty() || char.isEmpty()) return 0
         remove { s -> group.any { it === s } }
         var n = 0
-        for (s in group) if (add(s.copy(char = char, confirmed = true))) n++
+        for (s in group) if (add(s.copy(char = char, confirmed = true, of = "", at = -1))) n++   // no longer that word's letter
         return n
     }
 
@@ -442,7 +445,7 @@ class LetterLibrary {
     // ---------- storage: one sample per line, tab separated, easy to read with anything ----------
 
     fun toTsv(): String = buildString {
-        appendLine("# char\tform\tconfirmed\tsource\tx,y;x,y;...\tmarks: x,y;...|x,y;... (optional)\tword it came from (optional)")
+        appendLine("# char\tform\tconfirmed\tsource\tx,y;x,y;...\tmarks: x,y;...|x,y;... (optional)\tword it came from (optional)\twhich kept word, and which of its letters (optional)")
         for (s in samples) {
             append(escape(s.char)).append('\t').append(s.form.name).append('\t')
             append(if (s.confirmed) 1 else 0).append('\t').append(escape(s.source)).append('\t')
@@ -453,6 +456,8 @@ class LetterLibrary {
             }
             // the word it came from, last, where versions that don't know it ignore it
             if (s.word.isNotEmpty()) append('\t').append(escape(s.word))
+            // and which letter of which kept word it is
+            if (s.word.isNotEmpty() && s.of.isNotEmpty()) append('\t').append(s.of).append(':').append(s.at)
             append('\n')
         }
     }
@@ -488,7 +493,9 @@ class LetterLibrary {
                 val pts = parsePath(f[4])
                 val marks = f.getOrNull(5)?.takeIf { it.isNotBlank() }?.split('|')?.map { parsePath(it) }?.filter { it.size >= 2 }.orEmpty()
                 val form = runCatching { Form.valueOf(f[1]) }.getOrDefault(Form.CURSIVE)
-                lib.add(LetterSample(unescape(f[0]), form, pts, f[2] == "1", unescape(f[3]), marks = marks, word = f.getOrNull(6)?.let { unescape(it) }.orEmpty()))
+                val at = f.getOrNull(7)?.substringAfter(':', "")?.toIntOrNull()
+                lib.add(LetterSample(unescape(f[0]), form, pts, f[2] == "1", unescape(f[3]), marks = marks, word = f.getOrNull(6)?.let { unescape(it) }.orEmpty(),
+                    of = if (at == null) "" else f[7].substringBefore(':'), at = at ?: -1))
             }
             return lib
         }

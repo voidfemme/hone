@@ -712,7 +712,7 @@ object Aligner {
                     if (pts.size == 1) listOf(pts[0], pts[0] + Vec(0.01, 0.0)) else pts
                 }
                 LetterSample(l.char.toString(), form, resampleKeepingCorners(seg.map { Vec(it.x - minX, it.y) }, Shape.N),
-                    confirmed = confirmed ?: acceptWeak, source = source, marks = ms, word = a.text)
+                    confirmed = confirmed ?: acceptWeak, source = source, marks = ms, word = a.text, at = i)
             }
     }
 }

@@ -69,6 +69,7 @@ class Page(val id: String, val created: Long) {
  *   pages/<id>.json      the old free-form pages, kept untouched after converting
  *   library.tsv          every letter sample (see LetterLibrary)
  *   words.tsv            whole-word samples (see WordLibrary)
+ *   words-aside.tsv      what older versions kept as whole words and no longer are (numbers, words whose punctuation can't be cut off), set aside: nothing reads them
  *   style-history.tsv    your measured style per page
  * All plain text, so `adb pull` and a script can read them.
  */
@@ -182,7 +183,28 @@ class PageStore(root: File, /** Whether documents, checkpoints and words.tsv are
         if (lib.lookAlikePairs().isNotEmpty() || lookAlikesFile.isFile) keep(lookAlikesFile, lib.lookAlikesTsv())
     }
 
-    fun loadWords(): WordLibrary = learned(wordsFile, "your words") { WordLibrary.fromTsv(Packed.read(it)) } ?: WordLibrary()
+    fun loadWords(): WordLibrary = learned(wordsFile, "your words") { f ->
+        val text = Packed.read(f)
+        setAside(WordLibrary.oddLines(text))
+        WordLibrary.fromTsv(text)
+    } ?: WordLibrary()
+    private val asideFile = File(root, "words-aside.tsv")
+    private fun aside() = learned(asideFile, "words set aside") { f -> Packed.read(f).lines().filter { it.isNotBlank() } } ?: emptyList()
+    /** The lines of words.tsv that aren't words, as it stands. They are set aside already. */
+    fun oddWords(): List<String> = if (wordsFile.isFile) WordLibrary.oddLines(Packed.read(wordsFile)) else emptyList()
+    /** [lines] have become words after all. */
+    fun notAside(lines: Collection<String>) = synchronized(PageStore::class.java) { val had = aside(); val left = had - lines.toSet(); if (left.size < had.size) writeAside(left) }
+    private fun writeAside(l: List<String>) { if (l.isEmpty()) asideFile.delete() else Packed.write(asideFile, l.joinToString("") { it + "\n" }, compress()) }
+    /** What isn't a word: its ink is put by before the next [saveWords] leaves it out. The page's and the wiki's thread may both come here. */
+    private fun setAside(lines: List<String>) {
+        if (lines.isEmpty()) return
+        synchronized(PageStore::class.java) {
+            val had = aside(); val all = (had + lines).distinct()
+            if (all.size > had.size) writeAside(all)
+        }
+    }
+    /** Worker side. For when everything learned is forgotten. */
+    fun forgetAside() { for (f in listOf(asideFile, libraryFile, lookAlikesFile, wordsFile)) { f.delete(); File(sparesDir(), f.name).delete() } }
     fun saveWords(w: WordLibrary) = keep(wordsFile, w.toTsv(), packed = true)
 
     /** Adds one line to another file of the corpus folder (files/corpus/[name]). */

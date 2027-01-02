@@ -258,11 +258,10 @@ class PageTest {
         assertEquals(1, practice.words.size)
         val w = practice.words[0]
         assertEquals("nn", w.text)
-        val r = w.range(1)
-        val to = w.ink.points[(r.first + r.last) / 2]
-        assertTrue(w.moveBoundary(1, to.x, to.y))
-        assertTrue(w.letters[1].start in r)
-        assertEquals(w.letters[0].end, w.letters[1].start)
+        val r = w.recording.room(1)
+        w.recording = w.recording.moved(1, (r.first + r.last) / 2)
+        assertTrue(w.recording.start(1) in r)
+        assertEquals(w.recording.end(0), w.recording.start(1))
         var kept: Int? = null
         var answered = false
         practice.accept { kept = it; answered = true }

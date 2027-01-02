@@ -45,7 +45,7 @@ object Synth {
         for (token in text.split(' ', '\t', '\n').filter { it.isNotEmpty() }) {
             if (paths.isNotEmpty()) cursor += 0.9
             // with variation on, one of your real writings of the word, not their average
-            val whole = words?.let { Emoji.drawn(token, it, vary) } ?: if (vary != null) words?.randomSample(token, vary, minSamples = 2)?.strokes else words?.template(token)?.strokes
+            val whole = words?.let { Emoji.drawn(token, it, vary) } ?: words?.let { ws -> inWords(token, library) { if (vary != null) ws.randomSample(it, vary, minSamples = 2)?.strokes else ws.template(it)?.strokes } }
             val made = whole ?: lettersOf(token, library, variant, vary) ?: return null
             val minX = made.flatten().minOf { it.x }
             val shifted = made.map { p -> p.map { Vec(it.x - minX + cursor, it.y) } }
@@ -53,6 +53,21 @@ object Synth {
             cursor = shifted.flatten().maxOf { it.x }
         }
         return paths
+    }
+
+    /** [token] as [whole] has it; or, since words are kept without the punctuation round them, its word as [whole] has it between its marks. */
+    private fun inWords(token: String, library: LetterLibrary, whole: (String) -> List<List<Vec>>?): List<List<Vec>>? {
+        whole(token)?.let { return it }
+        val core = WordLibrary.bare(token); if (core.isEmpty() || core == token) return null
+        val mid = whole(core) ?: return null; val from = token.indexOf(core)
+        val out = ArrayList<List<Vec>>(); var cursor = 0.0
+        for (part in listOf(token.substring(0, from), core, token.substring(from + core.length))) {
+            if (part.isEmpty()) continue
+            val paths = if (part === core) mid else typed(part, library).paths ?: return null
+            val x = cursor - paths.minOf { p -> p.minOf { it.x } }
+            val set = paths.map { p -> p.map { Vec(it.x + x, it.y) } }; out.addAll(set); cursor = set.maxOf { p -> p.maxOf { it.x } } + 0.12
+        }
+        return out
     }
 
     private fun lettersOf(token: String, library: LetterLibrary, variant: (Char) -> Int, vary: kotlin.random.Random? = null): List<List<Vec>>? {
@@ -222,7 +237,7 @@ object Synth {
         // a whole word of yours only when it's been averaged from enough writings to be steady
         // (with [vary], one real writing of it, chosen at random, rather than their average)
         // (an emoji is never put together from letters: one drawing of yours is enough)
-        val whole = words?.let { Emoji.drawn(token, it, vary) } ?: if (vary != null) words?.randomSample(token, vary, minSamples = WHOLE_WORD_MIN)?.strokes else words?.template(token, minSamples = WHOLE_WORD_MIN)?.strokes
+        val whole = words?.let { Emoji.drawn(token, it, vary) } ?: words?.let { ws -> inWords(token, library) { if (vary != null) ws.randomSample(it, vary, minSamples = WHOLE_WORD_MIN)?.strokes else ws.template(it, minSamples = WHOLE_WORD_MIN)?.strokes } }
         whole?.let { return Typed(it, emptySet()) }
         val paths = ArrayList<MutableList<Vec>>()
         val marks = ArrayList<List<Vec>>()
