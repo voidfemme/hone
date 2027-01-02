@@ -68,10 +68,15 @@ object Dtw {
         return distance(features(a), features(b), band)
     }
 
+    /** The two rows [distance] works in, one pair for each thread: a page's alignments ask for millions of them. */
+    private class Rows { var a = DoubleArray(64); var b = DoubleArray(64) }
+    private val rows = object : ThreadLocal<Rows>() { override fun initialValue() = Rows() }
+
     /**
      * [distance] on prepared paths (see [prepare]), keeping only two rows of the table.
      * Gives up and returns infinity as soon as the result is sure to be above
-     * [abandonAbove]; costs only add up, so once a whole row is past it, so is the end.
+     * [abandonAbove]: costs only add up, so once a whole row is past it, so is the end, and
+     * whatever the way through, the last two points are still to be paid for.
      * Same arithmetic in the same order as the full table, so the same result.
      */
     fun distance(fa: Array<DoubleArray>, fb: Array<DoubleArray>, band: Double = 0.25, abandonAbove: Double = Double.POSITIVE_INFINITY): Double {
@@ -80,26 +85,44 @@ object Dtw {
         if (n == 0 || m == 0) return Double.POSITIVE_INFINITY
         val w = max((band * max(n, m)).toInt(), abs(n - m)) + 1
         val inf = Double.POSITIVE_INFINITY
-        val limit = if (abandonAbove == inf) inf else abandonAbove * (n + m)
-        var prev = DoubleArray(m + 1) { inf }
-        var cur = DoubleArray(m + 1)
+        // a hair of room, so that rounding never gives up on what would have come out just within it
+        val limit = if (abandonAbove == inf) inf else abandonAbove * (n + m) * (1 + 1e-9)
+        // the last pair is on every way through
+        val end = if (limit == inf || n == 1) 0.0 else cost(fa[n - 1], fb[m - 1])
+        if (end > limit) return inf
+        val r = rows.get()!!
+        if (r.a.size < m + 1) { r.a = DoubleArray(m + 1); r.b = DoubleArray(m + 1) }
+        var prev = r.a
+        var cur = r.b
+        java.util.Arrays.fill(prev, 0, m + 1, inf)
         prev[0] = 0.0
         for (i in 1..n) {
-            java.util.Arrays.fill(cur, inf)
             val center = i.toDouble() * m / n
             val lo = max(1, (center - w).toInt())
             val hi = min(m, (center + w).toInt() + 1)
+            java.util.Arrays.fill(cur, 0, m + 1, inf)
             var rowMin = inf
             val a = fa[i - 1]
+            val plain = a.size == 4
+            val a0 = a[0]; val a1 = a[1]; val a2 = if (plain) a[2] else 0.0; val a3 = if (plain) a[3] else 0.0
+            var diag = prev[lo - 1]
+            var left = inf
             for (j in lo..hi) {
-                val best = min(prev[j - 1], min(prev[j], cur[j - 1]))
+                val up = prev[j]
+                val best = min(diag, min(up, left))
+                diag = up
                 if (best < inf) {
-                    val v = best + cost(a, fb[j - 1])
+                    val b = fb[j - 1]
+                    val v = if (plain && b.size == 4) {
+                        val d0 = a0 - b[0]; val d1 = a1 - b[1]; val d2 = a2 - b[2]; val d3 = a3 - b[3]
+                        best + kotlin.math.sqrt(d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3)
+                    } else best + cost(a, b)
                     cur[j] = v
+                    left = v
                     if (v < rowMin) rowMin = v
-                }
+                } else left = inf
             }
-            if (rowMin > limit) return inf
+            if ((if (i < n) rowMin + end else rowMin) > limit) return inf
             val t = prev; prev = cur; cur = t
         }
         return prev[m] / (n + m)

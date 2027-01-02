@@ -299,6 +299,6 @@ data class Theme(
             return if (f.exists()) runCatching { fromConf(f.readText()) }.getOrDefault(DEFAULT) else DEFAULT
         }
 
-        fun save(filesDir: File, t: Theme) = file(filesDir).writeText(t.toConf())
+        fun save(filesDir: File, t: Theme) = dev.voidfemme.hone.core.SafeFile.write(file(filesDir), t.toConf())
     }
 }

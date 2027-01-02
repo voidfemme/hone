@@ -80,33 +80,54 @@ object DirectionEdit {
         }
     }
 
-    private fun angleCost(a: Float, b: Float): Float {
-        var d = abs(a - b)
-        if (d > PI.toFloat()) d = (2 * PI).toFloat() - d
-        return d / PI.toFloat()
-    }
+    /** Directions as whole numbers, a turn being 65536 of them: angles apart come out the short way round by themselves, and counting is quicker than measuring. */
+    private fun whole(d: FloatArray) = IntArray(d.size) { Math.round(d[it] / PI * HALF_TURN).toInt() }
+    private const val HALF_TURN = 32768
+    private const val GAP = (Params.GAP * HALF_TURN).toInt()
+    private const val FAR = Int.MAX_VALUE / 4
 
-    /** Edit distance per step (0 alike, about 0.5 unrelated). Gives up and returns [abandonAbove] when it can't come in under it. */
-    fun distance(a: FloatArray, b: FloatArray, abandonAbove: Double = Double.POSITIVE_INFINITY): Double {
-        val gap = Params.GAP
+    /** The two rows [distance] works in, one pair for each thread: reading a word asks for thousands of them. */
+    private val rows = object : ThreadLocal<Array<IntArray>>() { override fun initialValue() = Array(2) { IntArray(Params.POINTS + 1) } }
+
+    /**
+     * Edit distance per step (0 alike, about 0.5 unrelated). When it can't come in under [abandonAbove] it gives up
+     * and returns that, or something above it.
+     */
+    fun distance(a: FloatArray, b: FloatArray, abandonAbove: Double = Double.POSITIVE_INFINITY): Double = distance(whole(a), whole(b), abandonAbove)
+
+    private fun distance(a: IntArray, b: IntArray, abandonAbove: Double = Double.POSITIVE_INFINITY): Double {
         val n = a.size; val m = b.size
-        val bound = abandonAbove * maxOf(n, m)
-        var prev = FloatArray(m + 1) { it * gap }
-        var cur = FloatArray(m + 1)
+        val bound = (abandonAbove * maxOf(n, m) * HALF_TURN).let { if (it < FAR) it.toInt() + 1 else FAR }
+        // being k steps out of line takes k skipped steps: further out than the bound pays for, no way through comes in under it
+        val off = minOf(bound / GAP + abs(n - m), n + m)
+        val r = rows.get()!!.let { if (it[0].size > m) it else Array(2) { IntArray(m + 1) } }
+        var prev = r[0]; var cur = r[1]
+        for (j in 0..m) prev[j] = j * GAP
         for (i in 1..n) {
-            cur[0] = i * gap
-            var rowMin = cur[0]
-            for (j in 1..m) {
-                val v = min(prev[j - 1] + angleCost(a[i - 1], b[j - 1]), min(prev[j], cur[j - 1]) + gap)
-                cur[j] = v
-                if (v < rowMin) rowMin = v
+            val lo = maxOf(1, i - off); val hi = minOf(m, i + off)
+            var left = if (lo == 1) i * GAP else FAR
+            cur[lo - 1] = left
+            var rowMin = left
+            var diag = prev[lo - 1]
+            val x = a[i - 1]
+            for (j in lo..hi) {
+                val up = prev[j]
+                left = min(diag + abs((x - b[j - 1]).toShort().toInt()), min(up, left) + GAP)
+                diag = up
+                cur[j] = left
+                rowMin = min(rowMin, left)
             }
+            // the next row looks one further along
+            if (hi < m) cur[hi + 1] = FAR
             // a row's cheapest cell never falls later, so past the bound it can't come back under
             if (rowMin > bound) return abandonAbove
             val t = prev; prev = cur; cur = t
         }
-        return prev[m].toDouble() / maxOf(n, m)
+        return prev[m].toDouble() / HALF_TURN / maxOf(n, m)
     }
+
+    /** More than the rounding of directions can be out by. */
+    private const val ROUNDING = 1e-4
 
     class Index(private val lib: WordLibrary, private val use: (WordSample) -> Boolean = { true }) : WordRecognizer {
         override val name get() = "direction"
@@ -115,13 +136,17 @@ object DirectionEdit {
         override val scoreScale get() = Params.SCORE_SCALE
 
         /** A stored writing: its directions and the coarse version of them. */
-        private class Form(val d: FloatArray, val c: FloatArray)
+        private class Form(val d: IntArray, val c: IntArray) {
+            /** How far it is from the first writing of its word ([distance]). */
+            var fromFirst = 0.0
+        }
         private val prepared = HashMap<String, Pair<Int, List<Form>>>()
 
         private fun of(text: String): List<Form> {
             val v = lib.version(text)
             prepared[text]?.let { (pv, list) -> if (pv == v) return list }
-            val list = lib.samples(text).filter(use).mapNotNull { s -> directions(s.strokes)?.let { Form(it, coarse(it)) } }
+            val list = lib.samples(text).filter(use).mapNotNull { s -> directions(s.strokes)?.let { Form(whole(it), whole(coarse(it))) } }
+            for (k in 1 until list.size) list[k].fromFirst = distance(list[0].d, list[k].d)
             prepared[text] = v to list
             return list
         }
@@ -138,15 +163,42 @@ object DirectionEdit {
 
         private fun inkDirections(ink: WordInk) = directions(WordMatch.strokesOf(ink))
 
-        private fun score(f: FloatArray, fc: FloatArray, samples: List<Form>, abandonAbove: Double): Double =
-            samples.map { s ->
-                if (abandonAbove.isFinite() && distance(fc, s.c) > abandonAbove * Params.COARSE_FACTOR + Params.COARSE_SLACK) abandonAbove
-                else distance(f, s.d, abandonAbove)
-            }.sorted().take(Params.NEAREST).average()
+        private fun score(f: IntArray, fc: IntArray, samples: List<Form>, abandonAbove: Double): Double {
+            // the nearest [Params.NEAREST] of them, nearest first
+            val near = DoubleArray(Params.NEAREST) { Double.POSITIVE_INFINITY }
+            fun keep(d0: Double) { var d = d0; for (k in near.indices) if (d < near[k]) { val t = near[k]; near[k] = d; d = t } }
+            val n = samples.size
+            val rough = abandonAbove * Params.COARSE_FACTOR + Params.COARSE_SLACK
+            val look = if (abandonAbove.isFinite()) samples.filter { s -> distance(fc, s.c, rough) <= rough } else samples
+            repeat(n - look.size) { keep(abandonAbove) }
+            // from one writing to another is never further than by way of a third (costs are angles, and skipping costs the
+            // same both ways). So how far the word's first writing is says how near the others can be at best, and a word
+            // that looks nothing like the ink takes one comparison instead of one for each time you wrote it
+            var first = Double.NaN
+            if (look.size > 1) {
+                val most = min(abandonAbove, near[near.size - 1]) + samples.maxOf { it.fromFirst } + ROUNDING
+                first = distance(f, samples[0].d, most)
+                if (first > most) { repeat(look.size) { keep(abandonAbove) }; first = Double.NaN; if (abandonAbove.isFinite()) return mean(near, n) }
+            }
+            for (s in look) {
+                // one further than those there already changes nothing, so it needn't be worked out to the end
+                val limit = min(abandonAbove, near[near.size - 1])
+                keep(when {
+                    s === samples[0] && !first.isNaN() -> first
+                    first - s.fromFirst > limit + ROUNDING -> abandonAbove
+                    else -> distance(f, s.d, limit)
+                })
+            }
+            return mean(near, n)
+        }
+
+        private fun mean(near: DoubleArray, n: Int): Double {
+            return if (n == 0) Double.NaN else { var sum = 0.0; val k = minOf(n, near.size); for (i in 0 until k) sum += near[i]; sum / k }
+        }
 
         override fun nearest(ink: WordInk, max: Int, within: Double): List<Pair<String, Double>> {
-            val f = inkDirections(ink) ?: return emptyList()
-            val fc = coarse(f)
+            val d0 = inkDirections(ink) ?: return emptyList()
+            val f = whole(d0); val fc = whole(coarse(d0))
             val out = ArrayList<Pair<String, Double>>()
             var bound = within
             for (text in all) {
@@ -165,7 +217,7 @@ object DirectionEdit {
             if (core.isEmpty() || core.any { it.isWhitespace() }) return null
             val samples = listOf(core, core.lowercase()).distinct().map { of(it) }.firstOrNull { it.size >= Params.MIN_SAMPLES } ?: return null
             val f = inkDirections(ink) ?: return null
-            return score(f, coarse(f), samples, Double.POSITIVE_INFINITY)
+            return score(whole(f), whole(coarse(f)), samples, Double.POSITIVE_INFINITY)
         }
     }
 }

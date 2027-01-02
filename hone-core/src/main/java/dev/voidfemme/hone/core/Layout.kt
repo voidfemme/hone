@@ -52,11 +52,17 @@ fun InkStroke.isDoodle() = tags[Tags.KIND] == Tags.DOODLE
 fun InkStroke.isMarkedText() = tags[Tags.KIND] == Tags.TEXT
 fun InkStroke.isSynthetic() = tags[Tags.SYNTHETIC] == "1"
 
+/** The strokes that have any ink: one with no points has no place, and whoever asks where it begins has nothing to go by. */
+fun List<InkStroke>.inked(): List<InkStroke> = if (none { it.points.isEmpty() }) this else filter { it.points.isNotEmpty() }
+
 /** One word: its main strokes in time order, plus dots and crosses that belong to it. */
-class WordGroup(val main: List<InkStroke>, val minor: List<InkStroke>) {
+class WordGroup(main: List<InkStroke>, minor: List<InkStroke>) {
+    val main: List<InkStroke> = main.inked()
+    val minor: List<InkStroke> = minor.inked()
     val strokes: List<InkStroke> get() = main + minor
     val ids: Set<Long> = (main + minor).mapTo(HashSet()) { it.id }
-    val box: Box = Box.of(strokes.flatMap { it.points.vecs() })!!
+    /** Of no ink at all: a spot in the corner, rather than a page that can't be opened for one empty stroke. */
+    val box: Box = Box.of(strokes.flatMap { it.points.vecs() }) ?: Box(0.0, 0.0, 0.0, 0.0)
     /** Stable key for storing things about this word (its recognized text, say). */
     val key: String = ids.sorted().joinToString(",")
 }

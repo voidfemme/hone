@@ -171,7 +171,9 @@ class Engine private constructor(context: Context) {
 
     /** What an alignment depends on: the text, the line it sits on, and the library as it is now. */
     private data class AlignSig(val text: String, val metrics: LineMetrics, val library: Int, val version: Int)
-    private val alignments = HashMap<String, Pair<AlignSig, Pair<WordInk, WordAlignment>>>()
+    /** [forms]: of the letters it was lined up with ([CachedAnalysis.formsKey]), once it was asked for. */
+    private class Aligned(val sig: AlignSig, val of: Pair<WordInk, WordAlignment>, val forms: String?)
+    private val alignments = HashMap<String, Aligned>()
 
     /** How many words a cleanup may align again just because the library has grown (see [alignCached]). */
     private var staleBudget = 0
@@ -189,14 +191,17 @@ class Engine private constructor(context: Context) {
         // and the forms of just these letters), so a kept one is what aligning again would give
         val cache = analysisCache
         val key by lazy { if (cache.enabled) CachedAnalysis.alignKey(w, metrics, text, lib) else null }
-        alignments[w.key]?.let { (s, r) ->
+        val forms = CachedAnalysis.formsKey(text, lib)
+        alignments[w.key]?.let { a ->
+            val s = a.sig; val r = a.of
             if (s == sig) return r
             if (s.copy(version = sig.version) == sig) {
+                if (a.forms == forms) return keepAlignment(w, sig, r, forms)
                 // the library grew, but maybe not in these letters: then the kept one is current
                 val k = key
                 if (k != null && cache.has(k)) {
                     val ink = WordInk.forText(w, metrics, text)
-                    return keepAlignment(w, sig, ink to cache.get(k, CachedAnalysis.AlignmentCodec) { Aligner.align(ink, text, lib) })
+                    return keepAlignment(w, sig, ink to cache.get(k, CachedAnalysis.AlignmentCodec) { Aligner.align(ink, text, lib) }, forms)
                 }
                 if (staleBudget <= 0) return r; staleBudget--
             }
@@ -204,12 +209,12 @@ class Engine private constructor(context: Context) {
         val ink = WordInk.forText(w, metrics, text)
         val k = key
         val r = ink to (if (k != null) cache.get(k, CachedAnalysis.AlignmentCodec) { Aligner.align(ink, text, lib) } else Aligner.align(ink, text, lib))
-        return keepAlignment(w, sig, r)
+        return keepAlignment(w, sig, r, forms)
     }
 
-    private fun keepAlignment(w: WordGroup, sig: AlignSig, r: Pair<WordInk, WordAlignment>): Pair<WordInk, WordAlignment> {
+    private fun keepAlignment(w: WordGroup, sig: AlignSig, r: Pair<WordInk, WordAlignment>, forms: String?): Pair<WordInk, WordAlignment> {
         if (alignments.size > 4000) alignments.clear()
-        alignments[w.key] = sig to r
+        alignments[w.key] = Aligned(sig, r, forms)
         return r
     }
 
@@ -265,19 +270,16 @@ class Engine private constructor(context: Context) {
     }
 
     private fun saveNow() {
-        if (libraryDirty) {
-            libraryDirty = false
+        var wrong: Throwable? = null
+        // one that can't be written doesn't keep the others from it, and is still to be written: tried again in a while
+        fun write(what: () -> Unit): Boolean = try { what(); false } catch (e: Exception) { wrong = wrong ?: e; true }
+        if (libraryDirty) libraryDirty = write {
             lib?.let { Perf.part("save.library") { store.saveLibrary(it) } }
             wordLib?.let { Perf.part("save.words") { store.saveWords(it) } }
         }
-        if (vocabDirty) {
-            vocabDirty = false
-            vocab?.let { Perf.part("save.vocab") { store.saveVocabulary(it) } }
-        }
-        if (misreadsDirty) {
-            misreadsDirty = false
-            misreadsVal?.let { Perf.part("save.misreads") { store.saveMisreads(it) } }
-        }
+        if (vocabDirty) vocabDirty = write { vocab?.let { Perf.part("save.vocab") { store.saveVocabulary(it) } } }
+        if (misreadsDirty) misreadsDirty = write { misreadsVal?.let { Perf.part("save.misreads") { store.saveMisreads(it) } } }
+        wrong?.let { saveLater(); throw it }
     }
 
     // worker-thread only: your vocabulary, for context-aware reading
@@ -374,11 +376,16 @@ class Engine private constructor(context: Context) {
         val boxes: List<FlowBox> = emptyList(),
         /** How far cleanup moved the ink on average, in x-heights. */
         val moved: Double = 0.0,
+        /** Words something went wrong with: left as they were written, rather than the page with them. */
+        val leftAlone: Set<Long> = emptySet(),
     )
 
     // worker-thread only: each word as last cleaned, and what it was cleaned toward
     private class CleanedWord(val word: DocWord, val cautious: Boolean, val strokes: List<InkStroke>, val frame: WordFrame?)
     private val cleanedWords = HashMap<Long, CleanedWord>()
+    /** Each word as last put in its cells, and everything that depends on: most of a page is the same from one cleanup to the next. */
+    private class Celled(val from: List<InkStroke>, val letters: WordAlignment, val how: List<Any?>, val to: Map<Long, InkStroke>)
+    private val celled = HashMap<Long, Celled>()
     private var cleanSettings: CleanupSettings? = null
     private var cleanTarget: StyleTarget? = null
 
@@ -404,6 +411,9 @@ class Engine private constructor(context: Context) {
         // words not read, or read without a clear fit: tidied gently, never reshaped by a guess
         val cautious = doc.words.filter { it.text?.let { t -> t.handsOff || (t.unsure && !t.confirmed) } == true }.mapTo(HashSet()) { it.group.key }
 
+        val left = HashSet<Long>()
+        fun <T> orLeave(w: DocWord, step: String, work: () -> T): T? = try { work() } catch (e: Exception) { Log.e("HONE_CLEANUP", "word ${w.id} left as written, at $step", e); left.add(w.id); null }
+
         // Each word is cleaned on its own (given the target), so words cleaned before are
         // kept and only new or changed ones are cleaned. All of them are cleaned again only
         // when the settings change or the target moves noticeably (early on, as your
@@ -420,10 +430,10 @@ class Engine private constructor(context: Context) {
             c == null || c.word !== w || c.cautious != (w.group.key in cautious)
         }
         if (todo.isNotEmpty()) {
-            val sub = PageLayout(todo.map { TextLine(listOf(it.group), it.metrics) }, emptyList(), emptyList())
-            val subStrokes = todo.flatMap { it.group.strokes }
             val subFrames = HashMap<String, WordFrame>()
-            val out = Perf.part("cleanup") { Cleanup.apply(subStrokes, tuning.cleanup, sub, target, cautious, subFrames) }.associateBy { it.id }
+            val out = Perf.part("cleanup") {
+                tidied(todo, tuning.cleanup, target, cautious, subFrames) { w, e -> Log.e("HONE_CLEANUP", "word ${w.id} left as written, at cleanup", e); left.add(w.id) }
+            }.associateBy { it.id }
             for (w in todo) cleanedWords[w.id] = CleanedWord(w, w.group.key in cautious,
                 w.group.strokes.map { st -> val c = out[st.id]; if (c == null || c === st) st else c.withPoints(dev.voidfemme.hone.core.PackedPoints.of(c.points)) }, subFrames[w.group.key])
         }
@@ -437,7 +447,7 @@ class Engine private constructor(context: Context) {
         val aligns = HashMap<String, Pair<WordInk, WordAlignment>>()
         staleBudget = 12
         // numbers digit by digit, once the writing round them is tidied
-        val set = Perf.part("digits") { digits(doc.words, fontKeys, cautious, byId, frames, tuning.cleanup, target, grid, held = true) }
+        val set = Perf.part("digits") { digits(doc.words, fontKeys, cautious, byId, frames, tuning.cleanup, target, grid, held = true) { w, e -> Log.e("HONE_CLEANUP", "number ${w.id} left as written", e); left.add(w.id) } }
         if (set.isNotEmpty()) cleaned = cleaned.map { set[it.id] ?: it }
         if (wantAlignments || tuning.cleanup.monospace > 0) {
             for (w in doc.words) {
@@ -446,7 +456,7 @@ class Engine private constructor(context: Context) {
                 if (tuning.cleanup.monospace == 0.0 && urgentWaiting.get() > 0) break
                 val text = w.text?.text ?: continue
                 if (w.group.key in fontKeys) continue
-                aligns[w.group.key] = Perf.part("align") { alignCached(w.group, w.metrics, text) }
+                Perf.part("align") { orLeave(w, "align") { alignCached(w.group, w.metrics, text) } }?.let { aligns[w.group.key] = it }
             }
             // how the analysis cache is doing, for the timing log
             analysisCache.let { c -> Perf.current()?.put("cache_ram_kb", c.ramUsedBytes / 1024)?.put("cache_hits", c.ramHits + c.diskHits)?.put("cache_misses", c.misses) }
@@ -459,8 +469,14 @@ class Engine private constructor(context: Context) {
                 if (w.group.key in fontKeys || frames[w.group.key]?.from != null) continue
                 // letters guessed at are left where they are, and one letter height for the whole page keeps the cells equal
                 val (ink, letters) = aligns[w.group.key]?.takeIf { w.group.key !in cautious } ?: continue
-                moved.putAll(Monospace.applyLine(listOf(Monospace.LineWord(w.group, letters, ink.strokes)), byId, tuning.cleanup.cellWidth, tuning.cleanup.monospace, w.metrics, target?.xHeight))
+                val from = w.group.strokes.map { byId[it.id] ?: it }
+                val how = listOf(tuning.cleanup.cellWidth, tuning.cleanup.monospace, w.metrics, target?.xHeight)
+                val had = celled[w.id]?.takeIf { c -> c.letters === letters && c.how == how && c.from.size == from.size && from.indices.all { c.from[it] === from[it] } }
+                val to = had?.to ?: Perf.part("cells") { orLeave(w, "cells") { Monospace.applyLine(listOf(Monospace.LineWord(w.group, letters, ink.strokes)), byId, tuning.cleanup.cellWidth, tuning.cleanup.monospace, w.metrics, target?.xHeight) } } ?: continue
+                if (had == null) celled[w.id] = Celled(from, letters, how, to)
+                moved.putAll(to)
             }
+            if (celled.size > doc.words.size + 200) { val live = doc.words.mapTo(HashSet()) { it.id }; celled.keys.retainAll(live) }
             cleaned = cleaned.map { moved[it.id] ?: it }
             Perf.current()?.put("monospace", 1)
         }
@@ -471,7 +487,16 @@ class Engine private constructor(context: Context) {
             dist += kotlin.math.hypot((p.x - q.x).toDouble(), (p.y - q.y).toDouble()); n++
         }
         val moved = if (n == 0 || target == null) 0.0 else dist / n / target.xHeight
-        return CleanResult(cleaned, layout, pageTarget, target, aligns, history().samples.size, frames, doc.rawFrames(), doc.toFlow(), doc.toBoxes(), moved)
+        return CleanResult(cleaned, layout, pageTarget, target, aligns, history().samples.size, frames, doc.rawFrames(), doc.toFlow(), doc.toBoxes(), moved, left)
+    }
+
+    /** The strokes of [words], each word cleaned by itself. Where one goes wrong, [wrong] is told and that one stays as written. */
+    private fun tidied(words: List<DocWord>, how: CleanupSettings, target: StyleTarget?, cautious: Set<String>, frames: MutableMap<String, WordFrame>, wrong: (DocWord, Exception) -> Unit): List<InkStroke> {
+        fun these(ws: List<DocWord>) = Cleanup.apply(ws.flatMap { it.group.strokes }, how, PageLayout(ws.map { TextLine(listOf(it.group), it.metrics) }, emptyList(), emptyList()), target, cautious, frames)
+        return try { these(words) } catch (e: Exception) {
+            frames.clear()
+            words.flatMap { w -> try { these(listOf(w)) } catch (e: Exception) { wrong(w, e); w.group.strokes } }
+        }
     }
 
     /** Worker side. [words] of other pages tidied toward what this page is tidied toward: their strokes by id, and frames by key. */
@@ -481,7 +506,7 @@ class Engine private constructor(context: Context) {
         if (yours.isEmpty()) return emptyMap<Long, InkStroke>() to emptyMap()
         val cautious = yours.filter { it.text?.let { t -> t.handsOff || (t.unsure && !t.confirmed) } == true }.mapTo(HashSet()) { it.group.key }
         val frames = HashMap<String, WordFrame>()
-        val out = Cleanup.apply(yours.flatMap { it.group.strokes }, tuning.cleanup, PageLayout(yours.map { TextLine(listOf(it.group), it.metrics) }, emptyList(), emptyList()), target, cautious, frames)
+        val out = tidied(yours, tuning.cleanup, target, cautious, frames) { w, e -> Log.e("HONE_CLEANUP", "word ${w.id} left as written", e) }
         val byId = out.associateBy { it.id }
         return byId + digits(yours, emptySet(), cautious, byId, frames, tuning.cleanup, target, null, held = false) to frames
     }
@@ -497,7 +522,8 @@ class Engine private constructor(context: Context) {
      * [dev.voidfemme.hone.core.Digits]): their strokes by id. [now] are the strokes tidied so far; [frames] learns
      * where each number stands on the [grid]. [held]: these are the page's own words, kept for next time.
      */
-    private fun digits(words: List<DocWord>, fontKeys: Set<String>, cautious: Set<String>, now: Map<Long, InkStroke>, frames: MutableMap<String, WordFrame>, settings: CleanupSettings, target: StyleTarget?, grid: Double?, held: Boolean): Map<Long, InkStroke> {
+    private fun digits(words: List<DocWord>, fontKeys: Set<String>, cautious: Set<String>, now: Map<Long, InkStroke>, frames: MutableMap<String, WordFrame>, settings: CleanupSettings, target: StyleTarget?, grid: Double?, held: Boolean,
+                       /** Told of a word it goes wrong on, which stays as it is. */ wrong: (DocWord, Exception) -> Unit = { w, e -> Log.e("HONE_CLEANUP", "number ${w.id} left alone", e) }): Map<Long, InkStroke> {
         val rules = dev.voidfemme.hone.core.Digits
         val even = rules.eager(settings.size)
         if (words.isEmpty() || even == 0.0 && grid == null) return emptyMap()
@@ -508,7 +534,7 @@ class Engine private constructor(context: Context) {
         val numbers = words.map { w ->
             val text = w.text?.text?.trim() ?: return@map null
             if (!plain(w) || !(rules.hasDigit(text) || dev.voidfemme.hone.core.Numbers.isSumPart(text))) null
-            else dev.voidfemme.hone.core.Digits.Number.of(w.group, text) { alignCached(w.group, w.metrics, text).also { found[w.id] = it.second } }
+            else try { dev.voidfemme.hone.core.Digits.Number.of(w.group, text) { alignCached(w.group, w.metrics, text).also { found[w.id] = it.second } } } catch (e: Exception) { wrong(w, e); null }
         }
         val heights = numbers.flatMap { it?.heights.orEmpty() }
         if (heights.isEmpty()) return emptyMap()
@@ -521,7 +547,9 @@ class Engine private constructor(context: Context) {
             val cell = grid?.takeIf { dev.voidfemme.hone.core.Numbers.isSumPart(w.text?.text) }?.let { it * letter / w.size }
             val of = w.group.strokes.map { now[it.id] }
             val had = setNumbers[w.id]?.takeIf { held && it.found === found[w.id] && it.base == f.baseline && it.tall == t && it.cell == cell && it.settings == settings && it.of.size == of.size && it.of.indices.all { k -> it.of[k] === of[k] } }
-            val r = (had ?: SetNumber(of, found[w.id], f.baseline, t, cell, settings, n.set(now, f.baseline, t, even, rules.eager(settings.baseline), cell)).also { if (held) setNumbers[w.id] = it }).result ?: continue
+            val set = had ?: try { SetNumber(of, found[w.id], f.baseline, t, cell, settings, n.set(now, f.baseline, t, even, rules.eager(settings.baseline), cell)) } catch (e: Exception) { wrong(w, e); continue }
+            if (held) setNumbers[w.id] = set
+            val r = set.result ?: continue
             for (st in r.strokes) out[st.id] = st
             if (r.from != null) frames[w.group.key] = f.copy(from = r.from, to = r.to)
         }
@@ -541,6 +569,8 @@ class Engine private constructor(context: Context) {
         val partial: Boolean = false,
         /** Read, but without a clear fit (shown with a "?"). */
         val unsure: Int = 0,
+        /** Words reading went wrong on: still unread, and the rest of the page is read. */
+        val failed: Int = 0,
     )
 
     /**
@@ -604,14 +634,19 @@ class Engine private constructor(context: Context) {
         val again = ArrayList<Again>()
         fun core(t: String) = t.filter { it.isLetterOrDigit() }.lowercase()
 
+        // a word it goes wrong on is skipped, not the page with it. All of them going wrong is another matter: that is said
+        var failed = 0
+        var wrong: Exception? = null
+        fun orSkip(w: DocWord, work: () -> WordText?): WordText? = try { work() } catch (e: Exception) { Log.e("HONE_READ", "word ${w.id} left unread", e); failed++; wrong = wrong ?: e; null }
+
         for ((i, w) in order.withIndex()) {
             val known = w.text?.takeUnless { reread && it.needsLook }
             if (known == null && yieldToUser && urgentWaiting.get() > 0) { partial = true; break }
-            val read0 = known ?: run {
+            val read0 = known ?: orSkip(w) word@{
                 read++
                 val g = w.group
                 // a drawing you defined as an emoji is that emoji; letters are never weighed against it
-                Perf.part("emoji") { emojiIndex().read(g.strokes) }?.let { (t, d) -> return@run WordText(t, null, d, alts = w.text?.alts.orEmpty()) }
+                Perf.part("emoji") { emojiIndex().read(g.strokes) }?.let { (t, d) -> return@word WordText(t, null, d, alts = w.text?.alts.orEmpty()) }
                 // also read without the lead-in your cursive starts words with ("ammon" was "common")
                 val trimmed = LeadIn.trim(g.strokes, w.metrics.xHeight)
                 val readings = if (useMlKit) reader.read(g.strokes, pre, area, trimmed) else emptyList()
@@ -699,6 +734,7 @@ class Engine private constructor(context: Context) {
                 lastScript = Script.of(t)
             }
         }
+        if (failed > 0 && failed == read) wrong?.let { throw it }
         // a second look, now the words on both sides are read: "lists." or "lists," or "Lists"?
         Perf.part("context") {
             for (a in again) {
@@ -730,7 +766,7 @@ class Engine private constructor(context: Context) {
         if (learned > 0) libraryChanged()
         Perf.current()?.put("words", doc.words.size)?.put("read", read)?.put("left_alone", handsOff)?.put("unsure", unsure)?.put("split", splits.size)
             ?.put("learned", learned)?.put("partial", if (partial) 1 else null)
-        return ReadResult(out, learned, read, handsOff, splits, partial, unsure)
+        return ReadResult(out, learned, read, handsOff, splits, partial, unsure, failed)
     }
 
     /** What the recognizer offered, kept with the word: its first guesses in each language, best first. */
@@ -1341,7 +1377,7 @@ class Engine private constructor(context: Context) {
     }.also { dict = it }
 
     private fun saveDictionary() {
-        java.io.File(appContext.filesDir, "custom-words.txt").writeText(dictionary().customTsv())
+        dev.voidfemme.hone.core.SafeFile.write(java.io.File(appContext.filesDir, "custom-words.txt"), dictionary().customTsv())
     }
 
     /** Whether ML Kit reads words too (the ml-kit setting). Off: only your own samples. */

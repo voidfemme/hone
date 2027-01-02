@@ -107,6 +107,11 @@ Pairing: the computer sends a promise (the SHA-256 of a number it made up), the 
 
 - The apparatus and the pivots are edited only where an experiment needs to connect, and their tests never (`docs/BRIEF.md` lists the files).
 - Everything slow goes through `Engine.run` or `DocIo.run`. Never read a document or touch the letter collections on the screen thread.
+- Every file of its own that Hone replaces goes through `SafeFile.write` (`Packed.write` does): beside the old one, onto the disk, then renamed. Never write over a file in place, and never delete one to make room.
+- A document leaves `DocIo`'s memory once its file holds it; a write that fails is tried again. A damaged file is put in `files/damaged`: a page opens as its newest good checkpoint, and what was learned comes from `files/spare`, a copy a day old or so.
+- One word never stops a page: `Engine.clean` leaves a word something goes wrong with as it was written (`CleanResult.leftAlone`), `Engine.read` leaves it for next time (`ReadResult.failed`). Both are logged with the whole trace (`HONE_CLEANUP`, `HONE_READ`).
+- An alignment's positions count through the strokes of the `WordInk` it was made with, not through `WordGroup.main`: punctuation is slotted in among them.
+- The short cuts in `Aligner.align`, `Dtw`, `DirectionEdit` and `ElasticMsm` give what going through everything gives; `ShortcutsTest` holds them against the plain way.
 - The pen comes first. While it draws, `page.penFirst` (`core/PenFirst.kt`) holds back what can wait: layout, words going in, what `Engine.run` found. Work of your own that a timer or another thread sets off, and that takes a while on the screen thread, goes through `penFirst.run`. What the pen itself drags isn't held back. The timing log has a `pen` line for each stroke, with the frames the screen `missed` (`core/StrokeWatch.kt`).
 - Tests that say what must hold for every case use kotest-property (`checkAll`), beside the usual JUnit ones: `PenFirstTest`, `StrokeWatchTest`, `PenFirstPageTest`. When one fails it prints the smallest case it found, and the seed to run it again.
 - Colours and type come from `Ui.theme` and `Ui`, never written into a view.

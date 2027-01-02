@@ -72,9 +72,7 @@ object DocBriefs {
             .put("links", JSONArray().also { a -> for (l in b.links) a.put(JSONArray().put(l.target).put(l.word).put(l.said)) })
             .put("open", b.open).put("ticked", b.ticked).put("unread", b.unread).put("tags", JSONArray(b.tags))
             .put("ink", b.inkTitle).put("unreadTags", b.unreadTags))
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(root.toString())
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        dev.voidfemme.hone.core.SafeFile.write(file, root.toString())
     }
 
     private fun read(file: File): HashMap<String, Brief> = runCatching {

@@ -16,41 +16,61 @@ object DocIo {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "doc-io").apply { priority = Thread.NORM_PRIORITY - 1 } }
     private val main = Handler(Looper.getMainLooper())
 
-    /** Versions waiting to be written, by document id: the newest wins. */
+    /** Versions not in their files yet, by document id, the newest of each. One leaves only once its file holds it. */
     private val unsaved = ConcurrentHashMap<String, Doc>()
+    /** Documents with a write asked for that hasn't started: it takes whatever is newest then. */
+    private val queued = ConcurrentHashMap.newKeySet<String>()
+    /** How often each document's write has failed in a row. */
+    private val failed = ConcurrentHashMap<String, Int>()
     /** Deleted, but the file may not be gone yet. */
     private val deleted = ConcurrentHashMap.newKeySet<String>()
 
-    /** The document being written now: out of [unsaved], and a new one's file isn't there yet. */
-    @Volatile private var writing: String? = null
-
-    /** Writes [d] soon (a newer version asked for before then replaces it). */
+    /** Writes [d] soon (a newer version asked for before then replaces it). [onError] is told once; the write is tried again by itself. */
     fun save(store: PageStore, d: Doc, onError: (Throwable) -> Unit = {}) {
         if (d.id.isEmpty()) return
         deleted.remove(d.id)
-        if (unsaved.put(d.id, d) != null) return   // already queued: that run takes this version
+        unsaved[d.id] = d
+        write(store, d.id, onError)
+    }
+
+    private fun write(store: PageStore, id: String, onError: (Throwable) -> Unit) {
+        if (!queued.add(id)) return   // that write takes this version
         val cause = Perf.lastInput
         io.execute {
-            writing = d.id   // before it leaves [unsaved], so it is always listed
-            val latest = unsaved.remove(d.id) ?: run { writing = null; return@execute }
+            queued.remove(id)
+            val latest = unsaved[id] ?: return@execute
             Perf.span("save_doc", cause) { span ->
                 span?.put("words", latest.words.size)
-                runCatching { store.saveDoc(latest) }.onFailure { e ->
+                try {
+                    store.saveDoc(latest)
+                    failed.remove(id)
+                    written(id, latest)
+                } catch (e: Throwable) {
                     span?.put("error", e.javaClass.simpleName)
-                    main.post { onError(e) }
+                    android.util.Log.e("HONE_STORE", "$id couldn't be written", e)
+                    val n = (failed[id] ?: 0) + 1; failed[id] = n
+                    // what you wrote stays here, and the file is tried again: a full disk may have room in a minute
+                    AGAIN.getOrNull(n - 1)?.let { wait -> main.postDelayed({ if (unsaved.containsKey(id)) write(store, id, onError) }, wait) }
+                    if (n == 1) main.post { onError(e) }
                 }
             }
-            writing = null
         }
     }
+    private val AGAIN = listOf(2_000L, 10_000L, 30_000L, 60_000L, 120_000L, 300_000L)
+
+    /** [d] is in its file: it leaves [unsaved], unless a newer one took its place (the same object, not one that says the same: comparing two pages takes long). */
+    private fun written(id: String, d: Doc) { unsaved.computeIfPresent(id) { _, now -> if (now === d) null else now } }
 
     /** Off the shelf, and kept for a while (see [PageStore.discardDoc]) as it was last. */
     fun delete(store: PageStore, id: String) {
         deleted.add(id)
         io.execute {   // after any save of it already under way
             if (id !in deleted) return@execute
-            unsaved.remove(id)?.let { runCatching { store.saveDoc(it) } }
-            store.discardDoc(id); store.deleteThumb(id)
+            runCatching {
+                unsaved[id]?.let { d -> runCatching { store.saveDoc(d) }; written(id, d) }
+                store.discardDoc(id); store.deleteThumb(id)
+            }.onFailure { android.util.Log.e("HONE_STORE", "$id couldn't be put away", it) }
+            failed.remove(id)
         }
     }
 
@@ -58,21 +78,24 @@ object DocIo {
     fun restore(store: PageStore, id: String, done: () -> Unit) = run({ store.restoreDoc(id) }) { deleted.remove(id); done() }
 
     /** Documents with a version still to be written. */
-    fun waiting(): Set<String> = HashSet(unsaved.keys) + setOfNotNull(writing)
+    fun waiting(): Set<String> = HashSet(unsaved.keys)
 
     /** Every document, counting ones still waiting to be written for the first time. */
     // looked for in the order a save goes through them, each before the next: a page left out here
     // for a moment had its id given to the next new page, which then took its place. Copied Java's way:
     // Kotlin's toList and toSet fail when the only one goes while they look
-    fun ids(store: PageStore): List<String> = (ArrayList(unsaved.keys) + listOfNotNull(writing) + store.docIds()).distinct().filter { it !in deleted }.sorted()
+    fun ids(store: PageStore): List<String> = (ArrayList(unsaved.keys) + store.docIds()).distinct().filter { it !in deleted }.sorted()
 
     /** Whether [id] is a document, one still waiting to be written too. Surer than looking for it in [ids] (see [PageStore.hasDoc]). */
-    fun exists(store: PageStore, id: String): Boolean = id !in deleted && (unsaved.containsKey(id) || writing == id || store.hasDoc(id))
+    fun exists(store: PageStore, id: String): Boolean = id !in deleted && (unsaved.containsKey(id) || store.hasDoc(id))
 
     fun newId(store: PageStore): String = "doc-%06d".format(((ids(store) + deleted + store.discarded().map { it.id }).mapNotNull { it.removePrefix("doc-").toIntOrNull() }.maxOrNull() ?: 0) + 1)
 
     /** The newest version of [id] (one waiting to be written, or from its file). Any thread. */
     fun load(store: PageStore, id: String): Doc = unsaved[id] ?: store.loadDoc(id)
+
+    /** [load] for opening: a damaged file gives its last good copy (see [PageStore.loadOrRescue]). On the documents' thread. */
+    fun open(store: PageStore, id: String): Doc = unsaved[id] ?: store.loadOrRescue(id)
 
     /**
      * Work that only reads (thumbnails), on a slower thread of its own, so opening or saving

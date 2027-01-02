@@ -34,14 +34,15 @@ object Monospace {
      */
     fun applyLine(words: List<LineWord>, cleaned: Map<Long, InkStroke>, cellXh: Double, strength: Double, metrics: LineMetrics? = null, letter: Double? = null): Map<Long, InkStroke> {
         if (words.isEmpty() || strength <= 0) return emptyMap()
-        val lineStrokes = words.flatMap { w -> w.word.main.map { cleaned[it.id] ?: it } }
+        val lineStrokes = words.flatMap { w -> w.word.main.map { cleaned[it.id] ?: it } }.filter { it.points.isNotEmpty() }
+        if (lineStrokes.isEmpty()) return emptyMap()
         val own = Metrics.estimate(lineStrokes.map { it.points.vecs() }, metrics?.let { it.xHeight * 2 } ?: Layout.sizeUnit(lineStrokes.map { Box.of(it.points.vecs())!! }), fallback = metrics)
         val m = if (metrics == null || own.confident && Cleanup.agrees(own, metrics)) own else metrics
         val cell = cellXh * (letter ?: m.xHeight)
         fun up(p: Vec) = p.x + (p.y - m.baseline.y(p.x)) * m.slantTan
 
         val out = HashMap<Long, InkStroke>()
-        val origin = words.minOf { w -> w.word.main.minOf { s -> (cleaned[s.id] ?: s).points.minOf { up(it.vec()) } } }
+        val origin = lineStrokes.minOf { s -> s.points.minOf { up(it.vec()) } }
         var k = 0
         for (lw in words) {
             val main = lw.ink.map { cleaned[it.id] ?: it }

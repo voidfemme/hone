@@ -27,10 +27,18 @@ object CachedAnalysis {
         h.bool(library != null)
         if (library != null) {
             h.bool(library.size == 0)
-            for (c in text.filter { !it.isWhitespace() }.toSortedSet()) { h.str(c.toString()); h.bytes(library.shapesSignature(c.toString())) }
+            forms(h, text, library)
         }
         return h.key()
     }
+
+    private fun forms(h: AnalysisCache.Hasher, text: String, library: LetterLibrary) {
+        for (c in text.filter { !it.isWhitespace() }.toSortedSet()) { h.str(c.toString()); h.bytes(library.shapesSignature(c.toString())) }
+    }
+
+    /** What [alignKey] says of the letters alone. The same for the same word on the same line: so is its alignment, and its ink needn't be gone over to know. */
+    fun formsKey(text: String, library: LetterLibrary): String =
+        AnalysisCache.Hasher("forms", ALIGN_FORMAT).bool(library.size == 0).also { forms(it, text, library) }.key()
 
     private fun strokes(h: AnalysisCache.Hasher, ss: List<InkStroke>) {
         h.int(ss.size)

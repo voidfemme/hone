@@ -87,9 +87,7 @@ object DocSearch {
         // so this compares what it says, not which object)
         val same = fresh.size == before.size && fresh.all { (id, e) -> before[id]?.let { o -> o === e || (o.stamp == e.stamp && o.title == e.title && o.tags == e.tags && o.text == e.text) } == true }
         if (!same) runCatching {
-            val tmp = File(saved.parentFile, saved.name + ".tmp")
-            tmp.writeText(SearchIndexFile.encode(fresh.values.map { SearchIndexFile.Row(it.id, it.stamp, it.title, it.tags, it.text) }))
-            if (!tmp.renameTo(saved)) { saved.delete(); tmp.renameTo(saved) }
+            dev.voidfemme.hone.core.SafeFile.write(saved, SearchIndexFile.encode(fresh.values.map { SearchIndexFile.Row(it.id, it.stamp, it.title, it.tags, it.text) }))
         }
         known = fresh
         return fresh
