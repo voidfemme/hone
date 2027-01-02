@@ -124,11 +124,32 @@ class DigitsTest {
         assertNull("one mark that is both can't be cut", Recording("l-", listOf(long), WordCut(listOf(0), listOf(0), listOf(setOf(0, 1)))).only(0..0))
     }
 
-    @Test fun aLetterNamedWithTwoIsAWord() {
+    @Test fun aLetterNamedWithTwoIsThoseTwo() {
         for ((t, several) in listOf("t" to false, "th" to true, "\u0438\u0306" to false, "1\uFE0F\u20E3" to false, "" to false, "l," to true)) assertEquals(t, several, WordLibrary.isSeveral(t))
         val letters = LetterLibrary(); val words = WordLibrary(); val f = Forms(letters, words)
-        letters.add(LetterSample("t", Form.CURSIVE, l(0.0), true, "a", marks = listOf(l(0.5))))
-        assertEquals(1, f.toWords(letters.samples("t"), "ll")); assertEquals(0, letters.size); assertEquals(2, words.samples("ll").single().strokes.size)
+        letters.add(LetterSample("t", Form.CURSIVE, l(0.0), true, "a", marks = listOf(l(0.5)), word = "all"))
+        val (w, r) = f.several(letters.samples("t").single(), "ll")!!
+        assertEquals(2, f.keep(w, r.filled().first, asWord = false, within = "all")!!.added)
+        assertEquals(2, letters.samples("l").size); assertTrue("where they were written", letters.samples("l").all { it.word == "all" && it.of == "" }); assertEquals(0, words.size)
+    }
+
+    @Test fun aSliverOfAStrokeGoesWithTheRestOfIt() {
+        val s = listOf(List(10) { Vec(0.0, -it / 5.0) }, List(10) { Vec(1.0, -it / 5.0) })
+        fun cut(at: List<Int>, vararg owners: Int) = Recording("th", s, WordCut(listOf(0, 1), at, owners.map { setOf(it) })).settled().cut
+        assertEquals("the end of the first stroke", WordCut(listOf(0, 1), listOf(0, 10), listOf(setOf(0), setOf(1))), cut(listOf(0, 9, 10), 0, 1, 1))
+        assertEquals("the beginning of the second", WordCut(listOf(0, 1), listOf(0, 10), listOf(setOf(0), setOf(1))), cut(listOf(0, 10, 11), 0, 0, 1))
+        assertEquals("all there is of it stays", listOf(0, 9), cut(listOf(0, 9), 0, 1).at)
+        assertEquals("half a stroke is no sliver", listOf(0, 5, 10), cut(listOf(0, 5, 10), 0, 1, 1).at)
+    }
+
+    @Test fun theMarksOfAnOldWordAreKeptToo() {
+        val letters = LetterLibrary(); val words = WordLibrary(); val f = Forms(letters, words); val dash = listOf(Vec(1.3, -0.5), Vec(1.5, -0.5), Vec(1.8, -0.5))
+        val old = WordSample("ll-", listOf(l(0.0), l(0.5), dash), "a", cut = WordCut(listOf(0, 1, 2), listOf(0, 3, 6), listOf(setOf(0), setOf(1), setOf(2))))
+        assertTrue(f.keepBare(old)); assertEquals(setOf("ll"), words.words); assertEquals(listOf("-"), letters.chars.toList())
+        assertTrue("a mark by itself is no word", f.keepMark(WordSample("\u2014", listOf(dash), "a"))); assertEquals(1, letters.samples("\u2014").size); assertFalse(f.keepMark(WordSample("a", listOf(dash), "a")))
+        // an apostrophe makes it another word
+        assertTrue(words.add(form("dont"))); assertTrue(words.add(form("don't"))); assertEquals(setOf("dont", "don't", "ll"), words.words)
+        for ((t, yes) in listOf("don't" to true, "dont" to true, "well-known" to true, "and/or" to false, "don't," to false)) assertEquals(t, yes, WordLibrary.isWord(t))
     }
 
     @Test fun aWordAndItsPunctuationAreWrittenTogetherAgain() {

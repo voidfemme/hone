@@ -220,6 +220,8 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
     protected abstract fun delete(these: List<S>)
     protected abstract fun putBack(these: List<S>)
     protected abstract fun move(these: List<S>, to: String): Int
+    /** Whether [to] is something [these] can't just be moved to, which has been seen to. */
+    protected open fun really(these: List<S>, to: String) = false
     protected open fun extra(these: List<S>, into: LinearLayout): List<View> = emptyList()
     /** Under the examples of [name]: where to go from it. */
     protected open fun onward(name: String): List<View> = emptyList()
@@ -234,7 +236,7 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
     private fun close() { if (more || desk != null) { more = false; desk = null; rest.removeAllViews(); side(); follow() } }
     private fun out(v: View) { more = false; desk = v; rest.removeAllViews(); rest.addView(v, LayoutParams(-1, -2)); side() }
     /** Back to the examples, those of [n] if it is given. */
-    private fun back(n: String? = null) { close(); if (n != null) pick(n); load() }
+    protected fun back(n: String? = null) { close(); if (n != null) pick(n); load() }
     /** [b]'s strokes and letters to set right; then the examples of [n] again, or whatever [then] does. */
     protected fun cut(b: Engine.Bench, n: String?, then: (Boolean) -> Unit = { back(n) }) = out(CutDesk(page, b, { id, w -> page.openAt(id, w); shut() }, then))
     /** A place to write examples of [said], or of whatever is typed there. */
@@ -248,11 +250,14 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
         read()
     }
     private fun read() {
+        if (all.isEmpty()) { shapes.removeAllViews(); shapes.addView(Parts.note(context, "Reading the $what you have\u2026").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }) }
         gen += 1; val g = gen; val heat = page.get("letters-heat-map") == "on"; val q = asked; val now = name; val high = size()
         engine.run({
             val l = list(); val f = Examples.find(l.map { (n, ss) -> Examples.Of(n, ss.map(::word), ss.map(::on)) }, q)
             val n = now?.takeIf { x -> f.any { l[it.at].first == x } } ?: f.firstOrNull()?.let { l[it.at].first }
-            Read(l, f, n, n?.let { groups(it, heat) }.orEmpty())
+            // the names as soon as they are known: the averages can take a while
+            val first = Read(l, f, n, emptyList()); if (n != null) post { if (g == gen && all.isEmpty()) { all = l; found = f; name = n; cells.notifyDataSetChanged() } }
+            n?.let { Read(l, f, n, groups(it, heat)) } ?: first
         }, urgent = true) { r ->
             if (g != gen) return@run
             val x = r.getOrNull() ?: return@run page.host.failed("Couldn't read the $what collected.")
@@ -299,8 +304,8 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
         into.addView(Parts.words(context, "${these.size} picked", 13f, quiet = true).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
         into.addView(Parts.keys(context, listOf(WordKey(context, "delete", "delete what is picked") { gone = these; change({ delete(these) }) },
             WordKey(context, "move", "move what is picked") { more.removeAllViews(); more.addView(Parts.note(context, "It is really")); more.addView(FieldRow(context, "really is", { name.orEmpty() }, { v ->
-                if (v.isNotBlank() && v != name) { var n = 0; engine.run({ n = move(these, v.trim()) }) { val several = what == "letters" && WordLibrary.isSeveral(v.trim()); if (n > 0 && !several) name = if (what == "words") WordLibrary.bare(v.trim()) else v.trim()
-                    if (n > 0) page.host.say(if (!several) "Moved $n." else if (v.any { it.isDigit() }) "Moved $n, digit by digit." else "Moved $n to words: more than one letter is a word.") else page.host.wrong(if (what == "words" && v.any { it.isDigit() }) "Numbers aren't kept as words, only digit by digit." else "Those can't go there."); load() } }; null })) }) + extra(these, more)))
+                if (v.isNotBlank() && !really(these, v.trim()) && v != name) { var n = 0; engine.run({ n = move(these, v.trim()) }) { if (n > 0) name = if (what == "words") WordLibrary.bare(v.trim()) else v.trim()
+                    if (n > 0) page.host.say("Moved $n.") else page.host.wrong(if (what == "words" && v.any { it.isDigit() }) "Numbers aren't kept as words, only digit by digit." else "Those can't go there."); load() } }; null })) }) + extra(these, more)))
         into.addView(more)
     }
 }
@@ -310,7 +315,7 @@ abstract class Browser<S : Any>(protected val page: HonePage, private val what: 
 class LetterBrowser(page: HonePage, about: () -> List<View>, shut: () -> Unit) : Browser<LetterSample>(page, "letters", 2, 144f, about, shut) {
     override fun list() = engine.libraryStats().keys.sorted().map { it to engine.samplesOf(it) }
     override fun groups(name: String, heat: Boolean): List<Group<LetterSample>> {
-        val forms = engine.templates().filter { it.char == name }.map { t ->
+        val forms = engine.templatesOf(name).map { t ->
             val ss = engine.samplesOfVariant(t); val inf = if (heat && ss.size > 1) Influence.of(t.points, ss.map { it.points }) else null
             Group(listOf(t.points) + t.marks, ss, inf?.let { listOf(it.disagreementHeat) }, inf?.let { i -> val top = i.pointPull.maxOfOrNull { it.maxOrNull() ?: 0.0 }?.takeIf { it > 0 } ?: 1.0; i.pointPull.map { q -> listOf(DoubleArray(q.size) { q[it] / top }) } })
         }
@@ -324,8 +329,21 @@ class LetterBrowser(page: HonePage, about: () -> List<View>, shut: () -> Unit) :
     override fun delete(these: List<LetterSample>) = these.forEach { engine.removeSample(it) }
     override fun putBack(these: List<LetterSample>) { engine.addSamples(these) }
     override fun move(these: List<LetterSample>, to: String) = engine.relabelSamples(these, to)
+    /** Several letters, and not one: where each ends is set on the slider, one example after another, and they are kept as those letters. */
+    override fun really(these: List<LetterSample>, to: String): Boolean {
+        if (!WordLibrary.isSeveral(to)) return false
+        if (to.any { it.isWhitespace() }) { page.host.wrong("One word at a time."); return true }
+        fun next(left: List<LetterSample>, kept: Boolean) {
+            val s = left.firstOrNull() ?: return back(if (kept) to.first().toString() else null)
+            engine.run({ engine.benchOf(s, to) }, urgent = true) { r -> val b = r.getOrNull() ?: return@run page.host.wrong("There is too little ink in that for ${to.length} letters.").also { back() }
+                cut(b, null) { ok -> if (ok) next(left.drop(1), true) else back(if (kept) to.first().toString() else null) } }
+        }
+        next(these, false); return true
+    }
 
-    override fun extra(these: List<LetterSample>, into: LinearLayout): List<View> = listOf(
+    override fun extra(these: List<LetterSample>, into: LinearLayout): List<View> = listOfNotNull(
+        // named with several letters before that was possible
+        these[0].char.takeIf { WordLibrary.isSeveral(it) }?.let { c -> WordKey(context, "part", "part it into its letters") { really(these, c) } },
         WordKey(context, "merge", "merge what is picked into one") { if (these.size < 2) page.host.wrong("Pick two or more to merge them.") else change({ engine.mergeSamples(these) }) },
         WordKey(context, "its word", "the word it came from") { if (these.size != 1) page.host.wrong("Pick one to see its word.") else origin(these[0]) })
 

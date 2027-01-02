@@ -111,5 +111,9 @@ object Changes {
         "A word and its letters are one thing now: change where a letter ends, and the word and the letters beside it change with it. Pick an example and press its letters, or its word.",
         "Numbers are learned digit by digit and are never words. Words are kept without the punctuation round them, so hello, and hello- are both examples of hello. What was kept before is sorted the same way, and the numbers' ink is put by, not deleted. A letter you name with two or more characters goes to words.",
         "Digits beside each other come out equally tall, on the line and evenly spaced when your writing is tidied. On the grid each digit has a square of its own.",
+    ), listOf(
+        "The punctuation cut off a word is kept too, by itself among the letters: hello- is an example of hello and one of the dash. Old examples are sorted the same way. What stands inside a word stays, so dont and don't are two words.",
+        "Name a letter with two or more characters, like th, and its strokes come up on the slider. Set where each letter ends, and it is kept as a t and an h, not as a word.",
+        "The lists of letters and words open sooner, and say so while they are being read.",
     ))
 }

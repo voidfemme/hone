@@ -160,8 +160,8 @@ Each line of `features.txt` that can be reached now, how, and the test that reac
 | Correct where one letter ends and the next begins in a sample | practice; a letter, its word; or a word, its letters: slide the red circles under it, which click at pen lifts. The word and the letters beside it change too | `SliderTest.aWordWrittenByHandIsSharedOutAndKept` |
 | Write new examples of a letter or a word by hand, for one that is there or a new one | hand, letters or words: new, or write another | `SliderTest.aNewLetterIsWritten`, `SliderTest.aWordWrittenByHandIsSharedOutAndKept` |
 | Numbers are learned digit by digit, never as words | hand, letters; older numbers leave **words** by themselves | `NumbersTest.numbersKeptBeforeLeaveTheListAndTheirInkIsPutBy` |
-| Words are kept without the punctuation round them | hand, **words**: by itself, when a word is learned | `NumbersTest.punctuationIsCutOffAWordAndTwoCharactersAreOne` |
-| Name a letter with two or more characters and it becomes a word | hand, letters: move, or new | `NumbersTest.punctuationIsCutOffAWordAndTwoCharactersAreOne` |
+| Words are kept without the punctuation round them | hand, **words**: by itself, when a word is learned | `NumbersTest.punctuationIsCutOffAWordAndTwoLettersAreParted` |
+| Name a letter with two or more characters and share it out among them on the slider | hand, letters: move, or new | `NumbersTest.punctuationIsCutOffAWordAndTwoLettersAreParted` |
 | Digits beside each other match in height, line and spacing, and each has its own square on the grid | by itself with tidying; page, paper: **grid** | `NumbersTest.aNumberOnThePageIsMatchedAndLearnedByItsDigits`, `DigitsTest` |
 | Give a stroke to several earlier letters, put strokes in another order, or take one out of a sample | the same place: pull it up, sideways, or down; or tap it, then the keys | `SliderTest.strokesAreTiedRearrangedAndRemoved` |
 | Take a letter sample back to the word it came from, or open that word in its document | hand, letters: pick one, its word; open its page | `HandTest.lettersFromAPageLeadBackToItAndMendIt` |

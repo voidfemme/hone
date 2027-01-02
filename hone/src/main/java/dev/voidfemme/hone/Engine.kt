@@ -100,19 +100,18 @@ class Engine private constructor(context: Context) {
     private var lib: LetterLibrary? = null
     private var hist: StyleHistory? = null
     private var wordLib: WordLibrary? = null
-    private fun library() = lib ?: Perf.part("load.library") { store.loadLibrary() }.also { it.store = analysisCache; lib = it; if (it.chars.any { c -> WordLibrary.isSeveral(c) }) words() }
+    private fun library() = lib ?: Perf.part("load.library") { store.loadLibrary() }.also { it.store = analysisCache; lib = it }
     private fun words() = wordLib ?: Perf.part("load.words") { store.loadWords() }.also { it.store = analysisCache; wordLib = it; settle() }
 
     /**
-     * What older versions kept is put where it belongs: words that had punctuation round them under the
-     * word alone, and letters named with more than one under words. What can't be stays set aside, or a letter.
+     * What older versions kept as words is put where it belongs: a word with punctuation round it under the
+     * word alone, and its marks, or a mark that stood by itself, among the letters. What can't be told apart stays set aside.
      */
     private fun settle() {
-        val l = library(); val w = words(); val f = dev.voidfemme.hone.core.Forms(l, w); var n = 0
-        for (c in l.chars.filter { WordLibrary.isSeveral(it) }) n += f.toWords(l.samples(c), c)
-        val done = Perf.part("settle.words") { store.oddWords().filter { line -> line.substringBefore('\t').none { it.isDigit() } && WordLibrary.sampleOf(line)?.let { s -> runCatching { f.keepBare(s) }.getOrDefault(false) } == true } }
+        val l = library(); val w = words(); val f = dev.voidfemme.hone.core.Forms(l, w)
+        val done = Perf.part("settle.words") { store.oddWords().filter { line -> line.substringBefore('\t').none { it.isDigit() } && WordLibrary.sampleOf(line)?.let { s -> runCatching { f.keepMark(s) || f.keepBare(s) }.getOrDefault(false) } == true } }
         if (done.isNotEmpty()) store.notAside(done)
-        if (n + done.size > 0) libraryChanged()
+        if (done.isNotEmpty()) libraryChanged()
     }
 
     /**
@@ -754,12 +753,12 @@ class Engine private constructor(context: Context) {
         val a = if (confirmed) dev.voidfemme.hone.core.Digits.apart(ink, found) else found
         // rubbed ink isn't the whole of its letters
         if ((ink.strokes + minor).any { it.tags[dev.voidfemme.hone.core.Rubbing.CUT] == "1" }) return emptyList<LetterSample>() to null
-        // a digit you have no example of yet can't look like one: when you said what it is, and it stands apart, it is the first
-        val sure = if (!confirmed || a.text.none { it.isDigit() }) a else a.copy(letters = a.letters.map { l ->
-            if (l.char.isDigit() && l.status == dev.voidfemme.hone.core.LetterStatus.WEAK && l.shapeDistance == null && ink.strokeStart.getOrElse(l.start) { true } && ink.strokeStart.getOrElse(l.end) { true }) l.copy(status = dev.voidfemme.hone.core.LetterStatus.GOOD) else l })
+        // a digit or mark you have no example of yet can't look like one: when you said what it is, and it stands apart, it is the first
+        val sure = if (!confirmed || a.text.none { it.isDigit() || Letters.isSymbol(it) }) a else a.copy(letters = a.letters.map { l ->
+            if ((l.char.isDigit() || Letters.isSymbol(l.char)) && l.status == dev.voidfemme.hone.core.LetterStatus.WEAK && l.shapeDistance == null && ink.strokeStart.getOrElse(l.start) { true } && ink.strokeStart.getOrElse(l.end) { true }) l.copy(status = dev.voidfemme.hone.core.LetterStatus.GOOD) else l })
         val letters = Aligner.samples(ink, sure, Form.CURSIVE, source, marks = minor, confirmed = confirmed)
         // whole-word samples are for rebuilding words: letters only, no numbers, and the punctuation round them cut off
-        val clean = a.missingCount == 0 && (confirmed || a.goodFraction >= 0.8) && WordLibrary.bare(a.text).let { t -> WordLibrary.isForm(t) && t.none { Letters.isSymbol(it) } } &&
+        val clean = a.missingCount == 0 && (confirmed || a.goodFraction >= 0.8) && WordLibrary.isWord(WordLibrary.bare(a.text)) &&
             // a word you typed or confirmed is a word whatever the list says; the list guards against misreads
             (confirmed || keepsAsWordForm(a.text))
         val said = if (clean) WordLibrary.sample(ink, a.text, source, minor, a) else null
@@ -972,6 +971,9 @@ class Engine private constructor(context: Context) {
         libraryChanged()
     }
 
+    /** Worker side. The averaged variants of one letter. */
+    fun templatesOf(char: String): List<dev.voidfemme.hone.core.Template> = library().variants(char)
+
     /** Worker side. The samples an averaged variant was made from. */
     fun samplesOfVariant(t: dev.voidfemme.hone.core.Template): List<LetterSample> = library().samplesOf(t)
 
@@ -1136,6 +1138,8 @@ class Engine private constructor(context: Context) {
         val note: String = "",
         /** The ink it was made of, for the record of what was written. */
         internal val ink: Pair<WordInk, WordAlignment>? = null,
+        /** The letter it was kept as, which goes once its letters are kept. */
+        internal val insteadOf: LetterSample? = null,
     ) {
         /** It is a letter by itself: there is no word around it. */
         val alone get() = !asWord && recording.letters.size == 1 && ink == null
@@ -1163,17 +1167,24 @@ class Engine private constructor(context: Context) {
     }
 
     /** Worker side. A word just written, its letters found as well as they can be; [found] is where they are in [ink]. Null when that can't be said at all. */
-    fun benchOf(ink: WordInk, found: WordAlignment, source: String): Bench? {
+    fun benchOf(ink: WordInk, found: WordAlignment, source: String, /** Only its letters are wanted, not the whole as a word. */ lettersOnly: Boolean = false): Bench? {
         val a = dev.voidfemme.hone.core.Digits.apart(ink, found)
         val w = WordLibrary.sample(ink, a.text, source, ink.marks.orEmpty(), a).copy(id = ""); val cut = w.cut ?: return null
         val (r, new) = dev.voidfemme.hone.core.Recording(a.text, w.strokes, cut).filled()
         val weak = a.letters.indices.filter { a.letters[it].status != dev.voidfemme.hone.core.LetterStatus.GOOD }
-        return Bench(w.copy(cut = r.cut), r, unsure = new + weak, guessed = new, asWord = WordLibrary.bare(a.text).let { t -> WordLibrary.isForm(t) && t.none { it.isWhitespace() || Letters.isSymbol(it) } }, teach = true, ink = ink to a)
+        return Bench(w.copy(cut = r.cut), r, unsure = new + weak, guessed = new, asWord = !lettersOnly && WordLibrary.isWord(WordLibrary.bare(a.text)), teach = true, ink = ink to a)
     }
 
     /** Worker side. [text], written by hand in [strokes] as an example of it; null when its letters can't be found at all. */
-    fun benchOf(strokes: List<InkStroke>, text: String): Bench? =
-        dev.voidfemme.hone.core.PromptLine.align(strokes, text, library())?.singleOrNull()?.let { (ink, a) -> benchOf(ink, a, BY_HAND) }
+    fun benchOf(strokes: List<InkStroke>, text: String, lettersOnly: Boolean = false): Bench? =
+        dev.voidfemme.hone.core.PromptLine.align(strokes, text, library())?.singleOrNull()?.let { (ink, a) -> benchOf(ink, a, BY_HAND, lettersOnly) }
+
+    /** Worker side. The letter sample [s], which is really the several letters of [text], to be shared out among them. */
+    fun benchOf(s: LetterSample, text: String): Bench? = forms().several(s, text)?.let { (w, r0) ->
+        val (r, new) = r0.filled()
+        // nothing but your eye says where they part
+        Bench(w, r, unsure = r.letters.indices.toSet(), asWord = false, teach = true, insteadOf = s, note = "This is more than one letter. Slide the red circle to where each ends, then keep it. They are kept as letters, not as a word.")
+            .takeIf { r.letters.indices.all { i -> r.body(i) != null } } }
 
     /** Worker side. One letter written by itself, standing on the line at [base] in letters [xHeight] tall. Whether it was kept. */
     fun keepLetter(strokes: List<InkStroke>, char: String, base: Double, xHeight: Double): Boolean {
@@ -1189,7 +1200,9 @@ class Engine private constructor(context: Context) {
 
     /** Worker side. [b] as [r] now has it: the word, and every letter that this changes. [skip]: letters whose place is still a guess stay out, and with any of them so does a word not kept before. */
     fun keep(b: Bench, r: dev.voidfemme.hone.core.Recording, skip: Set<Int> = emptySet()): dev.voidfemme.hone.core.Forms.Kept? =
-        forms().keep(b.word, r, b.known, b.asWord && skip.isEmpty() && r.letters.indices.all { r.body(it) != null }, b.teach, skip)?.also { libraryChanged() }
+        // one that is shared out goes only when each of its letters can be kept
+        if (b.insteadOf != null && r.letters.indices.any { r.letter(it) == null }) null else forms().keep(b.word, r, b.known, b.asWord && skip.isEmpty() && r.letters.indices.all { r.body(it) != null }, b.teach, skip, within = b.insteadOf?.let { s -> s.word.ifEmpty { b.word.text } })?.also { k ->
+            b.insteadOf?.let { s -> if (k.added > 0) library().remove { it === s } }; libraryChanged() }
 
     /** Where each letter of [b]'s ink is as [r] has it, for the record: from its first point to its last. */
     fun lettersOf(b: Bench, r: dev.voidfemme.hone.core.Recording): WordAlignment? {
@@ -1406,7 +1419,7 @@ class Engine private constructor(context: Context) {
     fun rebuildLibrary(): Int = library().rebuild().also { libraryChanged() }
 
     /** Worker side. Letter samples filed under [char] instead. */
-    fun relabelSamples(these: List<LetterSample>, char: String): Int = (if (WordLibrary.isSeveral(char)) forms().toWords(these, char) else library().relabel(these, char)).also { if (it > 0) libraryChanged() }
+    fun relabelSamples(these: List<LetterSample>, char: String): Int = library().relabel(these, char).also { if (it > 0) libraryChanged() }
 
     /** Worker side. Word samples filed under [text] instead. */
     fun relabelWordSamples(these: List<dev.voidfemme.hone.core.WordSample>, text: String): Int = forms().relabel(these, text).also { if (it > 0) libraryChanged() }
